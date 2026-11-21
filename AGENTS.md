@@ -212,8 +212,10 @@ its issue" below applies.
   scratchpad, so one agent's files never break another's runs.
 - **An agent's report is saved whole the moment it arrives.** A subagent's
   report is its final message, and the session's own context is later
-  summarised, so a report kept only in context is eventually lost. A summary
-  goes beside a report, never in its place.
+  summarised, so a report kept only in context is eventually lost. It goes in
+  `work/agent-reports/`, named `<date>-<what it is>.md`; that folder is
+  git-ignored, because a report can quote the owner's code and conversation.
+  A summary goes beside a report, never in its place.
 - **A security review is briefed as a defensive one:** each weakness by its
   class and place, with no attack steps.
 
