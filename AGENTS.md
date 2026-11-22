@@ -34,8 +34,10 @@ Each step is described in detail below. In short:
 4. **Rounds with the owner.** The doc is edited in place, one write per
    round, and every open choice is a numbered question with a
    recommendation.
-5. **Approval.** The answers are written into the doc, and then the owner is
-   asked whether to start building. Code starts only on an explicit yes.
+5. **Approval.** The answers are written into the doc. The plan is written
+   into a "Final" tab, and on the owner's yes it goes on its GitHub issue.
+   Then the owner is asked whether to start building. Code starts only on an
+   explicit yes.
 6. **Build**, one commit-sized part at a time, in the order the plan gives.
 7. **Tests** pass, run in a call of their own.
 8. **Build review.** One or more fresh agents read the staged diff against
@@ -45,9 +47,8 @@ Each step is described in detail below. In short:
 10. **Commit**, only on the owner's yes. Then the next part begins at step 6.
 11. **Learnings**, before `/clear`. Proposed first, and written only on a yes.
 
-Until the first version is released, the project has no issue tracker. An
-approved plan stays in its doc. Once issues exist, "An approved plan goes on
-its issue" below applies.
+Each approved plan gets a GitHub issue ("An approved plan goes on its issue"
+below).
 
 ## Asking, and changing
 
@@ -133,14 +134,15 @@ its issue" below applies.
     recommendation and, once given, its answer beside it.
   - A round that changes a decision rewords, in the same write, every
     question and line that the change makes stale.
-- **An approved plan goes on its issue.** This applies once the project has
-  issues. The plan is posted as a comment on its GitHub issue, as the doc
-  stands with every answer applied. It is markdown, with its headings,
-  tables and code kept. The text is first written into a tab of its own
-  named "Final", with the questions as a "Decided" list and no rounds line.
-  The owner reads it there and says yes before it is posted. A change found
-  while building goes in a second comment, never in an edit of the first.
-  The repository is public, so the comment holds no personal information.
+- **An approved plan goes on its issue.** The plan is posted as the doc
+  stands with every answer applied: as a comment on its GitHub issue when the
+  work already has one, and otherwise as the body of a new issue. It is
+  markdown, with its headings, tables and code kept. The text is first
+  written into a tab of its own named "Final", with the questions as a
+  "Decided" list and no rounds line. The owner reads it there and says yes
+  before it is posted. A change found while building goes in a new comment,
+  never in an edit of what was posted first. The repository is public, so
+  the post holds no personal information.
 - **Scope is the owner's.** A behaviour change found inside a refactor
   becomes its own piece of work unless the owner folds it in.
 - **A plan stays on its own finding.** Something a reviewer or a side agent
