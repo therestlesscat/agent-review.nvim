@@ -1,0 +1,72 @@
+#!/bin/sh
+# Runs the test suite: `tests/run` for every test file, or `tests/run <file>`
+# for one. The suite has one minute; a run that needs longer is a bug.
+#
+# mini.test is fetched once into deps/ (git-ignored), at the revision below,
+# so every run tests against the same framework.
+set -eu
+unset CDPATH
+# Set by git hooks; they would point the git commands below, and the tests'
+# own repositories, at the wrong repository.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+
+# The one-minute limit needs GNU timeout; macOS has it only as gtimeout, from
+# Homebrew's coreutils.
+if command -v timeout >/dev/null 2>&1; then
+  limit=timeout
+elif command -v gtimeout >/dev/null 2>&1; then
+  limit=gtimeout
+else
+  echo "tests/run: needs timeout from GNU coreutils (on macOS: brew install coreutils)" >&2
+  exit 1
+fi
+mini="$root/deps/mini.test"
+mini_rev=e0ef84ad615f8348f451ee29b1d220cb93f6946c
+
+if [ ! -d "$mini/.git" ]; then
+  mkdir -p "$root/deps"
+  git clone --quiet https://github.com/nvim-mini/mini.test "$mini"
+fi
+if ! git -C "$mini" cat-file -e "$mini_rev^{commit}" 2>/dev/null; then
+  git -C "$mini" fetch --quiet origin
+fi
+git -C "$mini" -c advice.detachedHead=false checkout --quiet "$mini_rev"
+
+# Everything the suite starts, the child Neovims included, gets a home of its
+# own and no system or global git config, so the user's setup cannot change
+# a result. The folder name is short: a Unix socket path inside it must stay
+# under about 108 bytes, or Neovim starts without its server.
+suite_home=$(mktemp -d)
+trap 'rm -rf "${suite_home:?}"' EXIT
+# sh runs the EXIT trap on a signal only if the signal ends the shell through
+# `exit`.
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+export HOME="$suite_home"
+export XDG_CONFIG_HOME="$suite_home/.config"
+export XDG_DATA_HOME="$suite_home/.local/share"
+export XDG_STATE_HOME="$suite_home/.local/state"
+export XDG_CACHE_HOME="$suite_home/.cache"
+export GIT_CONFIG_NOSYSTEM=1
+unset GIT_CONFIG_GLOBAL GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
+unset NVIM NVIM_APPNAME VIMRUNTIME
+
+# A test file that fails to load makes MiniTest.run() throw, and a headless
+# Neovim would then wait for the timeout. The error is printed and the run
+# ends with 1 instead. The file name goes through the environment, so no
+# character in it can break the Lua.
+export AGENT_REVIEW_TEST_FILE="${1:-}"
+run="lua local f = vim.env.AGENT_REVIEW_TEST_FILE"
+run="$run local ok, err = pcall(function() if f and f ~= '' then MiniTest.run_file(f) else MiniTest.run() end end)"
+run="$run if not ok then io.stderr:write('tests/run: ', tostring(err), '\n') vim.cmd('cquit 1') end"
+
+cd "$root"
+status=0
+"$limit" 60 nvim --headless --clean -u tests/init.lua -c "$run" || status=$?
+if [ "$status" -eq 124 ]; then
+  echo "tests/run: the suite took over 60 seconds and was stopped" >&2
+fi
+exit "$status"

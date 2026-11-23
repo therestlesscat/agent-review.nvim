@@ -1,0 +1,34 @@
+#!/bin/sh
+# The agent-review command-line tool. The tool itself is the Lua file
+# lua/agent_review/cli.lua of the plugin this script belongs to, run by
+# Neovim without any user configuration.
+#
+# AGENT_REVIEW_NVIM names the Neovim to run it with; the default is the nvim
+# on PATH.
+unset CDPATH
+
+# Follow symlinks to this script, so a link to it (in ~/.local/bin, say)
+# still finds the plugin. Plain readlink is used: `readlink -f` is not POSIX.
+self=$0
+while [ -L "$self" ]; do
+  target=$(readlink "$self")
+  case $target in
+    /*) self=$target ;;
+    *) self=$(dirname "$self")/$target ;;
+  esac
+done
+root=$(cd "$(dirname "$self")/.." && pwd -P) || exit 1
+
+nvim=${AGENT_REVIEW_NVIM:-nvim}
+no_nvim() {
+  echo "agent-review: cannot run Neovim: '$nvim' $1" >&2
+  echo "agent-review: install Neovim 0.10 or later, or set AGENT_REVIEW_NVIM to its path" >&2
+  exit 1
+}
+# A path is checked itself: `command -v` accepts any existing path, even a
+# folder or a file that cannot be run, and exec would then exit 126.
+case $nvim in
+  */*) [ -f "$nvim" ] && [ -x "$nvim" ] || no_nvim "is not an executable file" ;;
+  *) command -v "$nvim" >/dev/null 2>&1 || no_nvim "was not found on PATH" ;;
+esac
+exec "$nvim" --clean -l "$root/lua/agent_review/cli.lua" "$@"
