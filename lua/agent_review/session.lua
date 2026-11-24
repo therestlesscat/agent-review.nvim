@@ -1,0 +1,299 @@
+-- Review sessions: one folder each, in .agent-review/ at the top of the
+-- reviewed repository, named by its start time in UTC, so that the newest
+-- can be told by its name whatever the time zone.
+local files = require('agent_review.files')
+
+local M = {}
+
+-- The version of session.json, comments.json and closed.
+local VERSION = 1
+
+local MODES = { worktree = true, staged = true, branch = true }
+
+-- An open session whose Neovim and `wait` have both been gone this long is
+-- stale: it no longer blocks a new one.
+local STALE_SECONDS = 24 * 60 * 60
+
+local function root(top) return top .. '/.agent-review' end
+
+local function utc(time) return os.date('!%Y-%m-%dT%H:%M:%SZ', time) end
+
+-- The start time and the number in a session id, such as 20261121-101530
+-- and 1, or 2 for 20261121-101530-2; nil for anything else. A session is
+-- only looked for under a name of this form, so an id cannot lead out of
+-- .agent-review/.
+local function parse_id(id)
+  local stamp, rest = id:match('^(%d%d%d%d%d%d%d%d%-%d%d%d%d%d%d)(.*)$')
+  if not stamp then return nil end
+  if rest == '' then return stamp, 1 end
+  local n = rest:match('^%-(%d+)$')
+  if n then return stamp, tonumber(n) end
+end
+
+local function newer(a, b)
+  local a_stamp, a_n = parse_id(a)
+  local b_stamp, b_n = parse_id(b)
+  if a_stamp ~= b_stamp then return a_stamp > b_stamp end
+  return a_n > b_n
+end
+
+-- Whether there is something at `path`, and its type; a symlink is one of
+-- its own. Returns nil and the reason when that cannot be told.
+local function type_at(path)
+  local stat, err, name = vim.uv.fs_lstat(path)
+  if stat then return stat.type end
+  if name == 'ENOENT' then return 'nothing' end
+  return nil, err
+end
+
+-- Whether `top` has an .agent-review/ folder. Returns nil and the reason
+-- when something else is there. A symlink is refused: what is read and
+-- written there must stay inside the repository.
+local function has_root(top)
+  local kind, err = type_at(root(top))
+  if not kind then return nil, err end
+  if kind == 'nothing' then return false end
+  if kind ~= 'directory' then return nil, root(top) .. ' is not a folder' end
+  return true
+end
+
+-- Makes .agent-review/ in `top`, with the .gitignore that keeps it and
+-- itself out of git.
+local function make_root(top)
+  local dir = root(top)
+  local ok, err, name = vim.uv.fs_mkdir(dir, 493) -- 0755
+  if not ok and name ~= 'EEXIST' then return nil, err end
+  ok, err = has_root(top)
+  if not ok then return nil, err or (dir .. ' was removed') end
+  if vim.uv.fs_lstat(dir .. '/.gitignore') then return true end
+  return files.write_atomic(dir .. '/.gitignore', '*\n')
+end
+
+-- Makes a folder for a new session and returns its id. mkdir fails on a
+-- folder that exists, so two sessions started in the same second get two.
+local function make_dir(top, time)
+  local stamp = os.date('!%Y%m%d-%H%M%S', time)
+  local id, n = stamp, 1
+  while true do
+    local ok, err, name = vim.uv.fs_mkdir(root(top) .. '/' .. id, 493)
+    if ok then return id end
+    if name ~= 'EEXIST' then return nil, err end
+    n = n + 1
+    id = stamp .. '-' .. n
+  end
+end
+
+-- Marks the session in `dir` as replaced by a newer one. Returns true, or
+-- nil and the reason.
+function M.close(dir)
+  return files.write_atomic(dir .. '/closed', vim.json.encode({
+    version = VERSION,
+    at = utc(os.time()),
+  }) .. '\n')
+end
+
+-- Creates a session in the repository `top` and returns its id, or nil and
+-- the reason. `opts`: `mode`, `base_ref`, `base_commit`, `head_commit`,
+-- `files` (the rows of git.changed_files) and `replaces`, the folders of
+-- the sessions it closes. They are closed last, and on a failure the new
+-- session and those marks are removed again, so they stay open. Removing
+-- needs no space on the disk.
+function M.create(top, opts)
+  local ok, err = make_root(top)
+  if not ok then return nil, err end
+  local time = os.time()
+  local id
+  id, err = make_dir(top, time)
+  if not id then return nil, err end
+  local dir = root(top) .. '/' .. id
+
+  local marks = {}
+  local function failed(reason)
+    for _, mark in ipairs(marks) do vim.uv.fs_unlink(mark) end
+    vim.uv.fs_unlink(dir .. '/session.json')
+    vim.uv.fs_rmdir(dir)
+    return nil, reason
+  end
+  local function or_null(value)
+    if value == nil then return vim.NIL end
+    return value
+  end
+  ok, err = files.write_atomic(dir .. '/session.json', vim.json.encode({
+    version = VERSION,
+    id = id,
+    created = utc(time),
+    repo = top,
+    mode = opts.mode,
+    base_ref = or_null(opts.base_ref),
+    base_commit = or_null(opts.base_commit),
+    head_commit = or_null(opts.head_commit),
+    files = opts.files,
+  }) .. '\n')
+  if not ok then return failed(err) end
+  for _, old in ipairs(opts.replaces or {}) do
+    local mark = old .. '/closed'
+    local kind
+    kind, err = type_at(mark)
+    if not kind then return failed(err) end
+    -- One that another start closed meanwhile is not this one's to undo.
+    if kind == 'nothing' then
+      ok, err = M.close(old)
+      if not ok then return failed(err) end
+      table.insert(marks, mark)
+    end
+  end
+  return id
+end
+
+-- Whether `id` is a session of `top`: a real folder, not a link, with
+-- something named session.json in it. One without is a start that was cut
+-- short. Returns nil and the reason when that cannot be told.
+local function is_session(top, id)
+  if not parse_id(id) then return false end
+  local dir = root(top) .. '/' .. id
+  local kind, err = type_at(dir)
+  if not kind then return nil, err end
+  if kind ~= 'directory' then return false end
+  kind, err = type_at(dir .. '/session.json')
+  if not kind then return nil, err end
+  return kind ~= 'nothing'
+end
+
+-- The sessions of the repository `top`, newest first: `id` and `dir`, and
+-- an `error` when one cannot be looked into. Returns nil and the reason when
+-- .agent-review/ cannot be read.
+local function sessions(top)
+  local list = {}
+  local ok, err = has_root(top)
+  if err then return nil, err end
+  if not ok then return list end
+  local handle
+  handle, err = vim.uv.fs_scandir(root(top))
+  if not handle then return nil, err end
+  for id in function() return vim.uv.fs_scandir_next(handle) end do
+    ok, err = is_session(top, id)
+    if ok or err then
+      table.insert(list, { id = id, dir = root(top) .. '/' .. id, error = err })
+    end
+  end
+  table.sort(list, function(a, b) return newer(a.id, b.id) end)
+  return list
+end
+
+-- The folder of the session `id` of the repository `top`, or of the newest
+-- one when `id` is nil. Returns nil and the reason when there is none.
+function M.resolve(top, id)
+  local ok, err = has_root(top)
+  if err then return nil, err end
+  if not id then
+    local list
+    list, err = sessions(top)
+    if not list then return nil, err end
+    if not list[1] then return nil, 'no review session in ' .. top end
+    if list[1].error then return nil, list[1].error end
+    return list[1].dir
+  end
+  ok, err = is_session(top, id)
+  if err then return nil, err end
+  if not ok then return nil, ("no review session '%s' in %s"):format(id, top) end
+  return root(top) .. '/' .. id
+end
+
+-- The contents of session.json in `dir`, or nil and the reason.
+function M.load(dir)
+  local path = dir .. '/session.json'
+  local session, err = files.read_json(path, VERSION)
+  if not session then return nil, err or (path .. ' is missing') end
+  if not MODES[session.mode] then return nil, path .. ' is damaged: no mode' end
+  return session
+end
+
+-- Whether the event log in `dir` holds the finish event.
+local function finished(dir)
+  local path = dir .. '/events.jsonl'
+  local lines, err = files.complete_lines(path)
+  if not lines then return nil, err end
+  for n, line in ipairs(lines) do
+    local ok, event = pcall(vim.json.decode, line)
+    if not ok or type(event) ~= 'table' then
+      return nil, ('%s is damaged: line %d is not an event'):format(path, n)
+    end
+    if event.type == 'finish' then return true end
+  end
+  return false
+end
+
+-- The state of the session in `dir`: 'closed' when a newer session replaced
+-- it, 'finished' by the reviewer, 'stale', or 'open'. Returns nil and the
+-- reason when its files cannot be read.
+function M.state(dir)
+  local closed, err = type_at(dir .. '/closed')
+  if not closed then return nil, err end
+  if closed ~= 'nothing' then return 'closed' end
+  local done
+  done, err = finished(dir)
+  if err then return nil, err end
+  if done then return 'finished' end
+  local started
+  started, err = vim.uv.fs_lstat(dir .. '/session.json')
+  if not started then return nil, err end
+  local last = started.mtime.sec
+  for _, name in ipairs({ 'nvim.lock', 'wait.lock' }) do
+    local owner
+    owner, err = files.lock_owner(dir .. '/' .. name)
+    if err then return nil, err end
+    if owner then
+      if owner.alive then return 'open' end
+      last = math.max(last, owner.time)
+    end
+  end
+  return os.time() - last > STALE_SECONDS and 'stale' or 'open'
+end
+
+-- The sessions of the repository `top`, newest first: `id`, `dir` and
+-- `state`, or an `error` in place of the state. Nothing is read of a
+-- session but what decides its state, so one that is too new or too damaged
+-- to show still has one. Returns nil and the reason when .agent-review/
+-- cannot be read.
+function M.states(top)
+  local list, err = sessions(top)
+  if not list then return nil, err end
+  for _, row in ipairs(list) do
+    if not row.error then row.state, row.error = M.state(row.dir) end
+  end
+  return list
+end
+
+-- The mode of the session in `dir` and the number of its comments, or nil
+-- and the reason.
+local function details(dir)
+  local session, err = M.load(dir)
+  if not session then return nil, err end
+  local path = dir .. '/comments.json'
+  local comments
+  comments, err = files.read_json(path, VERSION)
+  if err then return nil, err end
+  if not comments then return session.mode, 0 end
+  if not vim.islist(comments.comments) then return nil, path .. ' is damaged: no list of comments' end
+  return session.mode, #comments.comments
+end
+
+-- The same as states, with the `mode` and the number of `comments` of each
+-- session, or an `error` when they cannot be read.
+function M.list(top)
+  local list, err = M.states(top)
+  if not list then return nil, err end
+  for _, row in ipairs(list) do
+    if not row.error then
+      local mode, comments = details(row.dir)
+      if mode then
+        row.mode, row.comments = mode, comments
+      else
+        row.error = comments
+      end
+    end
+  end
+  return list
+end
+
+return M

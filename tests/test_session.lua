@@ -1,0 +1,699 @@
+-- Sessions (lua/agent_review/session.lua), and the commands `start` and
+-- `list` of the command-line tool.
+local H = dofile('tests/helpers.lua')
+local eq = MiniTest.expect.equality
+
+local function S() return require('agent_review.session') end
+
+local T = MiniTest.new_set()
+
+local DAY = 24 * 60 * 60
+
+-- Runs the tool in `dir`; returns its exit code, its output lines and its
+-- error text.
+local function tool(dir, ...)
+  local res = H.run({ H.tool, ... }, { cwd = dir })
+  return res.code, vim.split(res.stdout, '\n', { trimempty = true }), res.stderr
+end
+
+-- A repository with one commit and a changed file; returns its top folder
+-- and the commit.
+local function changed_repo()
+  local top = H.repo()
+  H.write(top .. '/a.txt', 'one\n')
+  local base = H.commit_all(top)
+  H.write(top .. '/a.txt', 'two\n')
+  return top, base
+end
+
+-- Starts a session in `top` and returns its id.
+local function start(top, ...)
+  local code, out, err = tool(top, 'start', ...)
+  eq({ code, err }, { 0, '' })
+  return out[1]:match('^SESSION (%S+)$')
+end
+
+local function dir_of(top, id) return top .. '/.agent-review/' .. id end
+
+local function read_json(path) return vim.json.decode(H.read(path)) end
+
+local function write_json(path, data) H.write(path, vim.json.encode(data)) end
+
+-- The ids and states `list` shows.
+local function states(top)
+  local code, out, err = tool(top, 'list')
+  eq({ code, err }, { 0, '' })
+  local found = {}
+  for _, line in ipairs(out) do
+    local id, state = line:match('^SESSION (%S+) MODE %S+ STATE (%S+) COMMENTS %d+$')
+    if id then found[id] = state end
+  end
+  return found
+end
+
+-- Makes `path` as old as `seconds` ago.
+local function age(path, seconds)
+  local at = os.time() - seconds
+  assert(vim.uv.fs_utime(path, at, at))
+end
+
+local function dead_pid()
+  local gone = vim.system({ 'true' })
+  gone:wait()
+  return gone.pid
+end
+
+T['start creates the session and says how to open it'] = function()
+  local top, base = changed_repo()
+  H.git(top, 'mv', 'a.txt', 'b.txt')
+  H.write(top .. '/new.bin', 'x\0')
+  H.write(top .. '/sub/c.txt', 'c\n')
+  local code, out, err = tool(top .. '/sub', 'start')
+  eq({ code, err }, { 0, '' })
+  local id = out[1]:match('^SESSION (%d%d%d%d%d%d%d%d%-%d%d%d%d%d%d)$')
+  eq(out, {
+    'SESSION ' .. id,
+    'MODE worktree',
+    'FILES 4',
+    "OPEN nvim -c 'AgentReview open " .. id .. "'",
+    'NEXT agent-review wait --session ' .. id,
+  })
+  eq(H.ls(top .. '/.agent-review'), { '.gitignore', id })
+  eq(H.read(top .. '/.agent-review/.gitignore'), '*\n')
+  eq(H.ls(dir_of(top, id)), { 'session.json' })
+  local s = read_json(dir_of(top, id) .. '/session.json')
+  eq(s.created:match('^%d+%-%d%d%-%d%dT%d%d:%d%d:%d%dZ$') ~= nil, true)
+  s.created = nil
+  eq(s, {
+    version = 1,
+    id = id,
+    repo = top,
+    mode = 'worktree',
+    base_ref = vim.NIL,
+    base_commit = base,
+    head_commit = base,
+    files = {
+      { path = 'a.txt', status = 'deleted', binary = false },
+      { path = 'b.txt', status = 'added', binary = false },
+      { path = 'new.bin', status = 'added', binary = true },
+      { path = 'sub/c.txt', status = 'added', binary = false },
+    },
+  })
+end
+
+T['git status stays clean, and the session is not a change'] = function()
+  local top = changed_repo()
+  local before = H.git(top, 'status', '--porcelain')
+  start(top)
+  eq(H.git(top, 'status', '--porcelain'), before)
+  eq(read_json(dir_of(top, start(top, '--replace')) .. '/session.json').files, {
+    { path = 'a.txt', status = 'modified', binary = false },
+  })
+end
+
+T['the session folder is not a change, even without its .gitignore'] = function()
+  local top = changed_repo()
+  local id = start(top)
+  H.write(top .. '/.agent-review/.gitignore', '')
+  eq(read_json(dir_of(top, start(top, '--replace')) .. '/session.json').files, {
+    { path = 'a.txt', status = 'modified', binary = false },
+  })
+  H.git(top, 'checkout', '--', 'a.txt')
+  eq({ (tool(top, 'start', '--replace')) }, { 2 })
+  eq(S().state(dir_of(top, id)), 'closed')
+end
+
+T['a .gitignore already there is kept'] = function()
+  local top = changed_repo()
+  H.write(top .. '/.agent-review/.gitignore', '*\n# mine\n')
+  start(top)
+  eq(H.read(top .. '/.agent-review/.gitignore'), '*\n# mine\n')
+end
+
+T['an .agent-review that is not a folder is refused'] = function()
+  local top = changed_repo()
+  -- A link to the open session of another repository.
+  local other = changed_repo()
+  local id = start(other)
+  local refused = 'agent-review: ' .. top .. '/.agent-review is not a folder\n'
+  local function check()
+    for _, args in ipairs({ { 'start' }, { 'start', '--replace' }, { 'list' } }) do
+      eq({ args, tool(top, unpack(args)) }, { args, 1, {}, refused })
+    end
+    eq({ S().resolve(top) }, { nil, top .. '/.agent-review is not a folder' })
+    eq({ S().resolve(top, id) }, { nil, top .. '/.agent-review is not a folder' })
+  end
+  vim.uv.fs_symlink(other .. '/.agent-review', top .. '/.agent-review')
+  check()
+  eq(states(other), { [id] = 'open' })
+  eq(H.ls(dir_of(other, id)), { 'session.json' })
+  vim.uv.fs_unlink(top .. '/.agent-review')
+  H.write(top .. '/.agent-review', 'a file')
+  check()
+end
+
+T['a session folder that is a link is passed over'] = function()
+  local top, other = changed_repo(), changed_repo()
+  local id = start(other)
+  start(top)
+  vim.uv.fs_symlink(dir_of(other, id), dir_of(top, '20990101-000000'))
+  eq(states(top)['20990101-000000'], nil)
+  eq(S().resolve(top, '20990101-000000'), nil)
+  start(top, '--replace')
+  eq(H.ls(dir_of(other, id)), { 'session.json' })
+end
+
+T['a folder that may not be read is an error, not a repository without sessions'] = function()
+  if vim.uv.getuid() == 0 then MiniTest.skip('root may read any folder') end
+  local top = changed_repo()
+  local id = start(top)
+  local dirs = { top .. '/.agent-review', dir_of(top, id) }
+  MiniTest.finally(function()
+    for _, dir in ipairs(dirs) do vim.uv.fs_chmod(dir, 493) end
+  end)
+  for _, dir in ipairs(dirs) do
+    -- 0444 lets a folder be listed, but nothing in it be looked at.
+    for _, mode in ipairs({ 0, 292 }) do
+      vim.uv.fs_chmod(dir, mode)
+      -- Not even --replace: it cannot close what it cannot look into.
+      for _, args in ipairs({ { 'list' }, { 'start' }, { 'start', '--replace' } }) do
+        local code, out, err = tool(top, unpack(args))
+        eq({ args, code, out, err:find(dir, 1, true) ~= nil }, { args, 1, {}, true })
+      end
+      for _, given in ipairs({ id, false }) do
+        local found, err = S().resolve(top, given or nil)
+        eq({ given, found, type(err) == 'string' and err:find('EACCES', 1, true) ~= nil }, { given, nil, true })
+      end
+      vim.uv.fs_chmod(dir, 493)
+    end
+  end
+  eq(states(top), { [id] = 'open' })
+end
+
+T['staged mode keeps its mode and its files'] = function()
+  local top = changed_repo()
+  H.write(top .. '/staged.txt', 's\n')
+  H.git(top, 'add', 'staged.txt')
+  local code, out = tool(top, 'start', '--staged')
+  eq({ code, out[2], out[3] }, { 0, 'MODE staged', 'FILES 1' })
+  local s = read_json(dir_of(top, out[1]:match('%S+$')) .. '/session.json')
+  eq(s.mode, 'staged')
+  eq(s.files, { { path = 'staged.txt', status = 'added', binary = false } })
+end
+
+T['branch mode freezes the merge-base and names the ref'] = function()
+  local top, base = changed_repo()
+  H.git(top, 'checkout', '-q', '-b', 'topic')
+  local head = H.commit_all(top, 'on the branch')
+  -- main moves on, so its tip is not the merge-base.
+  H.git(top, 'checkout', '-q', 'main')
+  H.write(top .. '/main.txt', 'm\n')
+  H.commit_all(top, 'on main')
+  H.git(top, 'checkout', '-q', 'topic')
+  local code, out = tool(top, 'start', '--base', 'main')
+  eq({ code, out[2] }, { 0, ('MODE branch (base main, merge-base %s)'):format(base:sub(1, 7)) })
+  local s = read_json(dir_of(top, out[1]:match('%S+$')) .. '/session.json')
+  eq({ s.mode, s.base_ref, s.base_commit, s.head_commit }, { 'branch', 'main', base, head })
+end
+
+T['a repository with no commits has null commits'] = function()
+  local top = H.repo()
+  H.write(top .. '/a.txt', 'a\n')
+  local s = read_json(dir_of(top, start(top)) .. '/session.json')
+  eq({ s.base_commit, s.head_commit }, { vim.NIL, vim.NIL })
+end
+
+T['a rename keeps its old path'] = function()
+  local top = H.repo()
+  H.write(top .. '/a.txt', 'one\n')
+  H.commit_all(top)
+  H.git(top, 'mv', 'a.txt', 'b.txt')
+  eq(read_json(dir_of(top, start(top)) .. '/session.json').files, {
+    { path = 'b.txt', old_path = 'a.txt', status = 'renamed', binary = false },
+  })
+end
+
+T['--repo names the repository from anywhere'] = function()
+  local top = changed_repo()
+  local code, out = tool(H.tmpdir(), 'start', '--repo', top)
+  local id = out[1]:match('^SESSION (%S+)$')
+  eq({ code, vim.uv.fs_stat(dir_of(top, id)) ~= nil }, { 0, true })
+  code, out = tool(H.tmpdir(), 'list', '--repo', top)
+  eq({ code, out[1]:match('^SESSION (%S+)') }, { 0, id })
+end
+
+T['outside a repository start and list exit 1'] = function()
+  local dir = H.tmpdir()
+  for _, command in ipairs({ 'start', 'list' }) do
+    local code, out, err = tool(dir, command)
+    eq({ command, code, out, err:find('git cannot use', 1, true) ~= nil }, { command, 1, {}, true })
+  end
+end
+
+T['nothing to review exits 2 and creates nothing'] = function()
+  local top = H.repo()
+  H.write(top .. '/a.txt', 'one\n')
+  H.commit_all(top)
+  eq({ tool(top, 'start') }, { 2, { 'NO CHANGES' }, '' })
+  eq(vim.uv.fs_stat(top .. '/.agent-review'), nil)
+end
+
+T['a --base that does not exist exits 1 and names it'] = function()
+  local top = changed_repo()
+  local code, out, err = tool(top, 'start', '--base', 'no-such')
+  eq({ code, out, err }, { 1, {}, "agent-review: no commit named 'no-such'\n" })
+  eq(vim.uv.fs_stat(top .. '/.agent-review'), nil)
+end
+
+T['bad arguments exit 1 with the usage'] = function()
+  local top = changed_repo()
+  local cases = {
+    ["start: unknown argument '--frob'"] = { '--frob' },
+    ["start: unknown argument 'extra'"] = { 'extra' },
+    ['start: --repo needs a value'] = { '--repo', '--staged' },
+    ['start: --base needs a value'] = { '--base', '' },
+    ['start: --staged and --base cannot be used together'] = { '--staged', '--base', 'main' },
+  }
+  for message, args in pairs(cases) do
+    local code, out, err = tool(top, 'start', unpack(args))
+    eq({ code, out, vim.startswith(err, 'agent-review: ' .. message .. '\nusage: agent-review') }, { 1, {}, true })
+  end
+  local _, _, no_value = tool(top, 'start', '--base')
+  eq(vim.startswith(no_value, 'agent-review: start: --base needs a value\n'), true)
+  eq({ (tool(top, 'list', '--staged')) }, { 1 })
+  eq(vim.uv.fs_stat(top .. '/.agent-review'), nil)
+end
+
+T['an open session makes start exit 3, and nothing is created'] = function()
+  local top = changed_repo()
+  local id = start(top)
+  eq({ tool(top, 'start') }, { 3, { 'OPEN SESSION ' .. id }, '' })
+  -- Said before whether anything changed.
+  H.git(top, 'checkout', '--', 'a.txt')
+  eq({ tool(top, 'start') }, { 3, { 'OPEN SESSION ' .. id }, '' })
+  eq(H.ls(top .. '/.agent-review'), { '.gitignore', id })
+end
+
+T['--replace closes the open session'] = function()
+  local top = changed_repo()
+  local old = start(top)
+  local new = start(top, '--replace')
+  eq(read_json(dir_of(top, old) .. '/closed').version, 1)
+  eq(states(top), { [old] = 'closed', [new] = 'open' })
+end
+
+T['--replace closes every open session'] = function()
+  local top = changed_repo()
+  -- Two are open when a stale one is opened again.
+  local first = start(top)
+  local second = assert(S().create(top, { mode = 'worktree', files = {} }))
+  eq(states(top), { [first] = 'open', [second] = 'open' })
+  local third = start(top, '--replace')
+  eq(states(top), { [first] = 'closed', [second] = 'closed', [third] = 'open' })
+end
+
+T['a failure to write is an error, and leaves no session'] = function()
+  local top = changed_repo()
+  -- No file may grow, as on a full disk.
+  local res = H.run({ 'sh', '-c', [[ulimit -f 0; trap '' XFSZ; exec "$0" start]], H.tool }, { cwd = top })
+  eq({ res.code, res.stdout }, { 1, '' })
+  eq(res.stderr:find(top .. '/.agent-review/.gitignore', 1, true) ~= nil, true)
+  eq(H.ls(top .. '/.agent-review'), {})
+  eq({ tool(top, 'list') }, { 0, { 'NO SESSIONS' }, '' })
+  -- The same with .gitignore there: session.json is the first write.
+  H.write(top .. '/.agent-review/.gitignore', '*\n')
+  res = H.run({ 'sh', '-c', [[ulimit -f 0; trap '' XFSZ; exec "$0" start]], H.tool }, { cwd = top })
+  eq({ res.code, res.stdout, res.stderr:find('/session.json', 1, true) ~= nil }, { 1, '', true })
+  eq({ tool(top, 'list') }, { 0, { 'NO SESSIONS' }, '' })
+  start(top)
+end
+
+T['a start that fails leaves the open sessions open'] = function()
+  if vim.uv.getuid() == 0 then MiniTest.skip('root may write any folder') end
+  local top = changed_repo()
+  local root = top .. '/.agent-review'
+  local first = start(top)
+  local second = assert(S().create(top, { mode = 'worktree', files = {} }))
+  MiniTest.finally(function()
+    for _, dir in ipairs({ root, dir_of(top, first) }) do vim.uv.fs_chmod(dir, 493) end
+  end)
+  local function check(named)
+    local code, out, err = tool(top, 'start', '--replace')
+    eq({ named, code, out, err:find(named, 1, true) ~= nil }, { named, 1, {}, true })
+    eq({ named, states(top) }, { named, { [first] = 'open', [second] = 'open' } })
+  end
+  -- No new folder can be made.
+  vim.uv.fs_chmod(root, 365) -- 0555
+  check(root)
+  vim.uv.fs_chmod(root, 493)
+  -- The second, newer one is closed first; then the first cannot be.
+  vim.uv.fs_chmod(dir_of(top, first), 365)
+  check(dir_of(top, first) .. '/closed')
+  vim.uv.fs_chmod(dir_of(top, first), 493)
+  eq(H.ls(root), { '.gitignore', first, second })
+  for _, id in ipairs({ first, second }) do eq(H.ls(dir_of(top, id)), { 'session.json' }) end
+end
+
+T['create undoes what it wrote when a later write fails'] = function()
+  local top = H.repo()
+  local opts = { mode = 'worktree', files = {} }
+  local first = assert(S().create(top, opts))
+  local files = require('agent_review.files')
+  local real = files.write_atomic
+  MiniTest.finally(function() files.write_atomic = real end)
+  for _, name in ipairs({ 'session.json', 'closed' }) do
+    files.write_atomic = function(path, text)
+      if vim.endswith(path, '/' .. name) then return nil, 'no ' .. name end
+      return real(path, text)
+    end
+    local id, err = S().create(top, vim.tbl_extend('force', opts, { replaces = { dir_of(top, first) } }))
+    eq({ name, id, err }, { name, nil, 'no ' .. name })
+    eq({ name, H.ls(top .. '/.agent-review') }, { name, { '.gitignore', first } })
+    eq({ name, S().state(dir_of(top, first)) }, { name, 'open' })
+  end
+end
+
+T['create leaves a session that is closed already as it is'] = function()
+  local top = H.repo()
+  local opts = { mode = 'worktree', files = {} }
+  local closed, open = assert(S().create(top, opts)), assert(S().create(top, opts))
+  H.write(dir_of(top, closed) .. '/closed', 'by another start')
+  vim.fn.mkdir(dir_of(top, open) .. '/closed/x', 'p') -- counts as closed too
+  assert(S().create(top, vim.tbl_extend('force', opts, {
+    replaces = { dir_of(top, closed), dir_of(top, open) },
+  })))
+  eq(H.read(dir_of(top, closed) .. '/closed'), 'by another start')
+  -- Nor is it opened again when a later one cannot be closed.
+  local id = S().create(top, vim.tbl_extend('force', opts, {
+    replaces = { dir_of(top, closed), top .. '/no-such-folder' },
+  }))
+  eq({ id, H.read(dir_of(top, closed) .. '/closed') }, { nil, 'by another start' })
+end
+
+T['create itself refuses an .agent-review that is not a folder'] = function()
+  local top, other = H.repo(), H.tmpdir()
+  vim.uv.fs_symlink(other, top .. '/.agent-review')
+  eq({ S().create(top, { mode = 'worktree', files = {} }) }, { nil, top .. '/.agent-review is not a folder' })
+  eq(H.ls(other), {})
+end
+
+T['an .agent-review that goes away during a start is an error'] = function()
+  local top = H.repo()
+  local real = vim.uv.fs_mkdir
+  MiniTest.finally(function() vim.uv.fs_mkdir = real end)
+  vim.uv.fs_mkdir = function() return true end
+  eq({ S().create(top, { mode = 'worktree', files = {} }) }, { nil, top .. '/.agent-review was removed' })
+end
+
+T['the id and the created time are in UTC'] = function()
+  local top = changed_repo()
+  local before = os.date('!%Y-%m-%dT%H:%M:%SZ')
+  local res = H.run({ H.tool, 'start' }, { cwd = top, env = H.env({ TZ = 'Asia/Kathmandu' }) })
+  local after = os.date('!%Y-%m-%dT%H:%M:%SZ')
+  local id = res.stdout:match('^SESSION (%S+)')
+  local created = read_json(dir_of(top, id) .. '/session.json').created
+  eq({ created >= before, created <= after }, { true, true })
+  eq((id:gsub('-', 'T')), (created:gsub('[-:Z]', '')))
+end
+
+T['--replace that cannot start closes nothing'] = function()
+  local top = changed_repo()
+  local id = start(top)
+  eq((tool(top, 'start', '--replace', '--base', 'no-such')), 1)
+  H.git(top, 'checkout', '--', 'a.txt')
+  eq((tool(top, 'start', '--replace')), 2)
+  eq(states(top), { [id] = 'open' })
+end
+
+T['a finished or stale session does not block start'] = function()
+  local top = changed_repo()
+  local finished = start(top)
+  H.write(dir_of(top, finished) .. '/events.jsonl', '{"seq":1,"type":"finish"}\n')
+  local stale = start(top)
+  age(dir_of(top, stale) .. '/session.json', DAY + 60)
+  local open = start(top)
+  eq(states(top), { [finished] = 'finished', [stale] = 'stale', [open] = 'open' })
+end
+
+T['two sessions in the same second get two folders'] = function()
+  local top = H.repo()
+  local at, real = os.time(), os.time
+  MiniTest.finally(function() os.time = real end)
+  os.time = function() return at end
+  local opts = { mode = 'worktree', files = {} }
+  local id = assert(S().create(top, opts))
+  eq({ assert(S().create(top, opts)), assert(S().create(top, opts)) }, { id .. '-2', id .. '-3' })
+  for _ = 4, 10 do S().create(top, opts) end
+  local ids = vim.tbl_map(function(s) return s.id end, S().list(top))
+  eq({ ids[1], ids[2], ids[10] }, { id .. '-10', id .. '-9', id })
+end
+
+T['state: a live owner keeps an old session open'] = function()
+  local top = changed_repo()
+  for _, lock in ipairs({ 'nvim.lock', 'wait.lock' }) do
+    local dir = dir_of(top, start(top, '--replace'))
+    age(dir .. '/session.json', DAY + 60)
+    eq({ lock, S().state(dir) }, { lock, 'stale' })
+    write_json(dir .. '/' .. lock, { version = 1, pid = vim.uv.os_getpid() })
+    age(dir .. '/' .. lock, DAY + 60)
+    eq({ lock, S().state(dir) }, { lock, 'open' })
+    write_json(dir .. '/' .. lock, { version = 1, pid = dead_pid() })
+    age(dir .. '/' .. lock, DAY - 60)
+    eq({ lock, S().state(dir) }, { lock, 'open' })
+    age(dir .. '/' .. lock, DAY + 60)
+    eq({ lock, S().state(dir) }, { lock, 'stale' })
+  end
+end
+
+T['state: the newest time decides, whichever file has it'] = function()
+  local top = changed_repo()
+  local dir = dir_of(top, start(top))
+  local names = { 'session.json', 'nvim.lock', 'wait.lock' }
+  write_json(dir .. '/nvim.lock', { version = 1, pid = dead_pid() })
+  write_json(dir .. '/wait.lock', { version = 1, pid = dead_pid() })
+  for _, newest in ipairs(names) do
+    for _, name in ipairs(names) do age(dir .. '/' .. name, name == newest and DAY - 60 or DAY + 60) end
+    eq({ newest, S().state(dir) }, { newest, 'open' })
+  end
+end
+
+T['state: closed and finished hold however old the session is'] = function()
+  local top = changed_repo()
+  local dir = dir_of(top, start(top))
+  age(dir .. '/session.json', DAY + 60)
+  H.write(dir .. '/events.jsonl', '{"seq":1,"type":"batch","n":1}\n{"seq":2,"type":"finish"}')
+  eq(S().state(dir), 'stale') -- the finish line is not complete yet
+  H.write(dir .. '/events.jsonl', '{"seq":1,"type":"batch","n":1}\n{"seq":2,"type":"finish"}\n')
+  eq(S().state(dir), 'finished')
+  assert(S().close(dir))
+  eq(S().state(dir), 'closed')
+end
+
+T['list shows each session, newest first, with its comments'] = function()
+  local top = changed_repo()
+  eq({ tool(top, 'list') }, { 0, { 'NO SESSIONS' }, '' })
+  local first = start(top)
+  write_json(dir_of(top, first) .. '/comments.json', { version = 1, next_id = 3, comments = { {}, {} } })
+  local second = start(top, '--replace', '--base', 'main')
+  eq({ tool(top, 'list') }, {
+    0,
+    {
+      ('SESSION %s MODE branch STATE open COMMENTS 0'):format(second),
+      ('SESSION %s MODE worktree STATE closed COMMENTS 2'):format(first),
+    },
+    '',
+  })
+end
+
+T['a folder that is not a complete session is passed over'] = function()
+  local top = changed_repo()
+  H.write(top .. '/.agent-review/20260101-000000/other', '') -- a start cut short
+  H.write(top .. '/.agent-review/notes/session.json', 'x')
+  eq({ tool(top, 'list') }, { 0, { 'NO SESSIONS' }, '' })
+  eq(type(start(top)), 'string')
+end
+
+-- Makes the session.json in `dir` one that a newer agent-review wrote.
+local function make_newer(dir)
+  local s = read_json(dir .. '/session.json')
+  s.version = 2
+  write_json(dir .. '/session.json', s)
+end
+
+T['list refuses a session of a newer version, naming which side to update'] = function()
+  local top = changed_repo()
+  make_newer(dir_of(top, start(top)))
+  local code, out, err = tool(top, 'list')
+  eq({ code, out }, { 1, {} })
+  eq(err:find('update the copy of agent-review in ' .. H.root, 1, true) ~= nil, true)
+end
+
+T['a session that is over does not block start, even one that cannot be read'] = function()
+  local over = {
+    closed = function(dir) make_newer(dir) assert(S().close(dir)) end,
+    finished = function(dir)
+      H.write(dir .. '/events.jsonl', '{"seq":1,"type":"finish"}\n')
+      H.write(dir .. '/comments.json', '{"version":1,"comments":5}')
+    end,
+    stale = function(dir)
+      H.write(dir .. '/session.json', '{')
+      age(dir .. '/session.json', DAY + 60)
+    end,
+  }
+  for state, make in pairs(over) do
+    local top = changed_repo()
+    local old = start(top)
+    make(dir_of(top, old))
+    local before = H.ls(dir_of(top, old))
+    local code, out, err = tool(top, 'start')
+    eq({ state, code, err, vim.startswith(out[1] or '', 'SESSION ') }, { state, 0, '', true })
+    eq({ state, H.ls(dir_of(top, old)) }, { state, before })
+  end
+end
+
+T['an open session of a newer version is refused and replaced like any other'] = function()
+  local top = changed_repo()
+  local id = start(top)
+  make_newer(dir_of(top, id))
+  eq({ tool(top, 'start') }, { 3, { 'OPEN SESSION ' .. id }, '' })
+  start(top, '--replace')
+  eq(S().state(dir_of(top, id)), 'closed')
+end
+
+T['a session whose state cannot be read blocks start, and --replace gets past it'] = function()
+  for name, text in pairs({
+    ['nvim.lock'] = '',
+    ['wait.lock'] = '{"version":2,"pid":1}',
+    ['events.jsonl'] = 'x\n',
+  }) do
+    local top = changed_repo()
+    local id = start(top)
+    local dir = dir_of(top, id)
+    H.write(dir .. '/' .. name, text)
+    local code, out, err = tool(top, 'start')
+    eq({ name, code, out }, { name, 1, {} })
+    for _, part in ipairs({ dir .. '/' .. name, 'start --replace', 'can be removed' }) do
+      eq({ name, part, err:find(part, 1, true) ~= nil }, { name, part, true })
+    end
+    start(top, '--replace')
+    eq({ name, S().state(dir) }, { name, 'closed' })
+  end
+end
+
+T['every open session is named before one whose state cannot be read'] = function()
+  local top = changed_repo()
+  local damaged = start(top)
+  local ids = {}
+  for n = 1, 2 do ids[n] = assert(S().create(top, { mode = 'worktree', files = {} })) end
+  H.write(dir_of(top, damaged) .. '/events.jsonl', 'x\n')
+  eq({ tool(top, 'start') }, { 3, { 'OPEN SESSION ' .. ids[2], 'OPEN SESSION ' .. ids[1] }, '' })
+  start(top, '--replace')
+  for _, id in ipairs({ damaged, ids[1], ids[2] }) do eq({ id, S().state(dir_of(top, id)) }, { id, 'closed' }) end
+end
+
+T['every session whose state cannot be read is named'] = function()
+  local top = changed_repo()
+  local paths = {}
+  for n = 1, 2 do
+    local dir = dir_of(top, assert(S().create(top, { mode = 'worktree', files = {} })))
+    paths[n] = dir .. '/events.jsonl'
+    H.write(paths[n], 'x\n')
+  end
+  local code, out, err = tool(top, 'start')
+  eq({ code, out }, { 1, {} })
+  for _, path in ipairs(paths) do eq({ path, err:find(path, 1, true) ~= nil }, { path, true }) end
+end
+
+T['an event log that may not be read is an error, not an empty one'] = function()
+  if vim.uv.getuid() == 0 then MiniTest.skip('root may read any file') end
+  local top = changed_repo()
+  local path = dir_of(top, start(top)) .. '/events.jsonl'
+  H.write(path, '{"seq":1,"type":"finish"}\n')
+  vim.uv.fs_chmod(path, 0)
+  local code, out, err = tool(top, 'list')
+  eq({ code, out, err:find(path, 1, true) ~= nil }, { 1, {}, true })
+end
+
+T['a session file that is a link is not read'] = function()
+  local top = changed_repo()
+  local dir = dir_of(top, start(top))
+  local outside = H.tmpdir() .. '/outside'
+  for name, text in pairs({
+    ['session.json'] = H.read(dir .. '/session.json'),
+    ['comments.json'] = '{"version":1,"comments":[1,2,3]}',
+    ['events.jsonl'] = '{"seq":1,"type":"finish"}\n',
+    ['nvim.lock'] = vim.json.encode({ version = 1, pid = vim.uv.os_getpid() }),
+  }) do
+    local path = dir .. '/' .. name
+    H.write(outside, text)
+    vim.uv.fs_rename(path, path .. '.real')
+    vim.uv.fs_symlink(outside, path)
+    local code, out, err = tool(top, 'list')
+    eq({ name, code, out, err:find(path .. ' is not a regular file', 1, true) ~= nil }, { name, 1, {}, true })
+    vim.uv.fs_unlink(path)
+    vim.uv.fs_rename(path .. '.real', path)
+  end
+  eq((tool(top, 'list')), 0)
+end
+
+T['list shows the sessions it can read beside one it cannot'] = function()
+  local top = changed_repo()
+  local bad = start(top)
+  local good = start(top, '--replace')
+  H.write(dir_of(top, bad) .. '/session.json', '{')
+  local code, out, err = tool(top, 'list')
+  eq({ code, out }, { 1, { ('SESSION %s MODE worktree STATE open COMMENTS 0'):format(good) } })
+  eq(err:find(dir_of(top, bad) .. '/session.json', 1, true) ~= nil, true)
+end
+
+T['a damaged file of a session is an error that names it'] = function()
+  local top = changed_repo()
+  local dir = dir_of(top, start(top))
+  local session = H.read(dir .. '/session.json')
+  for name, texts in pairs({
+    ['session.json'] = { '{"version":1}', '{"version":1,"mode":"x\\nEVENT finish"}' },
+    ['comments.json'] = {
+      '{"version":1', '{"version":1}', '{"version":1,"comments":5}',
+      '{"version":1,"comments":"abc"}', '{"version":1,"comments":{"a":1}}',
+    },
+    ['events.jsonl'] = { '{"seq":1}\nx\n', '3\n' },
+    ['nvim.lock'] = { '' },
+    ['wait.lock'] = { '{"version":2,"pid":1}' },
+  }) do
+    for _, text in ipairs(texts) do
+      H.write(dir .. '/' .. name, text)
+      local code, out, err = tool(top, 'list')
+      eq({ name, text, code, out, err:find(dir .. '/' .. name, 1, true) ~= nil }, { name, text, 1, {}, true })
+      eq({ name, text, err:find('internal error', 1, true) }, { name, text, nil })
+      vim.uv.fs_unlink(dir .. '/' .. name)
+      H.write(dir .. '/session.json', session)
+    end
+  end
+  eq((tool(top, 'list')), 0)
+end
+
+T['resolve finds a session by id, or the newest one'] = function()
+  local top = changed_repo()
+  local none, err = S().resolve(top)
+  eq({ none, err }, { nil, 'no review session in ' .. top })
+  local first = start(top)
+  local second = start(top, '--replace')
+  eq(S().resolve(top), dir_of(top, second))
+  eq(S().resolve(top, first), dir_of(top, first))
+  eq(S().load(S().resolve(top)).id, second)
+  -- The newest by its id, however the folders are listed.
+  vim.fn.mkdir(dir_of(top, '20990101-000000')) -- a start cut short
+  eq(S().resolve(top), dir_of(top, second))
+  for _, n in ipairs({ 9, 10 }) do H.write(dir_of(top, '20980101-000000-' .. n) .. '/session.json', '{}') end
+  eq(S().resolve(top), dir_of(top, '20980101-000000-10'))
+  -- An id cannot lead out of .agent-review, even to a session.json.
+  H.write(top .. '/session.json', '{}')
+  H.write(top .. '/.agent-review/session.json', '{}')
+  for _, id in ipairs({ '20260101-000000', '..', '../x', '', first .. '/..' }) do
+    local dir
+    dir, err = S().resolve(top, id)
+    eq({ dir, err }, { nil, ("no review session '%s' in %s"):format(id, top) })
+  end
+end
+
+return T

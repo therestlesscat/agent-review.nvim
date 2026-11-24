@@ -4,10 +4,15 @@
 --
 -- Output: every line on standard output starts with a keyword (VERSION, ...)
 -- that an agent can read without guessing. Errors go to standard error,
--- with exit code 1.
+-- with exit code 1. `start` also exits 2 when there is nothing to review,
+-- and 3 when another review is open.
 local M = {}
 
-M.usage = 'usage: agent-review --version\n'
+M.usage = [[
+usage: agent-review start [--staged | --base <ref>] [--replace] [--repo <path>]
+       agent-review list [--repo <path>]
+       agent-review --version
+]]
 
 -- Ends the process with `code`. `:cquit` is used rather than os.exit(),
 -- because os.exit() leaves Neovim's server socket file behind, while
@@ -18,19 +23,152 @@ function M.exit(code)
   vim.cmd('cquit ' .. code)
 end
 
+local function fail(message)
+  io.stderr:write('agent-review: ', message, '\n')
+  return 1
+end
+
+local function bad_usage(message)
+  fail(message)
+  io.stderr:write(M.usage)
+  return 1
+end
+
+local function say(format, ...) io.stdout:write(format:format(...), '\n') end
+
+-- The options in `args` from the second on. `known` maps each option to
+-- 'value' when the next argument is its value, or to 'flag'. Returns nil
+-- and the reason for anything else.
+local function parse(args, known)
+  local opts = {}
+  local i = 2
+  while i <= #args do
+    local arg = args[i]
+    local kind = known[arg]
+    if not kind then return nil, ("%s: unknown argument '%s'"):format(args[1], arg) end
+    if kind == 'value' then
+      i = i + 1
+      local value = args[i]
+      -- A value that looks like an option is a forgotten value.
+      if not value or value == '' or value:sub(1, 1) == '-' then
+        return nil, ('%s: %s needs a value'):format(args[1], arg)
+      end
+      opts[arg] = value
+    else
+      opts[arg] = true
+    end
+    i = i + 1
+  end
+  return opts
+end
+
+local commands = {}
+
+commands.start = function(args)
+  local opts, err = parse(args, {
+    ['--staged'] = 'flag', ['--base'] = 'value', ['--replace'] = 'flag', ['--repo'] = 'value',
+  })
+  if not opts then return bad_usage(err) end
+  local ref = opts['--base']
+  if opts['--staged'] and ref then
+    return bad_usage('start: --staged and --base cannot be used together')
+  end
+  local mode = opts['--staged'] and 'staged' or ref and 'branch' or 'worktree'
+
+  local git, session = require('agent_review.git'), require('agent_review.session')
+  local top
+  top, err = git.toplevel(opts['--repo'] or '.')
+  if not top then return fail(err) end
+
+  local states
+  states, err = session.states(top)
+  if not states then return fail(err) end
+  -- The folders that --replace closes: the open reviews, and those whose
+  -- state is unknown, which may be open.
+  local replaces, unknown, found_open = {}, {}, false
+  for _, s in ipairs(states) do
+    if s.state == 'open' and not opts['--replace'] then
+      say('OPEN SESSION %s', s.id)
+      found_open = true
+    end
+    if not s.state then table.insert(unknown, s.error) end
+    if not s.state or s.state == 'open' then table.insert(replaces, s.dir) end
+  end
+  if found_open then return 3 end
+  if unknown[1] and not opts['--replace'] then
+    for _, message in ipairs(unknown) do fail(message) end
+    return fail('start --replace closes such a review and starts a new one; '
+      .. 'its folder in .agent-review can be removed too')
+  end
+
+  -- The commit ids are nil in a repository with no commits.
+  local base, head
+  head, err = git.base_commit(top, 'worktree')
+  if err then return fail(err) end
+  base, err = git.base_commit(top, mode, ref)
+  if err then return fail(err) end
+  local rows
+  rows, err = git.changed_files(top, mode, base)
+  if not rows then return fail(err) end
+  if #rows == 0 then
+    say('NO CHANGES')
+    return 2
+  end
+
+  local id
+  id, err = session.create(top, {
+    mode = mode, base_ref = ref, base_commit = base, head_commit = head, files = rows,
+    replaces = replaces,
+  })
+  if not id then return fail(err) end
+
+  say('SESSION %s', id)
+  if mode == 'branch' then
+    say('MODE branch (base %s, merge-base %s)', ref, base:sub(1, 7))
+  else
+    say('MODE %s', mode)
+  end
+  say('FILES %d', #rows)
+  say("OPEN nvim -c 'AgentReview open %s'", id)
+  say('NEXT agent-review wait --session %s', id)
+  return 0
+end
+
+commands.list = function(args)
+  local opts, err = parse(args, { ['--repo'] = 'value' })
+  if not opts then return bad_usage(err) end
+  local top
+  top, err = require('agent_review.git').toplevel(opts['--repo'] or '.')
+  if not top then return fail(err) end
+  local code = 0
+  local list
+  list, err = require('agent_review.session').list(top)
+  if not list then return fail(err) end
+  for _, s in ipairs(list) do
+    if s.error then
+      code = fail(s.error)
+    else
+      say('SESSION %s MODE %s STATE %s COMMENTS %d', s.id, s.mode, s.state, s.comments)
+    end
+  end
+  if #list == 0 then say('NO SESSIONS') end
+  return code
+end
+
 -- Runs the command in `args` (args[1] is the command) and returns the exit
 -- code.
 function M.main(args)
   local command = args[1]
   if command == '--version' then
-    io.stdout:write('VERSION ', require('agent_review.version').version, '\n')
+    say('VERSION %s', require('agent_review.version').version)
     return 0
+  elseif commands[command] then
+    return commands[command](args)
   elseif command == nil then
     io.stderr:write(M.usage)
     return 1
   end
-  io.stderr:write(("agent-review: unknown command '%s'\n"):format(command), M.usage)
-  return 1
+  return bad_usage(("unknown command '%s'"):format(command))
 end
 
 -- What `nvim -l` runs. The order matters: messages off, then the module path,
