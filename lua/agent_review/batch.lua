@@ -28,7 +28,7 @@ end
 -- user's 'shell', and quotes in another way for some. A line break is written
 -- out, for the shell's printf to put back (but not newlines at the very end):
 -- the argument stays on one line, and no part of it passes for other text.
-local function quoted(text)
+function M.quoted(text)
   local function quotes(s) return "'" .. s:gsub("'", "'\\''") .. "'" end
   if not text:find('[\r\n]') then return quotes(text) end
   text = text:gsub('[\\%%]', '%0%0'):gsub('[\r\n]', { ['\r'] = '\\015', ['\n'] = '\\012' })
@@ -103,7 +103,7 @@ end
 -- Where to read an old side comment; nil when there is no old side.
 local function old_side(session, path)
   if not session.base_commit then return nil end
-  local text = 'On the old side: ' .. code('git show ' .. quoted(session.base_commit .. ':' .. one_line(path)))
+  local text = 'On the old side: ' .. code('git show ' .. M.quoted(session.base_commit .. ':' .. one_line(path)))
   local now = renamed_to(session, path)
   return now and text .. '; the file is now ' .. one_line(now) or text
 end
@@ -217,7 +217,7 @@ function M.render(n, comments, session, thread, mark)
     mark = mark,
     staging = session.mode == 'staged' and STAGING or '',
     session = '--session ' .. session.id,
-    repo = '--repo ' .. quoted(session.repo),
+    repo = '--repo ' .. M.quoted(session.repo),
   })
   local out = {
     '# Review comments, batch ' .. n,

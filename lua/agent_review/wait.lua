@@ -1,0 +1,116 @@
+-- The command `wait`: it blocks until there is something for the agent to do
+-- in a session, says what, and ends. It keeps no record of what it printed:
+-- a batch is due until each of its comments has a reply.
+local batch = require('agent_review.batch')
+local events = require('agent_review.events')
+local files = require('agent_review.files')
+
+local M = {}
+
+-- The time of the lock tells how long ago a wait was there; it is renewed
+-- when it is this old.
+local RENEW_SECONDS = 60
+
+local function exists(path)
+  local stat, err, name = vim.uv.fs_lstat(path)
+  if stat then return true end
+  if name == 'ENOENT' then return false end
+  return nil, err
+end
+
+-- Who holds the lock at `path` when it is not the wait with `token`: the
+-- lines to print. Otherwise nil, and the reason when that cannot be told. A
+-- lock that is missing says nothing: on some disks it looks so for a moment
+-- while a newer wait takes it.
+local function superseded(path, token)
+  local owner, err = files.lock_owner(path)
+  if err then return nil, err end
+  if owner and owner.token ~= token then return { 'EVENT superseded' } end
+end
+
+-- What is due in the session in `dir`, as the lines to print; nil when
+-- nothing is, and nil and the reason when that cannot be told. `wait` holds
+-- the `token` of this wait, the path of its `lock`, and the number of `lines`
+-- in the log when nothing was due: only a new one can change that, as replies
+-- only make less due.
+local function look(dir, wait)
+  local there, closed, lines, err
+  there, err = exists(dir)
+  if err then return nil, err end
+  if not there then return nil, dir .. ' is gone' end
+  lines, err = superseded(wait.lock, wait.token)
+  if lines or err then return lines, err end
+  closed, err = exists(dir .. '/closed')
+  if err then return nil, err end
+  if closed then return { 'EVENT closed' } end
+
+  local list, count
+  list, count, err = events.read(dir)
+  if err then return nil, err end
+  if count == wait.lines then return nil end
+  local pending
+  pending, err = batch.pending(dir)
+  if not pending then return nil, err end
+  local first = pending[1]
+  if first then
+    -- Working that out took time, in which a newer wait may have come.
+    lines, err = superseded(wait.lock, wait.token)
+    if lines or err then return lines, err end
+    lines = {
+      'EVENT batch ' .. first.n,
+      ('FILE %s/batches/%d.md'):format(dir, first.n),
+      'COMMENTS ' .. table.concat(first.ids, ' '),
+    }
+    if first.again then table.insert(lines, 'AGAIN') end
+    return lines
+  end
+  for _, event in ipairs(list) do
+    if event.type == 'finish' then return { 'EVENT finish' } end
+  end
+  wait.lines = count
+end
+
+-- Renews the time of the lock at `path`. A failure only makes the session
+-- look older than it is.
+local function renew(path)
+  local stat, now = vim.uv.fs_lstat(path), os.time()
+  if stat and now - stat.mtime.sec >= RENEW_SECONDS then vim.uv.fs_utime(path, now, now) end
+end
+
+-- Looks once a second, for `timeout` seconds, until something is due or
+-- `stopped` says to stop. Returns as run does.
+local function watch(dir, timeout, stopped)
+  local ends = vim.uv.hrtime() + timeout * 1e9
+  local wait, err = { lock = dir .. '/wait.lock' }, nil
+  wait.token, err = files.take_lock(wait.lock)
+  if not wait.token then return nil, err end
+  while true do
+    local lines
+    lines, err = look(dir, wait)
+    -- Once more: the log may have been met while an append cut a half line
+    -- off.
+    if err then lines, err = look(dir, wait) end
+    if lines or err then return lines, err end
+    local left = math.ceil((ends - vim.uv.hrtime()) / 1e6)
+    if left <= 0 then return { 'EVENT none' } end
+    renew(wait.lock)
+    -- Not a sleep: that would hold a signal back until it is over.
+    vim.wait(math.min(left, 1000), stopped, 1000)
+    if stopped() then return nil, nil, 130 end
+  end
+end
+
+-- Waits in the session in `dir`, at most `timeout` seconds. Returns the lines
+-- to print; nil and the reason; or, when Ctrl-C ended it, nil, nil and the
+-- exit code.
+function M.run(dir, timeout)
+  -- Left to Neovim before 0.12, SIGINT ends it without removing its socket.
+  local stop = false
+  local signal = vim.uv.new_signal()
+  signal:start('sigint', function() stop = true end)
+  local lines, err, code = watch(dir, timeout, function() return stop end)
+  signal:close()
+  return lines, err, code
+end
+
+return M

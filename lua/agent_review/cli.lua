@@ -5,12 +5,14 @@
 -- Output: every line on standard output starts with a keyword (VERSION, ...)
 -- that an agent can read without guessing. Errors go to standard error,
 -- with exit code 1. `start` also exits 2 when there is nothing to review,
--- and 3 when another review is open.
+-- and 3 when another review is open; `wait` exits 130 on Ctrl-C, or 1 from
+-- Neovim 0.12, which ends it by itself.
 local M = {}
 
 M.usage = [[
 usage: agent-review start [--staged | --base <ref>] [--replace] [--repo <path>]
        agent-review list [--repo <path>]
+       agent-review wait [--session <id>] [--timeout <seconds>] [--repo <path>]
        agent-review --version
 ]]
 
@@ -130,7 +132,9 @@ commands.start = function(args)
   end
   say('FILES %d', #rows)
   say("OPEN nvim -c 'AgentReview open %s'", id)
-  say('NEXT agent-review wait --session %s', id)
+  -- From another folder, the command would not find the session.
+  local repo = opts['--repo'] and ' --repo ' .. require('agent_review.batch').quoted(top) or ''
+  say('NEXT agent-review wait --session %s%s', id, repo)
   return 0
 end
 
@@ -153,6 +157,26 @@ commands.list = function(args)
   end
   if #list == 0 then say('NO SESSIONS') end
   return code
+end
+
+commands.wait = function(args)
+  local opts, err = parse(args, { ['--session'] = 'value', ['--timeout'] = 'value', ['--repo'] = 'value' })
+  if not opts then return bad_usage(err) end
+  local timeout = opts['--timeout'] or '600'
+  if not timeout:find('^%d+$') or tonumber(timeout) > 9999999 then
+    return bad_usage('wait: --timeout is a whole number of seconds, 9999999 at most')
+  end
+  local top
+  top, err = require('agent_review.git').toplevel(opts['--repo'] or '.')
+  if not top then return fail(err) end
+  local dir
+  dir, err = require('agent_review.session').resolve(top, opts['--session'])
+  if not dir then return fail(err) end
+  local lines, code
+  lines, err, code = require('agent_review.wait').run(dir, tonumber(timeout))
+  if err then return fail(err) end
+  for _, line in ipairs(lines or {}) do say('%s', line) end
+  return code or 0
 end
 
 -- Runs the command in `args` (args[1] is the command) and returns the exit
