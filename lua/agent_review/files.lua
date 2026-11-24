@@ -158,10 +158,22 @@ local function alive(pid)
   return ok == 0 or name == 'EPERM'
 end
 
--- Who holds the lock file at `path`: its `pid`, its server `address` if it
--- has one, whether that process is `alive`, and the `time` the file was
--- last written. Returns nil when there is no lock, and nil and the reason
--- when it cannot be read.
+-- Takes the lock file at `path`, whoever has it, and returns its token, which
+-- tells its holder from any other: a process id can be the same in two
+-- sandboxes. Returns nil and the reason when it cannot be written.
+function M.take_lock(path)
+  local token, err = M.random_hex(16)
+  if not token then return nil, err end
+  local ok
+  ok, err = M.write_atomic(path, vim.json.encode({ version = 1, pid = vim.uv.os_getpid(), token = token }) .. '\n')
+  if not ok then return nil, err end
+  return token
+end
+
+-- Who holds the lock file at `path`: its `pid`, its server `address` and its
+-- `token` if it has them, whether that process is `alive`, and the `time` the
+-- file was last written or renewed. Returns nil when there is no lock, and nil
+-- and the reason when it cannot be read.
 function M.lock_owner(path)
   local lock, err = M.read_json(path, 1)
   if not lock then return nil, err end
@@ -174,9 +186,12 @@ function M.lock_owner(path)
   if lock.address ~= nil and type(lock.address) ~= 'string' then
     return nil, path .. ' is damaged: the address is not text'
   end
+  if lock.token ~= nil and type(lock.token) ~= 'string' then
+    return nil, path .. ' is damaged: the token is not text'
+  end
   local stat = vim.uv.fs_stat(path)
   if not stat then return nil end -- removed since it was read
-  return { pid = pid, address = lock.address, alive = alive(pid), time = stat.mtime.sec }
+  return { pid = pid, address = lock.address, token = lock.token, alive = alive(pid), time = stat.mtime.sec }
 end
 
 return M

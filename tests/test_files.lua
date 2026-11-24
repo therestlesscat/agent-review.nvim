@@ -353,4 +353,34 @@ T['lock_owner']['an address that is not text is an error'] = function()
   eq({ owner, type(err) }, { nil, 'string' })
 end
 
+T['lock_owner']['the token is the one in the file, and one that is not text is an error'] = function()
+  local path = H.tmpdir() .. '/wait.lock'
+  local tokens = {}
+  for n = 1, 2 do
+    tokens[n] = F().take_lock(path)
+    eq({ tokens[n]:match('^[0-9a-f]+$'), #tokens[n] }, { tokens[n], 32 })
+    local owner = F().lock_owner(path)
+    eq({ owner.token, owner.pid, owner.alive, owner.address }, { tokens[n], vim.uv.os_getpid(), true, nil })
+  end
+  eq(tokens[1] ~= tokens[2], true)
+  H.write(path, vim.json.encode({ version = 1, pid = 1, token = 3 }))
+  eq({ F().lock_owner(path) }, { nil, path .. ' is damaged: the token is not text' })
+  H.write(path, vim.json.encode({ version = 1, pid = 1 }))
+  eq(F().lock_owner(path).token, nil)
+end
+
+T['take_lock'] = MiniTest.new_set()
+
+T['take_lock']['a failure is an error'] = function()
+  local path = H.tmpdir() .. '/none/wait.lock'
+  local token, err = F().take_lock(path)
+  eq({ token, type(err) }, { nil, 'string' })
+  local real = vim.uv.random
+  MiniTest.finally(function() vim.uv.random = real end)
+  vim.uv.random = function() return nil, 'EIO: i/o error', 'EIO' end
+  path = H.tmpdir() .. '/wait.lock'
+  eq({ F().take_lock(path) }, { nil, 'no random bytes: EIO: i/o error' })
+  eq(vim.uv.fs_lstat(path), nil)
+end
+
 return T
