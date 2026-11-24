@@ -592,6 +592,42 @@ T['a HEAD naming a commit that does not exist is an error, not "no commits"'] = 
   eq(type(err) == 'string' and err ~= '', true)
 end
 
+T['git gets the user\'s environment, with no locks and no GIT_DIR'] = function()
+  local top = H.repo()
+  H.write(top .. '/gone.bin', 'a\0b')
+  local base = H.commit_all(top)
+  vim.uv.fs_unlink(top .. '/gone.bin')
+  -- A git that notes three variables each subcommand got.
+  local bin, notes = H.tmpdir(), H.tmpdir()
+  H.write(bin .. '/git', table.concat({
+    '#!/bin/sh',
+    'for name in rev-parse diff cat-file; do',
+    '  case " $* " in *" $name "*)',
+    [[    printf '%s\n' "$HOME" "$GIT_OPTIONAL_LOCKS" "${GIT_DIR-unset}" > "]] .. notes .. [[/$name" ;;]],
+    '  esac',
+    'done',
+    'exec "' .. vim.fn.exepath('git') .. '" "$@"',
+  }, '\n') .. '\n', true)
+  -- The parent's own values must not be what the checks below find.
+  local set = { PATH = bin .. ':' .. vim.env.PATH, GIT_DIR = H.tmpdir(), GIT_OPTIONAL_LOCKS = '1' }
+  local saved = {}
+  for name in pairs(set) do saved[name] = vim.env[name] or false end
+  MiniTest.finally(function()
+    for name in pairs(set) do vim.env[name] = saved[name] or nil end
+  end)
+  for name, value in pairs(set) do vim.env[name] = value end
+  eq(head(top), base)
+  -- A deleted binary file: its old side is read with cat-file.
+  eq(rows(top, 'worktree', base), { 'D gone.bin [binary]' })
+  eq(H.ls(notes), { 'cat-file', 'diff', 'rev-parse' })
+  for _, name in ipairs(H.ls(notes)) do
+    local f = assert(io.open(notes .. '/' .. name))
+    local got = f:read('a')
+    f:close()
+    eq({ name, got }, { name, vim.env.HOME .. '\n0\nunset\n' })
+  end
+end
+
 T['a git killed while telling no commits from a lost one is an error'] = function()
   local top = H.repo()
   local bin = H.tmpdir()

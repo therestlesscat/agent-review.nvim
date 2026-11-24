@@ -10,12 +10,14 @@ nothing is usable yet.
 
 ## Requirements
 
-- Neovim 0.10 or later.
-- git 2.22 or later. The test suite passes on git 2.22, 2.23, 2.24, 2.25
-  and 2.43; its SHA-256 repository case runs only on git 2.29 or later,
-  the first that can make one. Older git (2.17 to 2.21 tested) works with
-  one difference: a nested repository that has no commits yet shows its
-  files one by one, instead of as one "nested repository" row.
+- Neovim 0.10 or later. The test suite passes on Neovim 0.10.0, 0.10.4,
+  0.11.2, 0.11.3 and 0.12.5, each on Linux with git 2.43.
+- git 2.22 or later. On Neovim 0.12.5 the test suite passes on git 2.22,
+  2.23, 2.24, 2.25 and 2.43; its SHA-256 repository case runs only on git
+  2.29 or later, the first that can make one. Older git (2.17 to 2.21
+  tested) works with one difference: a nested repository that has no
+  commits yet shows its files one by one, instead of as one "nested
+  repository" row.
 
 ## Development
 
@@ -23,7 +25,8 @@ nothing is usable yet.
 one file. The first run fetches
 [mini.test](https://github.com/nvim-mini/mini.test) into `deps/`, which git
 ignores; the suite never touches the user's own Neovim or git
-configuration.
+configuration. To run it on another Neovim, put that one first on PATH:
+`PATH=<folder holding its nvim executable>:$PATH tests/run`.
 
 ## References
 
@@ -48,6 +51,10 @@ independently.
   not track and to files the repository's attributes mark as binary; and
   its `diff.autoRefreshIndex` setting, under which `git diff` rewrites the
   index when a file's time changes but its content does not.
+- **Neovim** - <https://github.com/neovim/neovim> (Apache-2.0, parts under
+  the Vim license). Learned from its source of `vim.system`: which releases
+  turn the environment given with `clear_env` into the form a process needs,
+  which `lua/agent_review/process_env.lua` goes by.
 - **mini.test** - <https://github.com/nvim-mini/mini.test> (MIT), part of
   mini.nvim. The test framework of this project; it is fetched by
   `tests/run` and is not part of the plugin. Learned from its documentation:

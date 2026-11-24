@@ -48,7 +48,7 @@ end
 function H.run(cmd, opts)
   opts = opts or {}
   return vim.system(cmd, {
-    env = opts.env or H.env(),
+    env = require('agent_review.process_env').exact(opts.env or H.env()),
     clear_env = true,
     cwd = opts.cwd,
     text = true,

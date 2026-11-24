@@ -17,6 +17,8 @@
 -- whose time changed but whose content did not, and GIT_OPTIONAL_LOCKS=0
 -- does not stop that. diff.autoRefreshIndex=false does, and changed_files
 -- then drops those files itself.
+local process_env = require('agent_review.process_env')
+
 local M = {}
 
 -- Variables that point git at another repository, index or object store,
@@ -32,7 +34,7 @@ local function git_env()
   local env = vim.fn.environ()
   for _, name in ipairs(DROPPED_ENV) do env[name] = nil end
   env.GIT_OPTIONAL_LOCKS = '0'
-  return env
+  return process_env.exact(env)
 end
 
 local function git_cmd(top, args)
