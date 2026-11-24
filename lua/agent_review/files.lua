@@ -132,6 +132,25 @@ function M.append_line(path, line)
   return true
 end
 
+-- Whether there is a folder at `path`. Returns nil and the reason when
+-- something else is there, or that cannot be told. A symlink is something
+-- else: what is read and written there must stay inside the repository.
+function M.real_dir(path)
+  local stat, err, name = vim.uv.fs_lstat(path)
+  if not stat and name == 'ENOENT' then return false end
+  if not stat then return nil, err end
+  if stat.type ~= 'directory' then return nil, path .. ' is not a folder' end
+  return true
+end
+
+-- `count` random bytes, as twice as many hexadecimal digits; nil and the
+-- reason when there are none.
+function M.random_hex(count)
+  local bytes, err = vim.uv.random(count)
+  if not bytes then return nil, 'no random bytes: ' .. err end
+  return (bytes:gsub('.', function(c) return ('%02x'):format(c:byte()) end))
+end
+
 -- Whether a process with this id is running. A refusal (EPERM) means that
 -- it is, under another user.
 local function alive(pid)

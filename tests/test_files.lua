@@ -271,6 +271,51 @@ T['append_line']['a file that may not be written is an error'] = function()
   eq({ ok, err:find('EACCES', 1, true) ~= nil, H.read(path) }, { nil, true, 'one\n' })
 end
 
+T['real_dir'] = MiniTest.new_set()
+
+T['real_dir']['a folder is one, and nothing is not'] = function()
+  local dir = H.tmpdir()
+  eq({ F().real_dir(dir) }, { true })
+  eq({ F().real_dir(dir .. '/none') }, { false })
+end
+
+T['real_dir']['a link, even to a folder, and a file are errors'] = function()
+  local dir = H.tmpdir()
+  vim.uv.fs_symlink(H.tmpdir(), dir .. '/link')
+  H.write(dir .. '/file', '')
+  for _, name in ipairs({ 'link', 'file' }) do
+    eq({ F().real_dir(dir .. '/' .. name) }, { nil, dir .. '/' .. name .. ' is not a folder' })
+  end
+  local ok, err = F().real_dir(dir .. '/file/x')
+  eq({ ok, type(err) }, { nil, 'string' })
+end
+
+T['random_hex'] = MiniTest.new_set()
+
+T['random_hex']['gives two digits for each byte, others each time'] = function()
+  local seen = {}
+  for _ = 1, 20 do
+    local text = F().random_hex(8)
+    eq({ text, text:match('^[0-9a-f]+$'), #text, seen[text] }, { text, text, 16, nil })
+    seen[text] = true
+  end
+  eq(#F().random_hex(16), 32)
+end
+
+T['random_hex']['writes a byte below 16 with two digits'] = function()
+  local real = vim.uv.random
+  MiniTest.finally(function() vim.uv.random = real end)
+  vim.uv.random = function(n) return ('\0\1\15\16\255'):sub(1, n) end
+  eq(F().random_hex(5), '00010f10ff')
+end
+
+T['random_hex']['a failure is an error'] = function()
+  local real = vim.uv.random
+  MiniTest.finally(function() vim.uv.random = real end)
+  vim.uv.random = function() return nil, 'EIO: i/o error', 'EIO' end
+  eq({ F().random_hex(8) }, { nil, 'no random bytes: EIO: i/o error' })
+end
+
 T['lock_owner'] = MiniTest.new_set()
 
 T['lock_owner']['no lock is nil without an error'] = function()
