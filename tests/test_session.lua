@@ -489,6 +489,22 @@ T['state: closed and finished hold however old the session is'] = function()
   eq(S().state(dir), 'closed')
 end
 
+T['state: a finish event before a damaged line still counts'] = function()
+  local top = changed_repo()
+  local dir = dir_of(top, start(top))
+  H.write(dir .. '/events.jsonl', '{"seq":1,"type":"finish"}\nx\n')
+  eq({ S().state(dir) }, { 'finished' })
+  H.write(dir .. '/events.jsonl', 'x\n{"seq":2,"type":"finish"}\n')
+  eq({ S().state(dir) }, { nil, dir .. '/events.jsonl is damaged: line 1 is not an event' })
+end
+
+T['state: an event of an unknown type does not finish a session'] = function()
+  local top = changed_repo()
+  local dir = dir_of(top, start(top))
+  H.write(dir .. '/events.jsonl', '{"seq":1,"type":"new"}\n{"seq":2}\n[1]\n')
+  eq({ S().state(dir) }, { 'open' })
+end
+
 T['list shows each session, newest first, with its comments'] = function()
   local top = changed_repo()
   eq({ tool(top, 'list') }, { 0, { 'NO SESSIONS' }, '' })

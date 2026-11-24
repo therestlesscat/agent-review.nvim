@@ -1,6 +1,7 @@
 -- Review sessions: one folder each, in .agent-review/ at the top of the
 -- reviewed repository, named by its start time in UTC, so that the newest
 -- can be told by its name whatever the time zone.
+local events = require('agent_review.events')
 local files = require('agent_review.files')
 
 local M = {}
@@ -210,16 +211,11 @@ end
 
 -- Whether the event log in `dir` holds the finish event.
 local function finished(dir)
-  local path = dir .. '/events.jsonl'
-  local lines, err = files.complete_lines(path)
-  if not lines then return nil, err end
-  for n, line in ipairs(lines) do
-    local ok, event = pcall(vim.json.decode, line)
-    if not ok or type(event) ~= 'table' then
-      return nil, ('%s is damaged: line %d is not an event'):format(path, n)
-    end
+  local list, _, err = events.read(dir)
+  for _, event in ipairs(list or {}) do
     if event.type == 'finish' then return true end
   end
+  if err then return nil, err end
   return false
 end
 

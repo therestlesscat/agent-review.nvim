@@ -119,6 +119,158 @@ T['complete_lines']['a file that cannot be read is an error, not an empty one'] 
   eq({ F().complete_lines(dir) }, { nil, dir .. ' is not a regular file' })
 end
 
+T['append_line'] = MiniTest.new_set()
+
+T['append_line']['makes the file, then adds to it'] = function()
+  local path = H.tmpdir() .. '/log'
+  eq({ F().append_line(path, 'one') }, { true })
+  eq({ F().append_line(path, 'two') }, { true })
+  eq(H.read(path), 'one\ntwo\n')
+end
+
+T['append_line']['cuts off an unfinished last line first'] = function()
+  local path = H.tmpdir() .. '/log'
+  for before, after in pairs({
+    [''] = 'new\n',
+    ['half'] = 'new\n',
+    ['\nhalf'] = '\nnew\n',
+    ['one\n'] = 'one\nnew\n',
+    ['one\ntwo\nhalf'] = 'one\ntwo\nnew\n',
+    -- The half line may be the longer one.
+    ['one\n' .. ('x'):rep(100)] = 'one\nnew\n',
+  }) do
+    H.write(path, before)
+    eq({ before, F().append_line(path, 'new') }, { before, true })
+    eq({ before, H.read(path) }, { before, after })
+  end
+end
+
+T['append_line']['a write that fails leaves the whole lines that were there'] = function()
+  local path = H.tmpdir() .. '/log'
+  local write, calls = vim.uv.fs_write, 0
+  MiniTest.finally(function() vim.uv.fs_write = write end)
+  -- Half of the text is written, and then nothing more: a disk that fills.
+  vim.uv.fs_write = function(fd, data, offset)
+    calls = calls + 1
+    if calls == 1 then return write(fd, data:sub(1, 2), offset) end
+    return nil, 'ENOSPC: no space left on device', 'ENOSPC'
+  end
+  local close, closed = vim.uv.fs_close, 0
+  MiniTest.finally(function() vim.uv.fs_close = close end)
+  vim.uv.fs_close = function(fd)
+    closed = closed + 1
+    return close(fd)
+  end
+  for _, before in ipairs({ 'one\n', 'one\nhalf' }) do
+    H.write(path, before)
+    calls, closed = 0, 0
+    eq({ F().append_line(path, 'new') }, { nil, 'cannot write ' .. path .. ': ENOSPC: no space left on device' })
+    eq({ before, calls, closed, H.read(path) }, { before, 2, 1, 'one\n' })
+  end
+end
+
+T['append_line']['a text written in parts is written whole'] = function()
+  local path = H.tmpdir() .. '/log'
+  local write = vim.uv.fs_write
+  MiniTest.finally(function() vim.uv.fs_write = write end)
+  vim.uv.fs_write = function(fd, data, offset) return write(fd, data:sub(1, 2), offset) end
+  H.write(path, 'one\n')
+  eq({ F().append_line(path, 'a longer line') }, { true })
+  eq(H.read(path), 'one\na longer line\n')
+end
+
+T['append_line']['a file read in parts keeps its whole lines'] = function()
+  local path = H.tmpdir() .. '/log'
+  local read = vim.uv.fs_read
+  MiniTest.finally(function() vim.uv.fs_read = read end)
+  -- As few bytes at a time as a read may give.
+  vim.uv.fs_read = function(fd, size, offset) return read(fd, math.min(size, 5), offset) end
+  H.write(path, 'one\ntwo\nthree\nhalf')
+  eq({ F().append_line(path, 'new') }, { true })
+  eq(H.read(path), 'one\ntwo\nthree\nnew\n')
+end
+
+T['append_line']['a file that cannot be read is an error, and stays as it is'] = function()
+  local path = H.tmpdir() .. '/log'
+  local read = vim.uv.fs_read
+  MiniTest.finally(function() vim.uv.fs_read = read end)
+  vim.uv.fs_read = function(fd, _, offset)
+    if offset == 0 then return read(fd, 5, 0) end
+    return nil, 'EIO: i/o error', 'EIO'
+  end
+  H.write(path, 'one\ntwo\nhalf')
+  eq({ F().append_line(path, 'new') }, { nil, 'cannot write ' .. path .. ': EIO: i/o error' })
+  eq(H.read(path), 'one\ntwo\nhalf')
+end
+
+T['append_line']['a half line that cannot be cut off is an error'] = function()
+  local path = H.tmpdir() .. '/log'
+  local truncate = vim.uv.fs_ftruncate
+  MiniTest.finally(function() vim.uv.fs_ftruncate = truncate end)
+  vim.uv.fs_ftruncate = function() return nil, 'EIO: i/o error', 'EIO' end
+  H.write(path, 'one\nhalf')
+  eq({ F().append_line(path, 'new') }, { nil, 'cannot write ' .. path .. ': EIO: i/o error' })
+  eq(H.read(path), 'one\nhalf')
+end
+
+T['append_line']['a line that was written whole stays, even when closing fails'] = function()
+  local path = H.tmpdir() .. '/log'
+  local close = vim.uv.fs_close
+  MiniTest.finally(function() vim.uv.fs_close = close end)
+  vim.uv.fs_close = function(fd)
+    close(fd)
+    return nil, 'EIO: i/o error', 'EIO'
+  end
+  eq({ F().append_line(path, 'new') }, { nil, 'cannot write ' .. path .. ': EIO: i/o error' })
+  eq(H.read(path), 'new\n')
+end
+
+T['append_line']['writes only to a regular file, not through a link'] = function()
+  local dir = H.tmpdir()
+  H.write(dir .. '/outside', 'kept\n')
+  vim.uv.fs_symlink(dir .. '/outside', dir .. '/link')
+  vim.uv.fs_symlink(dir .. '/nowhere', dir .. '/dangling')
+  vim.fn.mkdir(dir .. '/folder')
+  eq(vim.system({ 'mkfifo', dir .. '/fifo' }):wait().code, 0)
+  local script = H.tmpdir() .. '/append.lua'
+  H.write(script, [[
+    vim.opt.runtimepath:prepend(_G.arg[1])
+    local ok, err = require('agent_review.files').append_line(_G.arg[2], 'new')
+    io.stdout:write(tostring(ok), ' ', err or 'no error')
+  ]])
+  -- In a process of its own: a FIFO could block this one.
+  for _, name in ipairs({ 'link', 'dangling', 'folder', 'fifo' }) do
+    local path = dir .. '/' .. name
+    local res = vim.system({ vim.v.progpath, '--clean', '-l', script, H.root, path }, { text = true }):wait(5000)
+    eq({ name, res.stdout }, { name, 'nil ' .. path .. ' is not a regular file' })
+  end
+  eq({ H.read(dir .. '/outside'), vim.uv.fs_lstat(dir .. '/nowhere') == nil }, { 'kept\n', true })
+end
+
+T['append_line']['a link made after it looked is not followed'] = function()
+  local dir = H.tmpdir()
+  vim.uv.fs_symlink(dir .. '/outside', dir .. '/log')
+  local lstat = vim.uv.fs_lstat
+  MiniTest.finally(function() vim.uv.fs_lstat = lstat end)
+  vim.uv.fs_lstat = function() return nil, 'ENOENT: no such file or directory', 'ENOENT' end
+  local ok, err = F().append_line(dir .. '/log', 'new')
+  eq({ ok, err:find('EEXIST', 1, true) ~= nil, H.ls(dir) }, { nil, true, { 'log' } })
+end
+
+T['append_line']['a folder that is missing is an error'] = function()
+  local ok, err = F().append_line(H.tmpdir() .. '/none/log', 'x')
+  eq({ ok, err:find('ENOENT', 1, true) ~= nil }, { nil, true })
+end
+
+T['append_line']['a file that may not be written is an error'] = function()
+  if vim.uv.getuid() == 0 then MiniTest.skip('root may write any file') end
+  local path = H.tmpdir() .. '/log'
+  H.write(path, 'one\n')
+  vim.uv.fs_chmod(path, 256) -- 0400
+  local ok, err = F().append_line(path, 'new')
+  eq({ ok, err:find('EACCES', 1, true) ~= nil, H.read(path) }, { nil, true, 'one\n' })
+end
+
 T['lock_owner'] = MiniTest.new_set()
 
 T['lock_owner']['no lock is nil without an error'] = function()

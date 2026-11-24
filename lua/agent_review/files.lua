@@ -87,6 +87,51 @@ function M.complete_lines(path)
   return lines
 end
 
+-- Adds `line` and a newline to the file at `path`, which is made if there is
+-- none. A last line with no newline is cut off first: its writer stopped
+-- halfway, and no reader has counted it. Returns true, or nil and the
+-- reason. A line that cannot be written whole is cut off again; one that
+-- was is left, so a line that a reader saw never goes away.
+function M.append_line(path, line)
+  local stat, stat_err, name = vim.uv.fs_lstat(path)
+  if not stat and name ~= 'ENOENT' then return nil, stat_err end
+  if stat and stat.type ~= 'file' then return nil, path .. ' is not a regular file' end
+  -- 'wx+' makes a new file or fails, so it follows no link made since.
+  local fd, err = vim.uv.fs_open(path, stat and 'r+' or 'wx+', 438) -- 0666, less the umask
+  if not fd then return nil, err end
+  local function failed(reason)
+    vim.uv.fs_close(fd)
+    return nil, ('cannot write %s: %s'):format(path, reason)
+  end
+
+  -- A read may give less than it is asked for; only an empty one is the end.
+  local before, part = '', nil
+  repeat
+    part, err = vim.uv.fs_read(fd, 65536, #before)
+    if not part then return failed(err) end
+    before = before .. part
+  until part == ''
+  local start = #(before:match('^.*\n') or '')
+  if start < #before then
+    local ok
+    ok, err = vim.uv.fs_ftruncate(fd, start)
+    if not ok then return failed(err) end
+  end
+  local text, done = line .. '\n', 0
+  while done < #text do
+    local n
+    n, err = vim.uv.fs_write(fd, text:sub(done + 1), start + done)
+    if not n then
+      vim.uv.fs_ftruncate(fd, start)
+      return failed(err)
+    end
+    done = done + n
+  end
+  local closed, close_err = vim.uv.fs_close(fd)
+  if not closed then return nil, ('cannot write %s: %s'):format(path, close_err) end
+  return true
+end
+
 -- Whether a process with this id is running. A refusal (EPERM) means that
 -- it is, under another user.
 local function alive(pid)
