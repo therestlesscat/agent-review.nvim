@@ -8,10 +8,19 @@ Status: being built. The v1 plan is
 [issue #1](https://github.com/therestlesscat/agent-review.nvim/issues/1);
 nothing is usable yet.
 
+## Requirements
+
+- Neovim 0.10 or later.
+- git 2.22 or later. The test suite passes on git 2.22, 2.23, 2.24, 2.25
+  and 2.43; its SHA-256 repository case runs only on git 2.29 or later,
+  the first that can make one. Older git (2.17 to 2.21 tested) works with
+  one difference: a nested repository that has no commits yet shows its
+  files one by one, instead of as one "nested repository" row.
+
 ## Development
 
-Needs Neovim 0.10 or later and git. `tests/run` runs the whole suite, and
-`tests/run tests/test_cli.lua` runs one file. The first run fetches
+`tests/run` runs the whole suite, and `tests/run tests/test_cli.lua` runs
+one file. The first run fetches
 [mini.test](https://github.com/nvim-mini/mini.test) into `deps/`, which git
 ignores; the suite never touches the user's own Neovim or git
 configuration.
@@ -28,7 +37,17 @@ independently.
   original idea for this project. Learned from it: the review loop (comments
   sent in batches while the agent keeps working, and a reply with a verdict
   on each comment), comment kinds, re-anchoring a comment by the lines around
-  it, and a file-based handback between the review UI and the agent.
+  it, a file-based handback between the review UI and the agent, and running
+  git with options (no pager, no color, no external diff or textconv,
+  unquoted paths) so that the user's git configuration cannot change the
+  output the tool parses.
+- **git** - <https://git-scm.com/docs> (GPL-2.0). Its documentation of the
+  `diff --raw`, `diff --numstat` and `ls-files` output formats, which
+  `lua/agent_review/git.lua` parses; its test for a binary file, a NUL byte
+  in the first 8,000 bytes, which the same module applies to files git does
+  not track and to files the repository's attributes mark as binary; and
+  its `diff.autoRefreshIndex` setting, under which `git diff` rewrites the
+  index when a file's time changes but its content does not.
 - **mini.test** - <https://github.com/nvim-mini/mini.test> (MIT), part of
   mini.nvim. The test framework of this project; it is fetched by
   `tests/run` and is not part of the plugin. Learned from its documentation:

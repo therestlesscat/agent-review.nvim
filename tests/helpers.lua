@@ -14,9 +14,11 @@ function H.tmpdir()
   return dir
 end
 
--- Writes `text` to `path` and, when `executable` is set, makes it executable.
+-- Writes `text` to `path`, creating its folders, and, when `executable` is
+-- set, makes it executable.
 function H.write(path, text, executable)
-  local f = assert(io.open(path, 'w'))
+  vim.fn.mkdir(vim.fs.dirname(path), 'p')
+  local f = assert(io.open(path, 'wb'))
   f:write(text)
   f:close()
   if executable then vim.fn.setfperm(path, 'rwxr-xr-x') end
@@ -52,6 +54,63 @@ function H.run(cmd, opts)
     text = true,
     timeout = 10000,
   }):wait()
+end
+
+-- Runs git in `dir` with a fixed identity and default branch, and returns
+-- its standard output. Fails the test when git fails.
+function H.git(dir, ...)
+  local cmd = {
+    'git', '-C', dir,
+    '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+    '-c', 'init.defaultBranch=main', '-c', 'commit.gpgsign=false',
+    '-c', 'protocol.file.allow=always',
+    ...,
+  }
+  local res = vim.system(cmd, { text = true }):wait()
+  if res.code ~= 0 then
+    error(('%s\nexit %d: %s'):format(table.concat(cmd, ' '), res.code, res.stderr), 2)
+  end
+  return res.stdout
+end
+
+-- A new git repository in a temporary folder; returns its top folder. The
+-- test's git, and the plugin code it calls in this process, get a home and
+-- config folder of their own and no system config, so the user's git setup
+-- cannot change a result; nor can a system git attributes file. `init_args`
+-- are added to `git init`.
+function H.repo(init_args)
+  local home = H.tmpdir()
+  local env = {
+    HOME = home,
+    XDG_CONFIG_HOME = home .. '/.config',
+    GIT_CONFIG_NOSYSTEM = '1',
+    GIT_ATTR_NOSYSTEM = '1',
+  }
+  -- The environment as it was before the case is put back when the case
+  -- ends, so no later case sees a home folder that no longer exists. Only
+  -- the first call in a case saves it; mini.test runs `finally` callbacks
+  -- in the order they were registered.
+  if not H.saved_env then
+    H.saved_env = {}
+    for name in pairs(env) do H.saved_env[name] = vim.env[name] or false end
+    MiniTest.finally(function()
+      for name, value in pairs(H.saved_env) do vim.env[name] = value or nil end
+      H.saved_env = nil
+    end)
+  end
+  for name, value in pairs(env) do vim.env[name] = value end
+  local top = vim.uv.fs_realpath(H.tmpdir())
+  H.git(top, 'init', '-q', unpack(init_args or {}))
+  -- init.defaultBranch is new in git 2.28; this names the branch on any git.
+  H.git(top, 'symbolic-ref', 'HEAD', 'refs/heads/main')
+  return top
+end
+
+-- Stages everything in `dir` and commits it; returns the commit's hash.
+function H.commit_all(dir, message)
+  H.git(dir, 'add', '-A')
+  H.git(dir, 'commit', '-q', '-m', message or 'commit')
+  return vim.trim(H.git(dir, 'rev-parse', 'HEAD'))
 end
 
 -- The names in `dir`, sorted.

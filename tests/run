@@ -50,7 +50,7 @@ export XDG_CONFIG_HOME="$suite_home/.config"
 export XDG_DATA_HOME="$suite_home/.local/share"
 export XDG_STATE_HOME="$suite_home/.local/state"
 export XDG_CACHE_HOME="$suite_home/.cache"
-export GIT_CONFIG_NOSYSTEM=1
+export GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1
 unset GIT_CONFIG_GLOBAL GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 unset NVIM NVIM_APPNAME VIMRUNTIME
 
@@ -64,9 +64,21 @@ run="$run local ok, err = pcall(function() if f and f ~= '' then MiniTest.run_fi
 run="$run if not ok then io.stderr:write('tests/run: ', tostring(err), '\n') vim.cmd('cquit 1') end"
 
 cd "$root"
+# The limit runs Neovim in a process group of its own, which a terminal's
+# Ctrl-C does not reach, and sh runs a trap only once its foreground command
+# ends. So the suite runs in the background, and an INT, TERM or HUP stops
+# it at once: the trap signals it and waits for it, at most the 5 s after
+# which the limit kills it, so nothing is left running.
+"$limit" -k 5 60 nvim --headless --clean -u tests/init.lua -c "$run" &
+suite=$!
+trap 'kill -TERM "$suite" 2>/dev/null; wait "$suite" || :; exit 129' HUP
+trap 'kill -TERM "$suite" 2>/dev/null; wait "$suite" || :; exit 130' INT
+trap 'kill -TERM "$suite" 2>/dev/null; wait "$suite" || :; exit 143' TERM
 status=0
-"$limit" 60 nvim --headless --clean -u tests/init.lua -c "$run" || status=$?
-if [ "$status" -eq 124 ]; then
+wait "$suite" || status=$?
+# 124: stopped by the limit; 137: still running 5 s later and killed (a
+# Neovim blocked in a system call can ignore the first signal).
+if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
   echo "tests/run: the suite took over 60 seconds and was stopped" >&2
 fi
 exit "$status"
