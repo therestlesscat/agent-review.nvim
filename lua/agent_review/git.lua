@@ -22,12 +22,13 @@ local process_env = require('agent_review.process_env')
 local M = {}
 
 -- Variables that point git at another repository, index or object store,
--- or change the form of its output. Set by a git hook or a `rebase -x`
--- step the tool may run under, they would override `-C top`.
+-- or change how it reads a path or the form of its output. Set by a git
+-- hook or a `rebase -x` step the tool may run under, they would override
+-- `-C top`.
 local DROPPED_ENV = {
   'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY',
   'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE',
-  'GIT_PRINT_SHA1_ELLIPSIS',
+  'GIT_PRINT_SHA1_ELLIPSIS', 'GIT_LITERAL_PATHSPECS',
 }
 
 local function git_env()
@@ -93,6 +94,15 @@ local function lines(text)
   local list = vim.split(text, '\n', { plain = true })
   if list[#list] == '' then table.remove(list) end
   return list
+end
+
+-- Whether git tracks `path`, or something inside it. The case of letters
+-- does not count: on some disks another case is the same file. Returns nil
+-- and the reason when git cannot say.
+function M.tracks(top, path)
+  local out, err = git(top, { '--icase-pathspecs', 'ls-files', '-z', '--', path })
+  if not out then return nil, err end
+  return out ~= ''
 end
 
 -- The repository's top folder, as git names it, for a folder anywhere

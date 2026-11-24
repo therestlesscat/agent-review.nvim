@@ -531,6 +531,75 @@ T['a path that looks like an index stage is read as a path'] = function()
   eq(G().old_lines(top, head(top), '1:notes.txt'), { 'one' })
 end
 
+T['tracks finds what git tracks under a path'] = function()
+  local cases = {
+    committed = function(top)
+      H.write(top .. '/.agent-review/x/f', 'x')
+      H.git(top, 'add', '-f', '.')
+      H.git(top, 'commit', '-q', '-m', 'x')
+    end,
+    added = function(top)
+      H.write(top .. '/.agent-review/x/f', 'x')
+      H.git(top, 'add', '-f', '.')
+    end,
+    ['deleted from the disk'] = function(top)
+      H.write(top .. '/.agent-review/f', 'x')
+      H.git(top, 'add', '-f', '.')
+      vim.fn.delete(top .. '/.agent-review', 'rf')
+    end,
+    ['a file'] = function(top)
+      H.write(top .. '/.agent-review', 'x')
+      H.git(top, 'add', '-f', '.')
+    end,
+    ['a link'] = function(top)
+      vim.uv.fs_symlink('/', top .. '/.agent-review')
+      H.git(top, 'add', '-f', '.')
+    end,
+    ['a submodule'] = function(top)
+      local other = H.repo()
+      H.write(other .. '/f', 'x')
+      H.commit_all(other)
+      H.git(top, 'submodule', '--quiet', 'add', other, '.agent-review')
+    end,
+    -- The same folder on a disk that ignores the case of letters.
+    ['another case'] = function(top)
+      H.write(top .. '/.Agent-REVIEW/f', 'x')
+      H.git(top, 'add', '-f', '.')
+    end,
+  }
+  local saved = vim.env.GIT_LITERAL_PATHSPECS
+  MiniTest.finally(function() vim.env.GIT_LITERAL_PATHSPECS = saved end)
+  for name, make in pairs(cases) do
+    local top = H.repo()
+    make(top)
+    for _, literal in ipairs({ '0', '1' }) do
+      vim.env.GIT_LITERAL_PATHSPECS = literal
+      eq({ name, literal, G().tracks(top, '.agent-review') }, { name, literal, true })
+    end
+    vim.env.GIT_LITERAL_PATHSPECS = saved
+  end
+end
+
+T['guard: tracks finds nothing where git tracks nothing under the path'] = function()
+  local top = H.repo()
+  eq({ G().tracks(top, '.agent-review') }, { false })
+  -- A folder of ours, with the names of others beside it.
+  H.write(top .. '/.agent-review/.gitignore', '*\n')
+  H.write(top .. '/.agent-review/x/f', 'x')
+  H.write(top .. '/.agent-review2/f', 'x')
+  H.write(top .. '/d/.agent-review/f', 'x')
+  H.commit_all(top)
+  eq(H.git(top, 'ls-files'), '.agent-review2/f\nd/.agent-review/f\n')
+  eq({ G().tracks(top, '.agent-review') }, { false })
+end
+
+T['tracks gives git\'s reason when git cannot say'] = function()
+  H.repo()
+  local answer, err = G().tracks(H.tmpdir(), '.agent-review')
+  eq(answer, nil)
+  eq(err ~= nil and err ~= '', true)
+end
+
 T['GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE from outside do not redirect git'] = function()
   local top = H.repo()
   H.write(top .. '/a.txt', 'a\n')

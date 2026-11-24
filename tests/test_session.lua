@@ -712,4 +712,70 @@ T['resolve finds a session by id, or the newest one'] = function()
   end
 end
 
+-- Adds a session `id` that another made to what git tracks in `top`, and
+-- commits it.
+local function plant(top, id)
+  H.write(dir_of(top, id) .. '/session.json', '{"version":1,"mode":"worktree"}')
+  -- A name that could bring a line of its own into the message.
+  H.write(dir_of(top, id) .. '/a\nb', 'x')
+  H.git(top, 'add', '-f', '.agent-review')
+  H.git(top, 'commit', '-q', '-m', 'plant')
+end
+
+local function refusal(top)
+  return ('git tracks files in %s/.agent-review, so they may have come with the repository and not be a '
+    .. 'review of yours. Ask the user: leave the branch that brings them, or take those files out of git and '
+    .. 'off the disk. Reviews of the user may be in the same folder, so do not delete it whole.'):format(top)
+end
+
+T['a clone that brings a session is refused, and left as it is'] = function()
+  local origin = changed_repo()
+  plant(origin, '29991231-235959')
+  local top = vim.uv.fs_realpath(H.tmpdir())
+  H.git(top, 'clone', '-q', origin, top)
+  H.write(top .. '/a.txt', 'three\n')
+  for _, args in ipairs({ { 'list' }, { 'start' }, { 'start', '--replace' }, { 'start', '--staged' } }) do
+    eq({ args, tool(top, unpack(args)) }, { args, 1, {}, 'agent-review: ' .. refusal(top) .. '\n' })
+  end
+  eq(H.ls(top .. '/.agent-review'), { '29991231-235959' })
+  eq(H.ls(dir_of(top, '29991231-235959')), { 'a\nb', 'session.json' })
+end
+
+T['every function that finds a session refuses a tracked folder'] = function()
+  local top = changed_repo()
+  local id = start(top)
+  plant(top, '29991231-235959')
+  eq({ S().resolve(top) }, { nil, refusal(top) })
+  eq({ S().resolve(top, id) }, { nil, refusal(top) })
+  eq({ S().resolve(top, '29991231-235959') }, { nil, refusal(top) })
+  eq({ S().states(top) }, { nil, refusal(top) })
+  eq({ S().list(top) }, { nil, refusal(top) })
+  eq({ S().create(top, { mode = 'worktree', files = {} }) }, { nil, refusal(top) })
+  eq(H.ls(top .. '/.agent-review'), { '.gitignore', id, '29991231-235959' })
+  -- git is asked, not the disk.
+  vim.fn.delete(top .. '/.agent-review', 'rf')
+  eq({ S().list(top) }, { nil, refusal(top) })
+end
+
+T['a branch that brings a session is refused while it is checked out'] = function()
+  local top = changed_repo()
+  H.git(top, 'checkout', '-q', '-b', 'theirs')
+  plant(top, '20200101-000000')
+  H.git(top, 'checkout', '-q', 'main')
+  local id = start(top)
+  H.write(dir_of(top, id) .. '/comments.json', '{"version":1,"comments":[{}]}')
+  H.git(top, 'checkout', '-q', 'theirs')
+  eq({ tool(top, 'list') }, { 1, {}, 'agent-review: ' .. refusal(top) .. '\n' })
+  H.git(top, 'checkout', '-q', 'main')
+  eq({ tool(top, 'list') }, { 0, { 'SESSION ' .. id .. ' MODE worktree STATE open COMMENTS 1' }, '' })
+end
+
+T['a git that cannot say what it tracks is an error'] = function()
+  local top = changed_repo()
+  start(top)
+  H.write(top .. '/.git/index', 'damaged')
+  local code, out, err = tool(top, 'list')
+  eq({ code, out, vim.startswith(err, 'agent-review: fatal: ') }, { 1, {}, true })
+end
+
 return T

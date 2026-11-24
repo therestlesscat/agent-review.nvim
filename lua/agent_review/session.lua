@@ -3,6 +3,7 @@
 -- can be told by its name whatever the time zone.
 local events = require('agent_review.events')
 local files = require('agent_review.files')
+local git = require('agent_review.git')
 
 local M = {}
 
@@ -48,10 +49,22 @@ local function type_at(path)
 end
 
 -- Whether `top` has an .agent-review/ folder. Returns nil and the reason
--- when something else is there. A symlink is refused: what is read and
--- written there must stay inside the repository.
+-- when something else is there, or git cannot say whether it tracks it. A
+-- symlink is refused: what is read and written there must stay inside the
+-- repository. A folder that git tracks is refused too: ours is not tracked,
+-- and one that came with a clone or a branch could pass for a review of the
+-- user. That reason names no tracked file, as a name can hold a line break,
+-- and is written for the agent too.
 local function has_root(top)
-  local kind, err = type_at(root(top))
+  local tracked, err = git.tracks(top, '.agent-review')
+  if tracked == nil then return nil, err end
+  if tracked then
+    return nil, ('git tracks files in %s, so they may have come with the repository and not be a '
+      .. 'review of yours. Ask the user: leave the branch that brings them, or take those files out of git and '
+      .. 'off the disk. Reviews of the user may be in the same folder, so do not delete it whole.'):format(root(top))
+  end
+  local kind
+  kind, err = type_at(root(top))
   if not kind then return nil, err end
   if kind == 'nothing' then return false end
   if kind ~= 'directory' then return nil, root(top) .. ' is not a folder' end
