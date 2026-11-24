@@ -181,6 +181,13 @@ below).
   What it finds is fixed in the same commit, and the commit is asked for
   with what was found and the review's cost. A fix whose plan doc was waived
   is read against the plan as agreed in chat.
+- **A fix made after a build review goes back through a review.** A short
+  fresh review reads it before the commit is asked for. The rounds stop when
+  one changes no code.
+- **A reviewer's claim is run before it is acted on, or offered to the owner
+  as an option.**
+- **A reviewer that runs tests gets a copy with `deps/` already in it,** so
+  it needs no network.
 - **Two or more reviewers are the default where that is faster.** A review
   is split when one agent would take over about 7 minutes and the parts read
   mostly different things, in about equal shares. A split can be by area, by
@@ -240,7 +247,8 @@ below).
     as commits too. Nothing is stacked into one unsplittable commit.
 - **A commit is prepared at each logical checkpoint, and made only on the
   owner's yes.** Prepared means:
-  - the tests passed, in a call of their own;
+  - the tests passed, in a call of their own, on the oldest supported Neovim
+    (0.10.0) and on the others the README names, not only the local one;
   - the version is bumped if a user can see the change, once versioning
     exists;
   - the message says what was wrong, with its numbers read from the staged
@@ -275,6 +283,14 @@ below).
 - **A test run takes a minute at most. One that needs longer is asked for
   first.** Start every run under a time limit (`timeout 60`). After a run is
   stopped, find what it left running and stop only that.
+- **Break the finished code on purpose before a commit is asked for,** one
+  change at a time, and see a test fail for each. A break no test notices
+  gets a test, or is named in the ask. Run it on a copy whose commands cannot
+  reach the real repository.
+- **A `vim.system` call with `clear_env` takes its `env` from
+  `process_env.exact()`.** A plain table works only from Neovim 0.11.3.
+- **In Lua, `ok, err = a and f()` keeps one value and drops the error.** Call
+  `f()` by itself.
 - **Leave nothing running.** Kill any server, watcher, headless Neovim or
   background job you start, in the turn you use it.
 
