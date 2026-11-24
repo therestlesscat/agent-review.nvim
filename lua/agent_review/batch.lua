@@ -1,6 +1,22 @@
 -- The batches of a session: the comments sent together, as the agent reads
--- them.
+-- them: batches/<n>.md, with a batches/<n>.json for tools, in the folder of
+-- the session.
+local events = require('agent_review.events')
+local files = require('agent_review.files')
+local reply = require('agent_review.reply')
+local store = require('agent_review.store')
+
 local M = {}
+
+local VERSION = 1
+
+-- What batches/<n>.json holds of a comment: what was sent.
+local FIELDS = { 'id', 'kind', 'side', 'path', 'line', 'line_end', 'anchor', 'body', 'in_reply_to' }
+
+-- Whether `n` can be the number of a batch.
+local function whole(n)
+  return type(n) == 'number' and n >= 1 and n < 2 ^ 31 and n == math.floor(n)
+end
 
 -- `text` with its control characters written out, so that it stays on one
 -- line: a path may hold any of them.
@@ -219,6 +235,143 @@ function M.render(n, comments, session, thread, mark)
     vim.list_extend(out, blocks(comment, session, thread, mark))
   end
   return table.concat(out, '\n\n') .. '\n'
+end
+
+-- What was sent before batch `n` in the threads that `comments` follow up, as
+-- render takes it. Returns nil and the reason when the comments of the
+-- session in `dir` cannot be read; a reply that cannot be is marked.
+local function thread_of(dir, n, comments)
+  local data, err = store.load(dir)
+  if not data then return nil, err end
+  local thread = {}
+  for _, comment in ipairs(comments) do
+    if comment.in_reply_to then thread[comment.in_reply_to] = {} end
+  end
+  -- A comment without a number, a draft, is in no batch. One with the number
+  -- `n` is there when a crash cut Send short: it is being sent again.
+  local sent = vim.tbl_filter(function(c) return type(c.batch) == 'number' and c.batch < n end, data.comments)
+  table.sort(sent, function(a, b)
+    if a.batch ~= b.batch then return a.batch < b.batch end
+    return number_of(a.id) < number_of(b.id)
+  end)
+  for _, comment in ipairs(sent) do
+    local entries = thread[comment.in_reply_to or comment.id]
+    if entries then
+      local answer, unreadable = reply.load(dir, comment.id)
+      table.insert(entries, { comment = comment, reply = answer, unreadable = unreadable ~= nil })
+    end
+  end
+  return thread
+end
+
+-- The numbers of the batches that were sent in the session in `dir`, in the
+-- order of their events, each once. Returns nil and the reason when the log
+-- cannot be read.
+local function sent_in(dir)
+  local list, _, err = events.read(dir)
+  if err then return nil, err end
+  local numbers, seen = {}, {}
+  for _, event in ipairs(list) do
+    if event.type == 'batch' then
+      if not whole(event.n) then return nil, dir .. '/events.jsonl is damaged: a batch with no valid number' end
+      if not seen[event.n] then table.insert(numbers, event.n) end
+      seen[event.n] = true
+    end
+  end
+  return numbers
+end
+
+-- Writes batch `n` of the session in `dir`, with its `comments`, drafts as
+-- store.load gives them. `session` is its session.json. A batch whose event
+-- is in the log is refused: it may have been handed out. The .json is written
+-- last, and one that has no event is removed first, so where there is one,
+-- both are there and belong together. Returns true, or nil and the reason.
+function M.write(dir, n, comments, session)
+  if not whole(n) then return nil, 'not a batch number: ' .. tostring(n) end
+  if #comments == 0 then return nil, 'a batch needs a comment' end
+  local sent, err = sent_in(dir)
+  if not sent then return nil, err end
+  if vim.list_contains(sent, n) then return nil, ('batch %d was sent already'):format(n) end
+  local thread, mark, text, ok, name
+  thread, err = thread_of(dir, n, comments)
+  if not thread then return nil, err end
+  mark, err = files.random_hex(8)
+  if not mark then return nil, err end
+  text, err = M.render(n, comments, session, thread, mark)
+  if not text then return nil, err end
+
+  local records = {}
+  for i, comment in ipairs(comments) do
+    records[i] = {}
+    for _, field in ipairs(FIELDS) do
+      records[i][field] = comment[field] == nil and vim.NIL or comment[field]
+    end
+  end
+  local data = vim.json.encode({
+    version = VERSION, n = n, session = session.id, at = os.date('!%Y-%m-%dT%H:%M:%SZ'), comments = records,
+  })
+
+  local root = dir .. '/batches'
+  ok, err, name = vim.uv.fs_mkdir(root, 493) -- 0755
+  if not ok and name ~= 'EEXIST' then return nil, err end
+  ok, err = files.real_dir(root)
+  if not ok then return nil, err or (root .. ' was removed') end
+  local path = ('%s/%d'):format(root, n)
+  ok, err, name = vim.uv.fs_unlink(path .. '.json')
+  if not ok and name ~= 'ENOENT' then return nil, err end
+  ok, err = files.write_atomic(path .. '.md', text)
+  if not ok then return nil, err end
+  return files.write_atomic(path .. '.json', data .. '\n')
+end
+
+-- The ids of the comments in batch `n` of the session in `dir`, or nil and
+-- the reason.
+local function ids_in(dir, n)
+  local path = ('%s/batches/%d.json'):format(dir, n)
+  local data, err = files.read_json(path, VERSION)
+  if not data then return nil, err or (path .. ' is missing') end
+  if not vim.islist(data.comments) or #data.comments == 0 then
+    return nil, path .. ' is damaged: no list of comments'
+  end
+  local ids = {}
+  for i, comment in ipairs(data.comments) do
+    local id = type(comment) == 'table' and comment.id
+    -- An id of another form could lead out of the folder of the replies.
+    if type(id) ~= 'string' or not id:find('^C[1-9]%d*$') then
+      return nil, ('%s is damaged: comment %d has no valid id'):format(path, i)
+    end
+    ids[i] = id
+  end
+  return ids
+end
+
+-- The batches of the session in `dir` that have comments without a reply,
+-- in the order they were sent: `n`, the `ids` of those comments, and `again`
+-- when others of the batch have one. Returns nil and the reason when a file
+-- needed for it is damaged, missing or cannot be read.
+function M.pending(dir)
+  local sent, err = sent_in(dir)
+  if not sent then return nil, err end
+  local ok
+  for _, name in ipairs({ 'batches', 'replies' }) do
+    ok, err = files.real_dir(dir .. '/' .. name)
+    if err then return nil, err end
+  end
+  local found = {}
+  for _, n in ipairs(sent) do
+    local ids
+    ids, err = ids_in(dir, n)
+    if not ids then return nil, err end
+    local left = {}
+    for _, id in ipairs(ids) do
+      -- Whatever a reply holds, it counts.
+      local stat, reason, name = vim.uv.fs_lstat(('%s/replies/%s.json'):format(dir, id))
+      if not stat and name ~= 'ENOENT' then return nil, reason end
+      if not stat or stat.type ~= 'file' then table.insert(left, id) end
+    end
+    if left[1] then table.insert(found, { n = n, ids = left, again = #left < #ids }) end
+  end
+  return found
 end
 
 return M

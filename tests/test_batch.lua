@@ -462,4 +462,357 @@ T['render']['a follow-up whose thread is not there is shown without it'] = funct
   eq(has(text, '<earlier-'), false)
 end
 
+local function store() return require('agent_review.store') end
+
+local function events() return require('agent_review.events') end
+
+-- Adds a draft to the session in `dir` and returns it, as load gives it.
+local function draft(dir, fields)
+  local c = vim.tbl_extend('force', {
+    kind = 'change', side = 'new', path = 'a.lua', line = 3, line_end = 3,
+    anchor = { before = {}, lines = { 'x' }, after = {} }, body = 'Why?',
+  }, fields or {})
+  local id = assert(store().add(dir, c))
+  for _, comment in ipairs(store().load(dir).comments) do
+    if comment.id == id then return comment end
+  end
+end
+
+local function write(dir, n, comments) return B().write(dir, n, comments, session()) end
+
+-- Writes `comments` as batch `n` of the session in `dir`, and marks them
+-- sent and adds the event, as Send does.
+local function send(dir, n, comments)
+  assert(write(dir, n, comments))
+  assert(store().mark_sent(dir, vim.tbl_map(function(c) return c.id end, comments), n))
+  assert(events().append(dir, { type = 'batch', n = n }))
+end
+
+local function reply(dir, id, text)
+  H.write(dir .. '/replies/' .. id .. '.json', text or '{"version":1,"verdict":"fixed","body":"done"}')
+end
+
+local function mark_of(dir, n) return H.read(('%s/batches/%d.md'):format(dir, n)):match('<review%-(%x+)>') end
+
+T['write'] = MiniTest.new_set()
+
+T['write']['the .md is the text, and the .json the same comments'] = function()
+  local dir = H.tmpdir()
+  local list = { draft(dir), draft(dir, { kind = 'question', path = 'b.lua', line_end = 4 }) }
+  local before = os.time()
+  eq({ write(dir, 1, list) }, { true })
+  eq(H.ls(dir .. '/batches'), { '1.json', '1.md' })
+  eq(H.read(dir .. '/batches/1.md'), B().render(1, list, session(), {}, mark_of(dir, 1)))
+  local data = vim.json.decode(H.read(dir .. '/batches/1.json'))
+  local at = vim.re.compile('%d^4 "-" %d^2 "-" %d^2 "T" %d^2 ":" %d^2 ":" %d^2 "Z" !.'):match(data.at)
+  eq({ at ~= nil, data.at >= os.date('!%Y-%m-%dT%H:%M:%SZ', before) }, { true, true })
+  data.at = nil
+  local anchor = { before = {}, lines = { 'x' }, after = {} }
+  eq(data, {
+    version = 1, n = 1, session = session().id,
+    comments = {
+      {
+        id = 'C1', kind = 'change', side = 'new', path = 'a.lua', line = 3, line_end = 3,
+        anchor = anchor, body = 'Why?', in_reply_to = vim.NIL,
+      },
+      {
+        id = 'C2', kind = 'question', side = 'new', path = 'b.lua', line = 3, line_end = 4,
+        anchor = anchor, body = 'Why?', in_reply_to = vim.NIL,
+      },
+    },
+  })
+end
+
+T['write']['each batch has a mark of its own'] = function()
+  local dir = H.tmpdir()
+  local seen = {}
+  for n = 1, 3 do
+    send(dir, n, { draft(dir) })
+    local mark = mark_of(dir, n)
+    eq({ mark, mark:match('^[0-9a-f]+$'), #mark, seen[mark] }, { mark, mark, 16, nil })
+    seen[mark] = true
+  end
+end
+
+T['write']['with no random bytes nothing is written'] = function()
+  local dir = H.tmpdir()
+  local list = { draft(dir) }
+  local real = vim.uv.random
+  MiniTest.finally(function() vim.uv.random = real end)
+  vim.uv.random = function() return nil, 'EIO: i/o error', 'EIO' end
+  eq({ write(dir, 1, list) }, { nil, 'no random bytes: EIO: i/o error' })
+  eq(H.ls(dir), { 'comments.json' })
+end
+
+T['write']['what cannot be a batch is refused, and nothing is written'] = function()
+  local dir = H.tmpdir()
+  local list = { draft(dir) }
+  eq({ write(dir, 1, {}) }, { nil, 'a batch needs a comment' })
+  for _, n in ipairs({ 0, -1, 1.5, 2 ^ 31, math.huge, '1' }) do
+    eq({ n, write(dir, n, list) }, { n, nil, 'not a batch number: ' .. tostring(n) })
+  end
+  local ok, err = B().write(dir, 1, list, session({ id = 'x; true' }))
+  eq({ ok, err }, { nil, 'session.json is damaged: no valid id' })
+  eq(H.ls(dir), { 'comments.json' })
+end
+
+T['write']['a number whose event exists is refused'] = function()
+  local dir = H.tmpdir()
+  send(dir, 1, { draft(dir) })
+  local text = H.read(dir .. '/batches/1.md')
+  eq({ write(dir, 1, { draft(dir) }) }, { nil, 'batch 1 was sent already' })
+  eq(H.read(dir .. '/batches/1.md'), text)
+  eq({ write(dir, 2, { draft(dir) }) }, { true })
+end
+
+T['write']['what cannot be read is an error, and nothing is written'] = function()
+  local dir = H.tmpdir()
+  local list = { draft(dir) }
+  H.write(dir .. '/events.jsonl', 'x\n')
+  eq({ write(dir, 1, list) }, { nil, dir .. '/events.jsonl is damaged: line 1 is not an event' })
+  H.write(dir .. '/events.jsonl', '{"seq":1,"type":"batch"}\n')
+  eq({ write(dir, 1, list) }, { nil, dir .. '/events.jsonl is damaged: a batch with no valid number' })
+  H.write(dir .. '/events.jsonl', '')
+  H.write(dir .. '/comments.json', '{"version":1}')
+  eq({ write(dir, 1, list) }, { nil, dir .. '/comments.json is damaged: no list of comments' })
+  eq(H.ls(dir), { 'comments.json', 'events.jsonl' })
+end
+
+T['write']['files without an event are replaced'] = function()
+  local dir = H.tmpdir()
+  assert(write(dir, 1, { draft(dir) }))
+  local second = draft(dir, { body = 'Another.' })
+  eq({ write(dir, 1, { second }) }, { true })
+  eq(H.read(dir .. '/batches/1.md'):find('Why?', 1, true), nil)
+  eq(vim.json.decode(H.read(dir .. '/batches/1.json')).comments[1].id, 'C2')
+end
+
+T['write']['a failure after the .md leaves no .json'] = function()
+  for _, existed in ipairs({ false, true }) do
+    local dir = H.tmpdir()
+    local list = { draft(dir) }
+    if existed then assert(write(dir, 1, list)) end
+    local files = require('agent_review.files')
+    local real = files.write_atomic
+    MiniTest.finally(function() files.write_atomic = real end)
+    files.write_atomic = function(path, text)
+      if vim.endswith(path, '.json') then return nil, 'disk full' end
+      return real(path, text)
+    end
+    eq({ existed, write(dir, 1, list) }, { existed, nil, 'disk full' })
+    files.write_atomic = real
+    eq({ existed, H.ls(dir .. '/batches') }, { existed, { '1.md' } })
+  end
+end
+
+T['write']['a .md that cannot be written is an error, and leaves no .json'] = function()
+  local dir = H.tmpdir()
+  local list = { draft(dir) }
+  vim.fn.mkdir(dir .. '/batches/1.md', 'p')
+  local ok, err = write(dir, 1, list)
+  eq({ ok, type(err) }, { nil, 'string' })
+  eq(H.ls(dir .. '/batches'), { '1.md' })
+end
+
+T['write']['a .json that cannot be removed is an error'] = function()
+  local dir = H.tmpdir()
+  local list = { draft(dir) }
+  vim.fn.mkdir(dir .. '/batches/1.json', 'p')
+  local ok, err = write(dir, 1, list)
+  eq({ ok, type(err) }, { nil, 'string' })
+  eq(H.ls(dir .. '/batches'), { '1.json' })
+end
+
+T['write']['a batches that is not a folder is refused'] = function()
+  local dir, other = H.tmpdir(), H.tmpdir()
+  local list = { draft(dir) }
+  vim.uv.fs_symlink(other, dir .. '/batches')
+  eq({ write(dir, 1, list) }, { nil, dir .. '/batches is not a folder' })
+  eq(H.ls(other), {})
+end
+
+T['write']['a batches that cannot be made is an error'] = function()
+  local dir = H.tmpdir()
+  local list = { draft(dir) }
+  local real = vim.uv.fs_mkdir
+  MiniTest.finally(function() vim.uv.fs_mkdir = real end)
+  vim.uv.fs_mkdir = function() return nil, 'ENOSPC: no space left on device', 'ENOSPC' end
+  eq({ write(dir, 1, list) }, { nil, 'ENOSPC: no space left on device' })
+  vim.uv.fs_mkdir = function() return true end
+  eq({ write(dir, 1, list) }, { nil, dir .. '/batches was removed' })
+end
+
+T['write']['a follow-up has the earlier batches of its thread'] = function()
+  local dir = H.tmpdir()
+  send(dir, 1, { draft(dir, { body = 'first' }), draft(dir, { body = 'elsewhere' }) })
+  reply(dir, 'C1')
+  send(dir, 2, {
+    draft(dir, { body = 'late', in_reply_to = 'C1' }), draft(dir, { body = 'unanswered', in_reply_to = 'C1' }),
+  })
+  reply(dir, 'C3', '{"version":1')
+  -- In the same batch: both are new, neither is earlier. And a draft that is
+  -- not sent.
+  local list = { draft(dir, { body = 'now', in_reply_to = 'C1' }), draft(dir, { body = 'also', in_reply_to = 'C1' }) }
+  draft(dir, { body = 'unsent', in_reply_to = 'C1' })
+  eq({ write(dir, 3, list) }, { true })
+  eq(vim.json.decode(H.read(dir .. '/batches/3.json')).comments[1].in_reply_to, 'C1')
+  local text = H.read(dir .. '/batches/3.md')
+  local mark = mark_of(dir, 3)
+  eq(select(2, text:gsub('\n<earlier%-' .. mark .. '>\n', '')), 2)
+  local part = text:match('### C5.-\n\n<earlier%-%x+>\n\n(.-)\n\n</earlier')
+  eq(part, [[
+> C1, reviewer: first
+
+> C1, your reply, fixed: done
+
+> C3, reviewer: late
+
+> C3, your reply: (its reply could not be read)
+
+> C4, reviewer: unanswered]])
+  eq({ text:find('elsewhere', 1, true), text:find('unsent', 1, true) }, {})
+  -- As a Send that a crash cut short has them: marked, with no event.
+  assert(store().mark_sent(dir, { 'C5', 'C6' }, 3))
+  eq({ write(dir, 3, list) }, { true })
+  eq((H.read(dir .. '/batches/3.md'):gsub(mark_of(dir, 3), mark)), text)
+end
+
+T['write']['a thread is in the order it was sent'] = function()
+  local dir = H.tmpdir()
+  local first = draft(dir, { body = 'first' })
+  send(dir, 1, { first })
+  local early, late = draft(dir, { body = 'C2', in_reply_to = 'C1' }), draft(dir, { body = 'C3', in_reply_to = 'C1' })
+  send(dir, 2, { late })
+  send(dir, 3, { early })
+  for n = 4, 8 do send(dir, n, { draft(dir) }) end
+  send(dir, 9, { draft(dir, { body = 'C9', in_reply_to = 'C1' }), draft(dir, { body = 'C10', in_reply_to = 'C1' }) })
+  assert(write(dir, 10, { draft(dir, { body = 'now', in_reply_to = 'C1' }) }))
+  local found = {}
+  for id in H.read(dir .. '/batches/10.md'):gmatch('\n> (C%d+), reviewer:') do table.insert(found, id) end
+  eq(found, { 'C1', 'C3', 'C2', 'C9', 'C10' })
+end
+
+T['write']['a comment with a batch that is not a number is in no thread'] = function()
+  local dir = H.tmpdir()
+  send(dir, 1, { draft(dir, { body = 'Why, then?' }) })
+  local text = H.read(dir .. '/comments.json')
+  local list = { draft(dir, { body = 'now', in_reply_to = 'C1' }) }
+  for _, batch in ipairs({ '"1"', 'null', '{}' }) do
+    H.write(dir .. '/comments.json', (text:gsub('"batch":1', '"batch":' .. batch)))
+    eq({ batch, write(dir, 2, list) }, { batch, true })
+    eq({ batch, H.read(dir .. '/batches/2.md'):find('Why, then?', 1, true) }, { batch, nil })
+  end
+end
+
+T['write']['replies that cannot be read do not stop it'] = function()
+  local dir = H.tmpdir()
+  vim.uv.fs_symlink('/', dir .. '/replies')
+  send(dir, 1, { draft(dir) })
+  assert(write(dir, 2, { draft(dir, { in_reply_to = 'C1' }) }))
+  eq(H.read(dir .. '/batches/2.md'):find('(its reply could not be read)', 1, true) ~= nil, true)
+end
+
+T['pending'] = MiniTest.new_set()
+
+T['pending']['nothing sent is nothing pending'] = function()
+  eq({ B().pending(H.tmpdir()) }, { {} })
+  local dir = H.tmpdir()
+  assert(write(dir, 1, { draft(dir) })) -- no event
+  H.write(dir .. '/events.jsonl', '{"seq":1,"type":"finish"}\n{"seq":2,"type":"other","n":"x"}\n[]\n')
+  eq({ B().pending(dir) }, { {} })
+end
+
+T['pending']['the batches without all their replies, oldest first'] = function()
+  local dir = H.tmpdir()
+  send(dir, 1, { draft(dir), draft(dir) })
+  send(dir, 2, { draft(dir) })
+  eq({ B().pending(dir) }, { { { n = 1, ids = { 'C1', 'C2' }, again = false }, { n = 2, ids = { 'C3' }, again = false } } })
+  reply(dir, 'C1', 'whatever it holds')
+  eq({ B().pending(dir) }, { { { n = 1, ids = { 'C2' }, again = true }, { n = 2, ids = { 'C3' }, again = false } } })
+  reply(dir, 'C3')
+  eq({ B().pending(dir) }, { { { n = 1, ids = { 'C2' }, again = true } } })
+  reply(dir, 'C2')
+  eq({ B().pending(dir) }, { {} })
+end
+
+T['pending']['the order is that of the events, and a second one for a batch does not count'] = function()
+  local dir = H.tmpdir()
+  for n = 1, 2 do assert(write(dir, n, { draft(dir) })) end
+  for _, n in ipairs({ 2, 1, 2 }) do assert(events().append(dir, { type = 'batch', n = n })) end
+  eq({ B().pending(dir) }, { { { n = 2, ids = { 'C2' }, again = false }, { n = 1, ids = { 'C1' }, again = false } } })
+end
+
+T['pending']['only a regular file is a reply'] = function()
+  local dir = H.tmpdir()
+  send(dir, 1, { draft(dir), draft(dir), draft(dir) })
+  reply(dir, 'C3')
+  vim.uv.fs_symlink(dir .. '/replies/C3.json', dir .. '/replies/C1.json')
+  vim.fn.mkdir(dir .. '/replies/C2.json')
+  eq({ B().pending(dir) }, { { { n = 1, ids = { 'C1', 'C2' }, again = true } } })
+end
+
+T['pending']['a folder that is a link is refused'] = function()
+  for _, name in ipairs({ 'batches', 'replies' }) do
+    local dir, other = H.tmpdir(), H.tmpdir()
+    send(dir, 1, { draft(dir) })
+    if name == 'batches' then assert(vim.uv.fs_rename(dir .. '/batches', other .. '/batches')) end
+    vim.uv.fs_symlink(other .. '/batches', dir .. '/' .. name)
+    eq({ B().pending(dir) }, { nil, dir .. '/' .. name .. ' is not a folder' })
+  end
+end
+
+T['pending']['a batch number that is not one is an error'] = function()
+  for _, n in ipairs({ '0', '-1', '1.5', '2147483648', '1e999', '"1"', '"../1"', 'null', '{}' }) do
+    local dir = H.tmpdir()
+    H.write(dir .. '/events.jsonl', '{"seq":1,"type":"batch","n":' .. n .. '}\n')
+    eq({ n, B().pending(dir) }, { n, nil, dir .. '/events.jsonl is damaged: a batch with no valid number' })
+  end
+  local dir = H.tmpdir()
+  H.write(dir .. '/events.jsonl', '{"seq":1,"type":"batch"}\n')
+  eq({ B().pending(dir) }, { nil, dir .. '/events.jsonl is damaged: a batch with no valid number' })
+end
+
+T['pending']['a batch file that cannot be used is an error that names it'] = function()
+  local dir = H.tmpdir()
+  send(dir, 1, { draft(dir) })
+  send(dir, 2, { draft(dir) })
+  -- Also one that has its replies, and when a later one is fine.
+  reply(dir, 'C1')
+  local path = dir .. '/batches/1.json'
+  for _, text in ipairs({
+    '', '{"version":2,"comments":[]}', '{"version":1}', '{"version":1,"comments":"x"}',
+    '{"version":1,"comments":{"a":1}}', '{"version":1,"comments":[3]}',
+    '{"version":1,"comments":[{}]}', '{"version":1,"comments":[{"id":3}]}', '{"version":1,"comments":[{"id":"../x"}]}',
+    '{"version":1,"comments":[{"id":"C1/../x"}]}', '{"version":1,"comments":[{"id":"C0"}]}',
+    '{"version":1,"comments":[{"id":"xC1"}]}', '{"version":1,"comments":[]}',
+  }) do
+    H.write(path, text)
+    local list, err = B().pending(dir)
+    eq({ text, list, type(err) }, { text, nil, 'string' })
+    eq({ text, vim.startswith(err, path .. ' ') }, { text, true })
+  end
+  vim.fn.delete(path)
+  eq({ B().pending(dir) }, { nil, path .. ' is missing' })
+end
+
+T['pending']['a damaged log is an error'] = function()
+  local dir = H.tmpdir()
+  send(dir, 1, { draft(dir) })
+  H.write(dir .. '/events.jsonl', H.read(dir .. '/events.jsonl') .. 'x\n')
+  eq({ B().pending(dir) }, { nil, dir .. '/events.jsonl is damaged: line 2 is not an event' })
+end
+
+T['pending']['a reply that cannot be looked for is an error'] = function()
+  local dir = H.tmpdir()
+  send(dir, 1, { draft(dir) })
+  reply(dir, 'C1')
+  local real = vim.uv.fs_lstat
+  MiniTest.finally(function() vim.uv.fs_lstat = real end)
+  vim.uv.fs_lstat = function(path)
+    if vim.endswith(path, 'C1.json') then return nil, 'EACCES: permission denied', 'EACCES' end
+    return real(path)
+  end
+  eq({ B().pending(dir) }, { nil, 'EACCES: permission denied' })
+end
+
 return T
