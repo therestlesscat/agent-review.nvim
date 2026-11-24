@@ -113,6 +113,14 @@ function H.commit_all(dir, message)
   return vim.trim(H.git(dir, 'rev-parse', 'HEAD'))
 end
 
+-- The bytes of the file at `path`.
+function H.read(path)
+  local f = assert(io.open(path, 'rb'))
+  local text = f:read('a')
+  f:close()
+  return text
+end
+
 -- The names in `dir`, sorted.
 function H.ls(dir)
   local names = {}

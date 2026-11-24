@@ -635,7 +635,7 @@ T['a git killed while telling no commits from a lost one is an error'] = functio
   H.write(bin .. '/git', table.concat({
     '#!/bin/sh',
     'case "$*" in *"--verify --quiet HEAD") kill -9 $$ ;; esac',
-    'exec ' .. vim.fn.exepath('git') .. ' "$@"',
+    'exec "' .. vim.fn.exepath('git') .. '" "$@"',
   }, '\n') .. '\n', true)
   local path = vim.env.PATH
   MiniTest.finally(function() vim.env.PATH = path end)
@@ -687,6 +687,28 @@ T['abbreviated ids in git\'s output do not break the parsing'] = function()
   MiniTest.finally(function() vim.env.GIT_PRINT_SHA1_ELLIPSIS = saved end)
   vim.env.GIT_PRINT_SHA1_ELLIPSIS = 'yes'
   eq(rows(top, 'worktree', head(top)), { 'R new.txt <- old.txt' })
+end
+
+T['untracked files of the top .agent-review folder are left out, tracked ones are not'] = function()
+  local top = H.repo()
+  H.write(top .. '/.agent-review/tracked.txt', 'one\n')
+  local base = H.commit_all(top)
+  H.write(top .. '/.agent-review/tracked.txt', 'two\n')
+  H.write(top .. '/.agent-review/new.txt', 'n\n')
+  H.write(top .. '/sub/.agent-review/new.txt', 'n\n')
+  local expected = { 'A sub/.agent-review/new.txt', 'M .agent-review/tracked.txt' }
+  eq(rows(top, 'worktree', base), expected)
+  eq(rows(top, 'branch', base), expected)
+end
+
+T['a top folder whose name ends in a space or a newline is not another one'] = function()
+  local parent = H.repo()
+  for _, name in ipairs({ 'r', 'r ', 'r\n', 'r\n\n' }) do
+    local top = parent .. '/' .. name
+    vim.fn.mkdir(top)
+    H.git(top, 'init', '-q')
+    eq(G().toplevel(top), top)
+  end
 end
 
 T['a changed submodule shows even when the user ignores submodules'] = function()

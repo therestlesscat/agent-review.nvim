@@ -1,0 +1,118 @@
+-- Reading and writing the files of a session folder. The command-line tool
+-- and the plugin both use this module, and may be two copies of it at
+-- different versions, so every JSON file carries a `version`.
+local M = {}
+
+-- The folder of this copy of agent-review: <root>/lua/agent_review/files.lua.
+local ROOT = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h:h')
+
+-- The bytes of the file at `path`; nil when there is none, and nil and the
+-- reason when it cannot be read. Only a regular file is opened: a FIFO would
+-- block, a device may have no end, and a link may lead out of the repository.
+local function read(path)
+  local stat, stat_err, name = vim.uv.fs_lstat(path)
+  if not stat and name == 'ENOENT' then return nil end
+  if not stat then return nil, stat_err end
+  if stat.type ~= 'file' then return nil, path .. ' is not a regular file' end
+  local f, err, code = io.open(path, 'rb')
+  if not f then
+    if code == 2 then return nil end -- ENOENT: removed since
+    return nil, err
+  end
+  local text
+  text, err = f:read('*a')
+  f:close()
+  if not text then return nil, ('%s: %s'):format(path, err) end
+  return text
+end
+
+-- The object in the JSON file at `path`, null values left out. Returns nil
+-- when there is no such file. Returns nil and the reason for a file that
+-- cannot be read, holds something else, or has a version newer than
+-- `max_version`, which this copy could misread.
+function M.read_json(path, max_version)
+  local text, err = read(path)
+  if not text then return nil, err end
+  local ok, data = pcall(vim.json.decode, text, { luanil = { object = true } })
+  local version = ok and type(data) == 'table' and data.version
+  if type(version) ~= 'number' or not (version >= 1) or version ~= math.floor(version) then
+    return nil, path .. ' is damaged: not a JSON object with a version'
+  end
+  if data.version > max_version then
+    return nil, ('%s was written by a newer agent-review (version %s, this copy reads up to %d); '
+      .. 'update the copy of agent-review in %s'):format(path, data.version, max_version, ROOT)
+  end
+  return data
+end
+
+-- Writes `text` to `path` so that a reader sees the old file or the new
+-- one, never a part: it is written beside it and renamed over it. Returns
+-- true, or nil and the reason.
+function M.write_atomic(path, text)
+  local tmp = ('%s.%d.tmp'):format(path, vim.uv.os_getpid())
+  -- 'wx' makes a new file or fails, so nothing is written through a link
+  -- left at that name. What is there is a crashed process's, and goes.
+  local fd, err, name = vim.uv.fs_open(tmp, 'wx', 438) -- 0666, less the umask
+  if not fd and name == 'EEXIST' and vim.uv.fs_unlink(tmp) then
+    fd, err = vim.uv.fs_open(tmp, 'wx', 438)
+  end
+  if not fd then return nil, err end
+  local done = 0
+  while done < #text do
+    local n
+    n, err = vim.uv.fs_write(fd, text:sub(done + 1))
+    if not n then break end
+    done = done + n
+  end
+  local closed, close_err = vim.uv.fs_close(fd)
+  if done < #text or not closed then
+    vim.uv.fs_unlink(tmp)
+    return nil, ('cannot write %s: %s'):format(path, err or close_err)
+  end
+  local ok
+  ok, err = vim.uv.fs_rename(tmp, path)
+  if ok then return true end
+  vim.uv.fs_unlink(tmp)
+  return nil, err
+end
+
+-- The lines of the file at `path`, without a last one that does not end in
+-- a newline yet: its writer is still at it. Empty when there is no file;
+-- nil and the reason when it cannot be read.
+function M.complete_lines(path)
+  local text, err = read(path)
+  if err then return nil, err end
+  local lines = {}
+  for line in (text or ''):gmatch('([^\n]*)\n') do table.insert(lines, line) end
+  return lines
+end
+
+-- Whether a process with this id is running. A refusal (EPERM) means that
+-- it is, under another user.
+local function alive(pid)
+  local ok, _, name = vim.uv.kill(pid, 0)
+  return ok == 0 or name == 'EPERM'
+end
+
+-- Who holds the lock file at `path`: its `pid`, its server `address` if it
+-- has one, whether that process is `alive`, and the `time` the file was
+-- last written. Returns nil when there is no lock, and nil and the reason
+-- when it cannot be read.
+function M.lock_owner(path)
+  local lock, err = M.read_json(path, 1)
+  if not lock then return nil, err end
+  local pid = lock.pid
+  -- 0 and negative ids would signal a group of processes, and an id over
+  -- 31 bits wraps around to another one.
+  if type(pid) ~= 'number' or not (pid >= 1 and pid < 2 ^ 31) or pid ~= math.floor(pid) then
+    return nil, path .. ' is damaged: no process id'
+  end
+  if lock.address ~= nil and type(lock.address) ~= 'string' then
+    return nil, path .. ' is damaged: the address is not text'
+  end
+  local stat = vim.uv.fs_stat(path)
+  if not stat then return nil end -- removed since it was read
+  return { pid = pid, address = lock.address, alive = alive(pid), time = stat.mtime.sec }
+end
+
+return M

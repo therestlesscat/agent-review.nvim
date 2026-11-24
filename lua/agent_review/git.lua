@@ -103,10 +103,13 @@ end
 function M.toplevel(dir)
   local out, err, code = git(dir, { 'rev-parse', '--show-toplevel' })
   if code == -1 then return nil, err end
-  if not out or vim.trim(out) == '' then
+  -- git ends the path with one newline; any space or newline before it is
+  -- part of the folder's name.
+  local top = out and out:gsub('\n$', '') or ''
+  if top == '' then
     return nil, ('git cannot use %s: %s'):format(dir, err ~= nil and err ~= '' and err or 'no top folder')
   end
-  return vim.trim(out)
+  return top
 end
 
 -- The id of git's empty tree, the old side of a repository with no commits.
@@ -349,10 +352,13 @@ function M.changed_files(top, mode, base)
 
   -- Untracked files, in the modes whose new side is the disk. Ignored ones
   -- never appear: --exclude-standard applies .gitignore files,
-  -- .git/info/exclude and the user's global excludes file.
+  -- .git/info/exclude and the user's global excludes file. The sessions'
+  -- own folder is left out too, whatever its .gitignore holds.
   if mode ~= 'staged' then
     local others
-    others, err = git(top, { 'ls-files', '--others', '--exclude-standard', '-z' })
+    others, err = git(top, {
+      'ls-files', '--others', '--exclude-standard', '--exclude=/.agent-review/', '-z',
+    })
     if not others then return nil, err end
     for _, path in ipairs(fields(others)) do
       local nested = path:sub(-1) == '/'
