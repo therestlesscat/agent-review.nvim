@@ -13,6 +13,12 @@ local function dir_with(text)
   return dir
 end
 
+-- The location of the lines `first` to `last` of a file that holds `text`.
+local function located(path, first, last, text)
+  local lines = vim.split((text:gsub('\n$', '')), '\n', { plain = true })
+  return { path = path, line = first, line_end = last, fingerprint = require('agent_review.anchor').fingerprint(lines) }
+end
+
 T['load: the reply to a comment'] = function()
   local dir = dir_with('{"version":1,"comment":"C1","verdict":"fixed","body":"done","location":null}')
   eq({ R().load(dir, 'C1') }, { { version = 1, comment = 'C1', verdict = 'fixed', body = 'done' } })
@@ -192,18 +198,19 @@ end
 
 T['check']['--at is stored as lines of a file'] = function()
   local top = project()
+  H.write(top .. '/odd.lua', '\239\187\1911\r\n2\0\n3')
   for at, place in pairs({
     ['a.lua:1'] = { 'a.lua', 1, 1 }, ['a.lua:3'] = { 'a.lua', 3, 3 }, ['a.lua:1-3'] = { 'a.lua', 1, 3 },
     ['a.lua:2-2'] = { 'a.lua', 2, 2 }, ['a.lua:02'] = { 'a.lua', 2, 2 },
     -- The last line has no newline.
     ['lua/x.lua:4'] = { 'lua/x.lua', 4, 4 }, ['link/x.lua:3-4'] = { 'lua/x.lua', 3, 4 },
     [top .. '/lua/x.lua:1'] = { 'lua/x.lua', 1, 1 }, ['a:b.lua:1'] = { 'a:b.lua', 1, 1 },
-    ['a:b.lua:1-1'] = { 'a:b.lua', 1, 1 },
+    ['a:b.lua:1-1'] = { 'a:b.lua', 1, 1 }, ['odd.lua:2'] = { 'odd.lua', 2, 2 },
   }) do
     for _, case in ipairs({ { 'worktree', 'change' }, { 'branch', 'change' }, { 'worktree', 'question' } }) do
       local reply, err = check(top, { at = at }, case[1], case[2])
       eq({ at, err, reply and reply.location },
-        { at, nil, { path = place[1], line = place[2], line_end = place[3] } })
+        { at, nil, located(place[1], place[2], place[3], H.read(top .. '/' .. place[1])) })
     end
   end
   eq(check(top, { at = 'a.lua:1', verdict = 'refused' }).location.line, 1)
@@ -274,7 +281,7 @@ T['check']['--at in a staged review is on the staged copy'] = function()
   for _, path in ipairs({ 'short.lua', 'long.lua', 'gone.lua', '1:x.lua', top .. '/long.lua' }) do
     local reply, err = check(top, { at = path .. ':3' }, 'staged')
     eq({ path, err, reply and reply.location },
-      { path, nil, { path = vim.fs.basename(path), line = 3, line_end = 3 } })
+      { path, nil, located(vim.fs.basename(path), 3, 3, '1\n2\n3\n') })
     eq({ path, check(top, { at = path .. ':4' }, 'staged') },
       { path, nil, ('--at %s:4: the file has 3 lines'):format(path) })
   end
@@ -285,7 +292,7 @@ T['check']['--at in a staged review is on the staged copy'] = function()
   -- The same checks of the path and the form come first.
   eq({ check(top, { at = '../x:1' }, 'staged') }, { nil, '--at ../x:1 is outside the repository; leave it out' })
   -- The other modes go by the file on disk.
-  eq(check(top, { at = 'long.lua:4' }).location.line, 4)
+  eq(check(top, { at = 'long.lua:4' }).location, located('long.lua', 4, 4, '1\n2\n3\n4\n'))
   eq(check(top, { at = 'new.lua:1' }, 'branch').location.line, 1)
 end
 
@@ -402,9 +409,18 @@ T['write']['what is written can be read, and its comment is no longer pending'] 
   read.at = nil
   eq(read, {
     version = 1, comment = 'C3', verdict = 'fixed', body = 'One.\n\nTwo.', files = { 'a.lua' },
-    location = { path = 'a.lua', line = 2, line_end = 3 },
+    location = located('a.lua', 2, 3, '1\n2\n3\n'),
   })
   eq(batch.pending(dir), { { n = 1, ids = { 'C4' }, again = true } })
+  -- Neovim follows its location, in the file it counted.
+  local anchor = require('agent_review.anchor')
+  local comment = vim.tbl_extend('force', anchor.capture({ 'x' }, 1, 1), { path = 'b.lua', side = 'new' })
+  local function placed(lines)
+    return anchor.place(comment, R().load(dir, 'C3'), function(path) return path == 'a.lua' and lines or { 'x' } end)
+  end
+  local fields = placed({ '1', '2', '3' })
+  eq({ fields.path, fields.line, fields.line_end }, { 'a.lua', 2, 3 })
+  eq(placed({ '0', '1', '2', '3' }), {})
 end
 
 T['the command'] = MiniTest.new_set()
@@ -463,7 +479,7 @@ T['the command']['--file, given twice, and --at are recorded, from any folder'] 
   }
   eq({ reply(H.tmpdir(), args) }, { 0, 'REPLIED C1 fixed\n', '' })
   local data = R().load(dir, 'C1')
-  eq({ data.files, data.location }, { { 'b.txt', 'a.txt' }, { path = 'a.txt', line = 2, line_end = 3 } })
+  eq({ data.files, data.location }, { { 'b.txt', 'a.txt' }, located('a.txt', 2, 3, H.read(top .. '/a.txt')) })
 end
 
 T['the command']['--at goes by the mode of the session'] = function()
@@ -659,7 +675,7 @@ T['the command']['the reply example of a batch runs as printed, from any folder'
     eq({ mode, res.code, res.stdout, res.stderr }, { mode, 0, 'REPLIED C1 fixed\n', '' })
     local data = R().load(dir, 'C1')
     eq({ data.body, data.files, data.location },
-      { 'What you did, or the answer.', { 'a.txt' }, { path = 'a.txt', line = 2, line_end = 3 } })
+      { 'What you did, or the answer.', { 'a.txt' }, located('a.txt', 2, 3, H.read(top .. '/a.txt')) })
   end
 end
 

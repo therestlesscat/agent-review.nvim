@@ -19,7 +19,7 @@ local STATES = { draft = true, sent = true }
 local CONTENT = { kind = true, body = true }
 local PLACE = {
   path = true, side = true, line = true, line_end = true, anchor = true,
-  fingerprint = true, anchored_at = true,
+  fingerprint = true,
 }
 
 -- Written as null when they have no value.

@@ -1,4 +1,5 @@
 -- The agent's replies, replies/<comment id>.json in the folder of a session.
+local anchor = require('agent_review.anchor')
 local files = require('agent_review.files')
 local git = require('agent_review.git')
 
@@ -63,8 +64,8 @@ local function from_top(top, path, outside)
 end
 
 -- The location that `at`, the value of --at, names in the repository `top`:
--- lines of the new side in this `mode`. Returns nil and the reason when it
--- names none.
+-- lines of the new side in this `mode`, and the fingerprint of the file they
+-- were counted in. Returns nil and the reason when it names none.
 local function location(top, mode, at)
   local function bad(what) return nil, ('--at %s%s'):format(at, what) end
   local path, first, last = at:match('^(.+):(%d+)%-(%d+)$')
@@ -91,7 +92,7 @@ local function location(top, mode, at)
     if not lines then return bad(': ' .. err) end
   end
   if line_end > #lines then return bad((': the file has %d lines'):format(#lines)) end
-  return { path = path, line = line, line_end = line_end }
+  return { path = path, line = line, line_end = line_end, fingerprint = anchor.fingerprint(lines) }
 end
 
 -- The reply to `comment`, as it was sent, in the repository `top`. `given` is

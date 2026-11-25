@@ -20,7 +20,6 @@ local function new(fields)
     line_end = 4,
     anchor = { before = { '1', '2' }, lines = { '3', '4' }, after = {} },
     fingerprint = 'sha256:00',
-    anchored_at = '2026-11-24T10:00:00Z',
     body = 'Why?',
   }, fields or {})
 end
@@ -164,7 +163,7 @@ T['add: a missing field, and one of its own, are refused'] = function()
     local ok, err = S().add(dir, comment)
     eq({ field, ok, type(err) }, { field, nil, 'string' })
   end
-  for _, field in ipairs({ 'id', 'state', 'batch', 'created', 'sent', 'lines' }) do
+  for _, field in ipairs({ 'id', 'state', 'batch', 'created', 'sent', 'lines', 'anchored_at' }) do
     refused('a comment cannot be given ' .. field, 'add', dir, new({ [field] = 'C9' }))
   end
   eq(vim.uv.fs_lstat(path_in(dir)) == nil, true)
@@ -177,7 +176,6 @@ T['update: a draft changes'] = function()
   local change = {
     body = 'Because.', kind = 'question', path = 'c.lua', side = 'old', line = 9, line_end = 9,
     anchor = { before = {}, lines = { '9' }, after = { 'x' } }, fingerprint = 'sha256:11',
-    anchored_at = '2026-11-24T11:00:00Z',
   }
   eq({ S().update(dir, 'C2', change) }, { true })
   local comments = S().load(dir).comments
@@ -187,7 +185,7 @@ T['update: a draft changes'] = function()
     local ok = S().update(dir, 'C1', { body = body })
     eq(ok, nil)
   end
-  for _, field in ipairs({ 'id', 'state', 'batch', 'in_reply_to', 'created', 'sent', 'lines' }) do
+  for _, field in ipairs({ 'id', 'state', 'batch', 'in_reply_to', 'created', 'sent', 'lines', 'anchored_at' }) do
     refused('a comment cannot be given ' .. field, 'update', dir, 'C1', { [field] = 'C9' })
   end
   refused('no comment C9', 'update', dir, 'C9', { body = 'x' })
@@ -200,7 +198,7 @@ T['update: of a sent comment only the place changes'] = function()
   refused('C1 was sent already', 'update', dir, 'C1', { line = 4, body = 'x' })
   local place = {
     path = 'c.lua', side = 'old', line = 9, line_end = 10, fingerprint = 'sha256:11',
-    anchor = { before = {}, lines = { '9', '10' }, after = {} }, anchored_at = '2026-11-24T11:00:00Z',
+    anchor = { before = {}, lines = { '9', '10' }, after = {} },
   }
   eq({ S().update(dir, 'C1', place) }, { true })
   eq(read_json(dir).comments, { stored(place) })
