@@ -45,4 +45,366 @@ T['load: nothing is read through a link'] = function()
   eq({ R().load(dir, 'C2') }, { nil, dir .. '/replies/C2.json is not a regular file' })
 end
 
+-- The top folder of a project with a few files, and links that lead out of
+-- it, to nothing, and to themselves. `top` is the real path.
+local function project()
+  local top, other = vim.uv.fs_realpath(H.tmpdir()), vim.uv.fs_realpath(H.tmpdir())
+  H.write(top .. '/a.lua', '1\n2\n3\n')
+  H.write(top .. '/lua/x.lua', '1\n2\n3\n4')
+  H.write(top .. '/a:b.lua', '1\n')
+  H.write(top .. '/empty.lua', '')
+  H.write(other .. '/out.lua', '1\n')
+  for name, target in pairs({
+    link = top .. '/lua', ['link.lua'] = top .. '/a.lua', out = other, nothing = top .. '/not-there',
+    loop = top .. '/loop',
+  }) do
+    assert(vim.uv.fs_symlink(target, top .. '/' .. name))
+  end
+  return top, other
+end
+
+-- check on a change, C3, that was fixed; `args` adds to and replaces what the
+-- agent gives.
+local function check(top, args, mode, kind)
+  local given = { verdict = kind == 'question' and 'answered' or 'fixed', text = 'Done.', files = {} }
+  return R().check(top, mode or 'worktree', { id = 'C3', kind = kind or 'change' },
+    vim.tbl_extend('force', given, args))
+end
+
+T['check'] = MiniTest.new_set()
+
+T['check']['each verdict with each kind'] = function()
+  for kind, verdicts in pairs({
+    change = {
+      fixed = true, answered = false, refused = true, ['anchor-lost'] = true, done = false, Fixed = false, names = false,
+    },
+    question = { fixed = false, answered = true, refused = true, ['anchor-lost'] = true, done = false, [''] = false },
+  }) do
+    for verdict, accepted in pairs(verdicts) do
+      local reply, err = check('/', { verdict = verdict }, nil, kind)
+      if accepted then
+        eq({ kind, verdict, err, reply }, { kind, verdict, nil,
+          { comment = 'C3', verdict = verdict, body = 'Done.', files = {} } })
+      else
+        eq({ kind, verdict, reply, err }, { kind, verdict, nil, kind == 'change'
+          and 'C3 is a change: its verdict is fixed, refused or anchor-lost'
+          or 'C3 is a question: its verdict is answered, refused or anchor-lost' })
+      end
+    end
+  end
+end
+
+T['check']['no text, or only white space, is refused'] = function()
+  for _, text in ipairs({ '', ' ', '\n', ' \t\r\n\v\f\n' }) do
+    eq({ text, check('/', { text = text }) }, { text, nil, 'the reply has no text; it comes on standard input' })
+  end
+end
+
+T['check']['only the white space at the end of the text goes'] = function()
+  for text, body in pairs({
+    ['Done.\n'] = 'Done.', ['  a\n\n\tb \r\nc\r\n \n'] = '  a\n\n\tb \r\nc', ['\n\na'] = '\n\na',
+    ['a\0b\0\n'] = 'a\0b\0', ['caf\195\169\255 \n'] = 'caf\195\169\255',
+    [('x\n'):rep(50000)] = ('x\n'):rep(49999) .. 'x',
+  }) do
+    eq(check('/', { text = text }).body, body)
+  end
+end
+
+T['check']['--file is stored from the top folder'] = function()
+  local top = project()
+  local linked = H.tmpdir() .. '/linked'
+  assert(vim.uv.fs_symlink(top, linked))
+  for path, stored in pairs({
+    ['a.lua'] = 'a.lua', ['lua/x.lua'] = 'lua/x.lua', [top .. '/lua/x.lua'] = 'lua/x.lua',
+    ['link/x.lua'] = 'lua/x.lua', [linked .. '/lua/x.lua'] = 'lua/x.lua', ['lua/../a.lua'] = 'a.lua',
+    ['./a.lua'] = 'a.lua', ['lua//x.lua'] = 'lua/x.lua', ['lua/./x.lua'] = 'lua/x.lua', ['lua/'] = 'lua',
+    ['lua/.'] = 'lua', ['//' .. top .. '//a.lua'] = 'a.lua',
+    -- Not there any more, or not yet.
+    ['gone.lua'] = 'gone.lua', ['gone/./a.lua'] = 'gone/a.lua', ['lua/gone/more/a.lua'] = 'lua/gone/more/a.lua',
+    ['link/gone/a.lua'] = 'lua/gone/a.lua', [linked .. '/gone/a.lua'] = 'gone/a.lua',
+    -- A folder that a file of the same name replaced.
+    ['a.lua/gone/b.lua'] = 'a.lua/gone/b.lua',
+    -- A link is itself the changed file, wherever it leads.
+    ['link.lua'] = 'link.lua', ['link'] = 'link', ['link/'] = 'link', ['nothing'] = 'nothing', ['loop'] = 'loop',
+    ['out'] = 'out',
+    ['a:b.lua'] = 'a:b.lua', ['a\nb.lua'] = 'a\nb.lua', ['./-x.lua'] = '-x.lua', [' a '] = ' a ',
+    ['..a/b..'] = '..a/b..', ['...'] = '...',
+  }) do
+    local reply, err = check(top, { files = { path } })
+    eq({ path, err, reply and reply.files }, { path, nil, { stored } })
+  end
+  eq(check(top, { files = { 'gone.lua', './a.lua', 'gone.lua' } }).files, { 'gone.lua', 'a.lua', 'gone.lua' })
+  -- The same when the top folder is given through a link.
+  for _, path in ipairs({ 'lua/x.lua', top .. '/lua/x.lua', linked .. '/lua/x.lua' }) do
+    eq({ path, check(linked, { files = { path } }).files }, { path, { 'lua/x.lua' } })
+  end
+end
+
+T['check']['--file outside the repository is refused'] = function()
+  local top, other = project()
+  for _, path in ipairs({
+    '../x', '/etc/hosts', '/x', 'lua/../../x', 'out/x.lua', 'out/gone/x.lua', other .. '/x', top .. '/', top,
+    top .. '-x/a.lua', vim.fs.dirname(top) .. '/gone/a.lua',
+  }) do
+    eq({ path, check(top, { files = { 'a.lua', path } }) }, { path, nil,
+      ('--file %s is outside the repository; name it in the text instead'):format(path) })
+  end
+end
+
+T['check']['a path that does not say where it is, is refused'] = function()
+  local top = project()
+  for _, path in ipairs({
+    '', '.', './', './/.', '/', '/.', '..', 'lua/..', 'lua/../', 'lua/../.', top .. '/..', 'gone/..', 'gone/../a.lua',
+    'gone/../../x', 'lua/gone/../x.lua', top .. '/gone/../a.lua', 'a.lua/../b.lua', 'nothing/x.lua', 'nothing/../a.lua',
+    'nothing/gone/x.lua', 'loop/x.lua', 'lua/../loop/gone/x.lua',
+  }) do
+    local say = 'give the path from the top of the repository'
+    eq({ path, check(top, { files = { path } }) }, { path, nil, ('--file %s: %s'):format(path, say) })
+    -- '/' and '' before the colon are paths too.
+    if path ~= '' then
+      eq({ path, check(top, { at = path .. ':1' }) }, { path, nil, ('--at %s:1: %s'):format(path, say) })
+    end
+  end
+end
+
+T['check']['a folder that cannot be looked into is kept as it is'] = function()
+  if vim.uv.getuid() == 0 then MiniTest.skip('root may look into every folder') end
+  local top, other = project()
+  for _, dir in ipairs({ top, other }) do
+    H.write(dir .. '/shut/in/a.lua', '1\n')
+    vim.fn.setfperm(dir .. '/shut', 'rw-------')
+    MiniTest.finally(function() vim.fn.setfperm(dir .. '/shut', 'rwx------') end)
+  end
+  eq(check(top, { files = { 'shut/in/a.lua' } }).files, { 'shut/in/a.lua' })
+  for _, path in ipairs({ other .. '/shut/in/a.lua', 'out/shut/in/a.lua' }) do
+    eq({ path, check(top, { files = { path } }) }, { path, nil,
+      ('--file %s is outside the repository; name it in the text instead'):format(path) })
+  end
+  eq({ check(top, { files = { 'shut/in/../a.lua' } }) },
+    { nil, '--file shut/in/../a.lua: give the path from the top of the repository' })
+  local reply, err = check(top, { at = 'shut/in/a.lua:1' })
+  eq({ reply, vim.startswith(err, '--at shut/in/a.lua:1: EACCES') }, { nil, true })
+end
+
+T['check']['the top folder may be the root of the disk'] = function()
+  eq(check('/', { files = { '/etc/hosts', 'etc/hosts', '/x' } }).files, { 'etc/hosts', 'etc/hosts', 'x' })
+end
+
+T['check']['--at is stored as lines of a file'] = function()
+  local top = project()
+  for at, place in pairs({
+    ['a.lua:1'] = { 'a.lua', 1, 1 }, ['a.lua:3'] = { 'a.lua', 3, 3 }, ['a.lua:1-3'] = { 'a.lua', 1, 3 },
+    ['a.lua:2-2'] = { 'a.lua', 2, 2 }, ['a.lua:02'] = { 'a.lua', 2, 2 },
+    -- The last line has no newline.
+    ['lua/x.lua:4'] = { 'lua/x.lua', 4, 4 }, ['link/x.lua:3-4'] = { 'lua/x.lua', 3, 4 },
+    [top .. '/lua/x.lua:1'] = { 'lua/x.lua', 1, 1 }, ['a:b.lua:1'] = { 'a:b.lua', 1, 1 },
+    ['a:b.lua:1-1'] = { 'a:b.lua', 1, 1 },
+  }) do
+    for _, case in ipairs({ { 'worktree', 'change' }, { 'branch', 'change' }, { 'worktree', 'question' } }) do
+      local reply, err = check(top, { at = at }, case[1], case[2])
+      eq({ at, err, reply and reply.location },
+        { at, nil, { path = place[1], line = place[2], line_end = place[3] } })
+    end
+  end
+  eq(check(top, { at = 'a.lua:1', verdict = 'refused' }).location.line, 1)
+end
+
+T['check']['--at of another form is refused'] = function()
+  local top = project()
+  for _, at in ipairs({
+    'a.lua', 'a.lua:', ':3', 'a.lua:5-', 'a.lua:-5', 'a.lua:1-2-3', 'a.lua:x', 'a.lua:1,2', 'a.lua:1:', 'a.lua:1.0',
+    'a.lua:+1', 'a.lua: 1', 'a.lua:1 ', 'a.lua:0x1', 'a.lua:0', 'a.lua:00', 'a.lua:0-2', 'a.lua:3-2', '', ':', '1',
+  }) do
+    eq({ at, check(top, { at = at }) }, { at, nil, ('--at %s: it is <path>:<line> or <path>:<first>-<last>, '
+      .. 'and the lines count from 1'):format(at) })
+  end
+end
+
+T['check']['--at past the end is refused'] = function()
+  local top = project()
+  local huge = ('9'):rep(20)
+  for at, count in pairs({
+    ['a.lua:4'] = 3, ['a.lua:1-4'] = 3, ['a.lua:5-9'] = 3, ['lua/x.lua:5'] = 4, ['empty.lua:1'] = 0,
+    ['a.lua:' .. huge] = 3, ['a.lua:1-' .. huge] = 3, ['a.lua:' .. ('9'):rep(400)] = 3,
+  }) do
+    eq({ at, check(top, { at = at }) }, { at, nil, ('--at %s: the file has %d lines'):format(at, count) })
+  end
+end
+
+T['check']['--at on what is not a regular file is refused'] = function()
+  local top = project()
+  vim.system({ 'mkfifo', top .. '/fifo' }):wait()
+  eq({ check(top, { at = 'gone.lua:1' }) }, { nil, ('--at gone.lua:1: %s/gone.lua is missing'):format(top) })
+  for _, path in ipairs({ 'lua', 'link.lua', 'link', 'nothing', 'out', 'fifo' }) do
+    eq({ path, check(top, { at = path .. ':1' }) },
+      { path, nil, ('--at %s:1: %s/%s is not a regular file'):format(path, top, path) })
+  end
+  local reply, err = check(top, { at = 'a.lua/x:1' })
+  eq({ reply, vim.startswith(err, '--at a.lua/x:1: ') }, { nil, true })
+end
+
+T['check']['--at outside the repository is refused'] = function()
+  local top, other = project()
+  for _, path in ipairs({ '/etc/hosts', '../x.lua', 'out/out.lua', other .. '/out.lua' }) do
+    eq({ path, check(top, { at = path .. ':1' }) },
+      { path, nil, ('--at %s:1 is outside the repository; leave it out'):format(path) })
+  end
+end
+
+T['check']['--at with anchor-lost is refused, whatever it says'] = function()
+  local top = project()
+  for _, at in ipairs({ 'a.lua:1', 'gone.lua:1', 'x', '' }) do
+    eq({ at, check(top, { verdict = 'anchor-lost', at = at }) },
+      { at, nil, 'anchor-lost says that the lines were not found; leave --at out' })
+  end
+  eq(check(top, { verdict = 'anchor-lost', files = { 'a.lua' } }).files, { 'a.lua' })
+end
+
+T['check']['--at in a staged review is on the staged copy'] = function()
+  local top = H.repo()
+  for _, name in ipairs({ 'short.lua', 'long.lua', 'gone.lua', '1:x.lua' }) do
+    H.write(top .. '/' .. name, '1\n2\n3\n')
+  end
+  vim.uv.fs_symlink('a\nb', top .. '/link.lua')
+  H.git(top, 'add', '-A')
+  H.write(top .. '/short.lua', '1\n')
+  H.write(top .. '/long.lua', '1\n2\n3\n4\n')
+  H.write(top .. '/new.lua', '1\n')
+  vim.fn.delete(top .. '/gone.lua')
+  for _, path in ipairs({ 'short.lua', 'long.lua', 'gone.lua', '1:x.lua', top .. '/long.lua' }) do
+    local reply, err = check(top, { at = path .. ':3' }, 'staged')
+    eq({ path, err, reply and reply.location },
+      { path, nil, { path = vim.fs.basename(path), line = 3, line_end = 3 } })
+    eq({ path, check(top, { at = path .. ':4' }, 'staged') },
+      { path, nil, ('--at %s:4: the file has 3 lines'):format(path) })
+  end
+  for _, path in ipairs({ 'new.lua', 'none.lua', './new.lua' }) do
+    eq({ path, check(top, { at = path .. ':1' }, 'staged') }, { path, nil, ('--at %s:1: git has no staged copy of it; '
+      .. 'stage it if you changed it for this comment, else leave --at out'):format(path) })
+  end
+  -- The same checks of the path and the form come first.
+  eq({ check(top, { at = '../x:1' }, 'staged') }, { nil, '--at ../x:1 is outside the repository; leave it out' })
+  -- The other modes go by the file on disk.
+  eq(check(top, { at = 'long.lua:4' }).location.line, 4)
+  eq(check(top, { at = 'new.lua:1' }, 'branch').location.line, 1)
+end
+
+T['check']['--at in a staged review on a file in a conflict is refused'] = function()
+  local top = H.repo()
+  H.write(top .. '/c.lua', 'base\n')
+  local base = H.commit_all(top)
+  H.git(top, 'checkout', '-q', '-b', 'side', base)
+  H.write(top .. '/c.lua', 'side\n')
+  H.commit_all(top)
+  H.git(top, 'checkout', '-q', 'main')
+  H.write(top .. '/c.lua', 'main\n')
+  H.commit_all(top)
+  vim.system({ 'git', '-C', top, '-c', 'user.name=Test',
+    '-c', 'user.email=test@example.invalid', 'merge', '-q', 'side' }):wait()
+  eq(vim.startswith(H.git(top, 'status', '--porcelain', 'c.lua'), 'UU'), true)
+  eq({ check(top, { at = 'c.lua:1' }, 'staged') }, { nil, '--at c.lua:1: git has no staged copy of it; '
+    .. 'stage it if you changed it for this comment, else leave --at out' })
+end
+
+T['check']['nothing is written'] = function()
+  local top = project()
+  local before = H.ls(top)
+  assert(check(top, { files = { 'gone/a.lua' }, at = 'a.lua:1' }))
+  eq(H.ls(top), before)
+end
+
+T['write'] = MiniTest.new_set()
+
+local function reply_to(fields)
+  return vim.tbl_extend('force', { comment = 'C3', verdict = 'fixed', body = 'Done.', files = {} }, fields or {})
+end
+
+T['write']['the file holds the reply'] = function()
+  local dir = H.tmpdir()
+  local before = os.time()
+  eq({ R().write(dir, reply_to({
+    body = ' a\0\r\n"b"\255', files = { 'lua/x.lua', 'b.lua' }, location = { path = 'lua/x.lua', line = 41, line_end = 47 },
+  })) }, { true })
+  eq(H.ls(dir), { 'replies' })
+  eq(H.ls(dir .. '/replies'), { 'C3.json' })
+  local text = H.read(dir .. '/replies/C3.json')
+  eq(text:sub(-2), '}\n')
+  local data = vim.json.decode(text)
+  local at = data.at
+  eq({ at >= os.date('!%Y-%m-%dT%H:%M:%SZ', before), at <= os.date('!%Y-%m-%dT%H:%M:%SZ') }, { true, true })
+  eq(data, {
+    version = 1, comment = 'C3', verdict = 'fixed', body = ' a\0\r\n"b"\255', files = { 'lua/x.lua', 'b.lua' },
+    location = { path = 'lua/x.lua', line = 41, line_end = 47 }, at = at,
+  })
+end
+
+T['write']['no files is an empty list, and no location is null'] = function()
+  local dir = H.tmpdir()
+  assert(R().write(dir, reply_to()))
+  local text = H.read(dir .. '/replies/C3.json')
+  for _, part in ipairs({ '"files":[]', '"location":null' }) do
+    eq({ part, text:find(part, 1, true) ~= nil }, { part, true })
+  end
+end
+
+T['write']['a second reply replaces the first, of that comment alone'] = function()
+  local dir = H.tmpdir()
+  assert(R().write(dir, reply_to({ files = { 'a.lua' } })))
+  assert(R().write(dir, reply_to({ comment = 'C30', body = 'Other.' })))
+  assert(R().write(dir, reply_to({ verdict = 'refused', body = 'No.' })))
+  local reply = R().load(dir, 'C3')
+  eq({ reply.verdict, reply.body, reply.files }, { 'refused', 'No.', {} })
+  eq(R().load(dir, 'C30').body, 'Other.')
+  eq(H.ls(dir .. '/replies'), { 'C3.json', 'C30.json' })
+end
+
+T['write']['nothing is written through a link'] = function()
+  local dir, other = H.tmpdir(), H.tmpdir()
+  H.write(other .. '/file', 'keep')
+  vim.uv.fs_symlink(other, dir .. '/replies')
+  eq({ R().write(dir, reply_to()) }, { nil, dir .. '/replies is not a folder' })
+  eq(H.ls(other), { 'file' })
+  dir = H.tmpdir()
+  H.write(dir .. '/replies', 'x')
+  eq({ R().write(dir, reply_to()) }, { nil, dir .. '/replies is not a folder' })
+  dir = H.tmpdir()
+  vim.fn.mkdir(dir .. '/replies')
+  vim.uv.fs_symlink(other .. '/file', dir .. '/replies/C3.json')
+  eq({ R().write(dir, reply_to()) }, { true })
+  eq(vim.uv.fs_lstat(dir .. '/replies/C3.json').type, 'file')
+  eq(H.read(other .. '/file'), 'keep')
+end
+
+T['write']['a folder that may not be written is an error, and the earlier reply stays'] = function()
+  local dir = H.tmpdir()
+  assert(R().write(dir, reply_to()))
+  vim.fn.setfperm(dir .. '/replies', 'r-x------')
+  MiniTest.finally(function() vim.fn.setfperm(dir .. '/replies', 'rwx------') end)
+  if vim.uv.getuid() == 0 then MiniTest.skip('root may write any folder') end
+  local ok, err = R().write(dir, reply_to({ body = 'New.' }))
+  eq({ ok, type(err) }, { nil, 'string' })
+  eq(R().load(dir, 'C3').body, 'Done.')
+  eq(H.ls(dir .. '/replies'), { 'C3.json' })
+  -- No folder of the session.
+  ok, err = R().write(dir .. '/none', reply_to())
+  eq({ ok, vim.startswith(err, 'ENOENT') }, { nil, true })
+end
+
+T['write']['what is written can be read, and its comment is no longer pending'] = function()
+  local dir, top = H.tmpdir(), project()
+  local batch = require('agent_review.batch')
+  H.write(dir .. '/batches/1.json',
+    '{"version":1,"comments":[{"id":"C3","kind":"change"},{"id":"C4","kind":"question"}]}')
+  assert(require('agent_review.events').append(dir, { type = 'batch', n = 1 }))
+  local reply = check(top, { text = 'One.\n\nTwo.\n', files = { './a.lua' }, at = 'a.lua:2-3' })
+  assert(R().write(dir, reply))
+  local read = R().load(dir, 'C3')
+  read.at = nil
+  eq(read, {
+    version = 1, comment = 'C3', verdict = 'fixed', body = 'One.\n\nTwo.', files = { 'a.lua' },
+    location = { path = 'a.lua', line = 2, line_end = 3 },
+  })
+  eq(batch.pending(dir), { { n = 1, ids = { 'C4' }, again = true } })
+end
+
 return T
