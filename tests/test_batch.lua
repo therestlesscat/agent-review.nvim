@@ -815,4 +815,95 @@ T['pending']['a reply that cannot be looked for is an error'] = function()
   eq({ B().pending(dir) }, { nil, 'EACCES: permission denied' })
 end
 
+T['pending']['guard: a comment whose kind is not one is pending'] = function()
+  local dir = H.tmpdir()
+  send(dir, 1, { draft(dir) })
+  H.write(dir .. '/batches/1.json', '{"version":1,"comments":[{"id":"C1","kind":"x"},{"id":"C2"}]}')
+  eq({ B().pending(dir) }, { { { n = 1, ids = { 'C1', 'C2' }, again = false } } })
+end
+
+T['find'] = MiniTest.new_set()
+
+T['find']['a comment of the first and of a later batch'] = function()
+  local dir = H.tmpdir()
+  send(dir, 1, { draft(dir), draft(dir, { kind = 'question', body = 'Why?' }) })
+  send(dir, 2, { draft(dir, { path = 'other.lua' }) })
+  for id, fields in pairs({
+    C1 = { kind = 'change' }, C2 = { kind = 'question', body = 'Why?' }, C3 = { path = 'other.lua' },
+  }) do
+    local found, err = B().find(dir, id)
+    eq({ id, err, found.id }, { id, nil, id })
+    for field, value in pairs(fields) do eq({ id, field, found[field] }, { id, field, value }) end
+  end
+  -- As it was sent, whatever the list of comments says now.
+  H.write(dir .. '/comments.json', 'x')
+  eq(B().find(dir, 'C2').body, 'Why?')
+  -- Null values are left out.
+  eq(B().find(dir, 'C1').in_reply_to, nil)
+end
+
+T['find']['a comment that was not sent is not found'] = function()
+  local dir = H.tmpdir()
+  eq({ B().find(dir, 'C1') }, { nil, 'no comment C1 was sent in this review' })
+  send(dir, 1, { draft(dir) })
+  draft(dir) -- C2
+  assert(write(dir, 2, { draft(dir) })) -- C3, with no event
+  for _, id in ipairs({ 'C2', 'C3', 'C9', 'c1', 'C0', 'C01', 'C1/../x', '', ' C1', '../batches/1' }) do
+    eq({ id, B().find(dir, id) }, { id, nil, ('no comment %s was sent in this review'):format(id) })
+  end
+end
+
+T['find']['the batches are looked through in the order of their events'] = function()
+  local dir = H.tmpdir()
+  for n = 1, 2 do assert(write(dir, n, { draft(dir) })) end
+  for _, n in ipairs({ 2, 1 }) do assert(events().append(dir, { type = 'batch', n = n })) end
+  H.write(dir .. '/batches/1.json', 'x')
+  eq(B().find(dir, 'C2').id, 'C2')
+  eq({ B().find(dir, 'C1') }, { nil, dir .. '/batches/1.json is damaged: not a JSON object with a version' })
+end
+
+T['find']['a batch file that cannot be used is an error up to the comment, and not after it'] = function()
+  for _, text in ipairs({ '', '{"version":2,"comments":[]}', '{"version":1,"comments":[{"id":"../x"}]}', false }) do
+    local dir = H.tmpdir()
+    for n = 1, 3 do send(dir, n, { draft(dir) }) end
+    local path = dir .. '/batches/2.json'
+    if text then
+      H.write(path, text)
+    else
+      vim.fn.delete(path)
+    end
+    eq({ text, B().find(dir, 'C1').id }, { text, 'C1' })
+    for _, id in ipairs({ 'C2', 'C3' }) do
+      local found, err = B().find(dir, id)
+      eq({ text, id, found, vim.startswith(err or '', path .. ' ') }, { text, id, nil, true })
+    end
+  end
+end
+
+T['find']['a damaged log is an error'] = function()
+  local dir = H.tmpdir()
+  send(dir, 1, { draft(dir) })
+  H.write(dir .. '/events.jsonl', H.read(dir .. '/events.jsonl') .. 'x\n')
+  eq({ B().find(dir, 'C1') }, { nil, dir .. '/events.jsonl is damaged: line 2 is not an event' })
+end
+
+T['find']['a kind that is not one is an error that names the file'] = function()
+  local dir = H.tmpdir()
+  send(dir, 1, { draft(dir) })
+  local path = dir .. '/batches/1.json'
+  for _, kind in ipairs({ '"x"', '3', 'null', '{}', '""' }) do
+    H.write(path, '{"version":1,"comments":[{"id":"C1","kind":' .. kind .. '},{"id":"C2","kind":"question"}]}')
+    eq({ kind, B().find(dir, 'C1') }, { kind, nil, path .. ' is damaged: C1 has no valid kind' })
+    eq({ kind, B().find(dir, 'C2').id }, { kind, 'C2' })
+  end
+end
+
+T['find']['a batches folder that is a link is refused'] = function()
+  local dir, other = H.tmpdir(), H.tmpdir()
+  send(dir, 1, { draft(dir) })
+  assert(vim.uv.fs_rename(dir .. '/batches', other .. '/batches'))
+  vim.uv.fs_symlink(other .. '/batches', dir .. '/batches')
+  eq({ B().find(dir, 'C1') }, { nil, dir .. '/batches is not a folder' })
+end
+
 return T

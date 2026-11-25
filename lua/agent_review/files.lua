@@ -9,7 +9,7 @@ local ROOT = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h:h')
 -- The bytes of the file at `path`; nil when there is none, and nil and the
 -- reason when it cannot be read. Only a regular file is opened: a FIFO would
 -- block, a device may have no end, and a link may lead out of the repository.
-local function read(path)
+function M.read(path)
   local stat, stat_err, name = vim.uv.fs_lstat(path)
   if not stat and name == 'ENOENT' then return nil end
   if not stat then return nil, stat_err end
@@ -31,7 +31,7 @@ end
 -- cannot be read, holds something else, or has a version newer than
 -- `max_version`, which this copy could misread.
 function M.read_json(path, max_version)
-  local text, err = read(path)
+  local text, err = M.read(path)
   if not text then return nil, err end
   local ok, data = pcall(vim.json.decode, text, { luanil = { object = true } })
   local version = ok and type(data) == 'table' and data.version
@@ -80,7 +80,7 @@ end
 -- a newline yet: its writer is still at it. Empty when there is no file;
 -- nil and the reason when it cannot be read.
 function M.complete_lines(path)
-  local text, err = read(path)
+  local text, err = M.read(path)
   if err then return nil, err end
   local lines = {}
   for line in (text or ''):gmatch('([^\n]*)\n') do table.insert(lines, line) end

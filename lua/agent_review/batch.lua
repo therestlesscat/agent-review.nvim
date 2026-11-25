@@ -324,25 +324,48 @@ function M.write(dir, n, comments, session)
   return files.write_atomic(path .. '.json', data .. '\n')
 end
 
--- The ids of the comments in batch `n` of the session in `dir`, or nil and
--- the reason.
-local function ids_in(dir, n)
+-- The comments in batch `n` of the session in `dir`, each with a valid id, or
+-- nil and the reason.
+local function comments_in(dir, n)
   local path = ('%s/batches/%d.json'):format(dir, n)
   local data, err = files.read_json(path, VERSION)
   if not data then return nil, err or (path .. ' is missing') end
   if not vim.islist(data.comments) or #data.comments == 0 then
     return nil, path .. ' is damaged: no list of comments'
   end
-  local ids = {}
   for i, comment in ipairs(data.comments) do
     local id = type(comment) == 'table' and comment.id
     -- An id of another form could lead out of the folder of the replies.
     if type(id) ~= 'string' or not id:find('^C[1-9]%d*$') then
       return nil, ('%s is damaged: comment %d has no valid id'):format(path, i)
     end
-    ids[i] = id
   end
-  return ids
+  return data.comments
+end
+
+-- The comment `id` as it was sent in the session in `dir`, from the first
+-- batch that holds it: damage in a later one does not matter. Returns nil and
+-- the reason when it was not sent, or that cannot be told.
+function M.find(dir, id)
+  local sent, err = sent_in(dir)
+  if not sent then return nil, err end
+  local ok
+  ok, err = files.real_dir(dir .. '/batches')
+  if err then return nil, err end
+  for _, n in ipairs(sent) do
+    local comments
+    comments, err = comments_in(dir, n)
+    if not comments then return nil, err end
+    for _, comment in ipairs(comments) do
+      if comment.id == id then
+        if comment.kind ~= 'change' and comment.kind ~= 'question' then
+          return nil, ('%s/batches/%d.json is damaged: %s has no valid kind'):format(dir, n, id)
+        end
+        return comment
+      end
+    end
+  end
+  return nil, ('no comment %s was sent in this review'):format(id)
 end
 
 -- The batches of the session in `dir` that have comments without a reply,
@@ -359,17 +382,17 @@ function M.pending(dir)
   end
   local found = {}
   for _, n in ipairs(sent) do
-    local ids
-    ids, err = ids_in(dir, n)
-    if not ids then return nil, err end
+    local comments
+    comments, err = comments_in(dir, n)
+    if not comments then return nil, err end
     local left = {}
-    for _, id in ipairs(ids) do
+    for _, comment in ipairs(comments) do
       -- Whatever a reply holds, it counts.
-      local stat, reason, name = vim.uv.fs_lstat(('%s/replies/%s.json'):format(dir, id))
+      local stat, reason, name = vim.uv.fs_lstat(('%s/replies/%s.json'):format(dir, comment.id))
       if not stat and name ~= 'ENOENT' then return nil, reason end
-      if not stat or stat.type ~= 'file' then table.insert(left, id) end
+      if not stat or stat.type ~= 'file' then table.insert(left, comment.id) end
     end
-    if left[1] then table.insert(found, { n = n, ids = left, again = #left < #ids }) end
+    if left[1] then table.insert(found, { n = n, ids = left, again = #left < #comments }) end
   end
   return found
 end

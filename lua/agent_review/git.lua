@@ -17,6 +17,7 @@
 -- whose time changed but whose content did not, and GIT_OPTIONAL_LOCKS=0
 -- does not stop that. diff.autoRefreshIndex=false does, and changed_files
 -- then drops those files itself.
+local files = require('agent_review.files')
 local process_env = require('agent_review.process_env')
 
 local M = {}
@@ -405,13 +406,26 @@ function M.old_lines(top, base, path)
   return out and lines(out) or {}
 end
 
--- The lines of the staged copy of `path`, the new side in staged mode. A
--- file whose deletion is staged has an empty new side.
+-- The lines of the staged copy of `path`, the new side in staged mode.
+-- Returns nil and git's message when there is none: the index does not hold
+-- the file, or holds it in a conflict or as a submodule.
 function M.staged_lines(top, path)
   -- ':0:' names stage 0 explicitly: a path such as '1:notes.txt' after a
   -- bare ':' would be read as stage 1 of 'notes.txt'.
-  local out = git(top, { 'cat-file', 'blob', ':0:' .. path })
-  return out and lines(out) or {}
+  local out, err = git(top, { 'cat-file', 'blob', ':0:' .. path })
+  if not out then return nil, err end
+  return lines(out)
+end
+
+-- The lines of the file `path` on disk, the new side in the other modes. Only
+-- a regular file is read, and no link in its place; the folders before it may
+-- be links or '..', so the caller checks the path. Returns nil and the reason
+-- when it cannot be read.
+function M.disk_lines(top, path)
+  local full = top .. '/' .. path
+  local text, err = files.read(full)
+  if not text then return nil, err or (full .. ' is missing') end
+  return lines(text)
 end
 
 return M

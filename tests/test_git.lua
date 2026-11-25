@@ -153,7 +153,8 @@ T['a deleted file has an empty new side'] = function()
   local base = head(top)
   eq(rows(top, 'worktree', base), { 'D gone.txt', 'D staged-gone.txt' })
   eq(rows(top, 'staged', base), { 'D staged-gone.txt' })
-  eq(G().staged_lines(top, 'staged-gone.txt'), {})
+  local staged, err = G().staged_lines(top, 'staged-gone.txt')
+  eq({ staged, type(err), err ~= '' }, { nil, 'string', true })
 end
 
 T['a tracked and an untracked binary are both listed as binary'] = function()
@@ -529,6 +530,62 @@ T['a path that looks like an index stage is read as a path'] = function()
   H.git(top, 'add', '1:notes.txt')
   eq(G().staged_lines(top, '1:notes.txt'), { 'two' })
   eq(G().old_lines(top, head(top), '1:notes.txt'), { 'one' })
+end
+
+T['staged_lines: a file with no staged copy is an error, an empty one has no lines'] = function()
+  local top = H.repo()
+  H.write(top .. '/empty.txt', '')
+  H.write(top .. '/c.txt', 'base\n')
+  local base = H.commit_all(top)
+  eq({ G().staged_lines(top, 'empty.txt') }, { {} })
+  H.write(top .. '/untracked.txt', 'x\n')
+
+  local other = vim.uv.fs_realpath(H.tmpdir())
+  H.git(other, 'init', '-q')
+  H.write(other .. '/a.txt', 'a\n')
+  H.commit_all(other)
+  H.git(top, 'submodule', '--quiet', 'add', other, 'sub')
+
+  H.git(top, 'checkout', '-q', '-b', 'side', base)
+  H.write(top .. '/c.txt', 'side\n')
+  H.git(top, 'commit', '-q', '-a', '-m', 'side')
+  H.git(top, 'checkout', '-q', 'main')
+  H.write(top .. '/c.txt', 'main\n')
+  H.git(top, 'commit', '-q', '-a', '-m', 'main')
+  vim.system({ 'git', '-C', top, '-c', 'user.name=Test',
+    '-c', 'user.email=test@example.invalid', 'merge', '-q', 'side' }):wait()
+  eq(vim.startswith(H.git(top, 'status', '--porcelain', 'c.txt'), 'UU'), true)
+  eq(vim.startswith(H.git(top, 'ls-files', '-s', 'sub'), '160000'), true)
+
+  for _, path in ipairs({ 'untracked.txt', 'c.txt', 'sub', 'none.txt' }) do
+    local list, err = G().staged_lines(top, path)
+    eq({ path, list, type(err), err ~= '' }, { path, nil, 'string', true })
+  end
+end
+
+T['disk_lines: the lines of a file on disk'] = function()
+  local top = H.tmpdir()
+  for text, list in pairs({
+    ['a\nb\n'] = { 'a', 'b' }, ['a\nb'] = { 'a', 'b' }, ['a\n\n'] = { 'a', '' }, ['a\r\nb\0'] = { 'a\r', 'b\0' },
+    ['\n'] = { '' }, [''] = {},
+  }) do
+    H.write(top .. '/sub/a.txt', text)
+    eq({ text, G().disk_lines(top, 'sub/a.txt') }, { text, list })
+  end
+end
+
+T['disk_lines: no file, and what is not a regular file, are errors'] = function()
+  local top = H.tmpdir()
+  H.write(top .. '/a.txt', 'a\n')
+  vim.fn.mkdir(top .. '/folder')
+  vim.uv.fs_symlink(top .. '/a.txt', top .. '/link')
+  vim.system({ 'mkfifo', top .. '/fifo' }):wait()
+  eq({ G().disk_lines(top, 'none.txt') }, { nil, top .. '/none.txt is missing' })
+  for _, name in ipairs({ 'folder', 'link', 'fifo' }) do
+    eq({ name, G().disk_lines(top, name) }, { name, nil, ('%s/%s is not a regular file'):format(top, name) })
+  end
+  local list, err = G().disk_lines(top, 'a.txt/b')
+  eq({ list, type(err) }, { nil, 'string' })
 end
 
 T['tracks finds what git tracks under a path'] = function()
