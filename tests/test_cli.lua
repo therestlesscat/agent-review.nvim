@@ -1,5 +1,5 @@
 -- The command-line tool's skeleton: bin/agent-review, --version, the Neovim
--- version check, and exiting without leaving a server socket behind.
+-- version check, and exiting without leaving a server socket or a log behind.
 local H = dofile('tests/helpers.lua')
 local eq = MiniTest.expect.equality
 
@@ -100,6 +100,25 @@ T['an AGENT_REVIEW_NVIM that cannot run is named and exits 1']['when it is'] = f
   eq(res.stdout, '')
   contains(res.stderr, "'" .. nvim .. "'")
   eq(res.code, 1)
+end
+
+-- Where its state folder cannot be written, as in Codex's sandbox, Neovim
+-- makes its log in the current folder: the repository under review. A terminal
+-- inside Neovim has NVIM_LOG_FILE set, to the log of that Neovim.
+T['no log of Neovim is left in the repository'] = MiniTest.new_set({
+  parametrize = { { 'not set' }, { 'a file that cannot be made' } },
+})
+
+T['no log of Neovim is left in the repository']['when NVIM_LOG_FILE is'] = function(case)
+  local top = H.repo()
+  -- Nothing can be made below a regular file, by root either.
+  local file = H.tmpdir() .. '/file'
+  H.write(file, '')
+  local env = H.env({ XDG_STATE_HOME = file .. '/state' })
+  if case ~= 'not set' then env.NVIM_LOG_FILE = file .. '/log' end
+  local res = H.run({ H.tool, 'list' }, { cwd = top, env = env })
+  eq({ res.code, res.stdout, res.stderr }, { 0, 'NO SESSIONS\n', '' })
+  eq(H.ls(top), { '.git' })
 end
 
 -- Every Neovim, the tool's included, starts a server socket in

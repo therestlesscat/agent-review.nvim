@@ -31,4 +31,9 @@ case $nvim in
   */*) [ -f "$nvim" ] && [ -x "$nvim" ] || no_nvim "is not an executable file" ;;
   *) command -v "$nvim" >/dev/null 2>&1 || no_nvim "was not found on PATH" ;;
 esac
+# Neovim opens a log, and where it cannot write the usual one (in Codex's
+# sandbox, for example) it makes one in the current folder: the repository
+# under review. Set even if it is set already: every Neovim passes its own to
+# what runs in its terminal.
+export NVIM_LOG_FILE=/dev/null
 exec "$nvim" --clean -l "$root/lua/agent_review/cli.lua" "$@"
