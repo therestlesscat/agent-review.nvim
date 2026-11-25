@@ -28,6 +28,9 @@ local function parse_id(id)
   if n then return stamp, tonumber(n) end
 end
 
+-- Whether `text` has the form of a session id.
+function M.is_id(text) return parse_id(text) ~= nil end
+
 local function newer(a, b)
   local a_stamp, a_n = parse_id(a)
   local b_stamp, b_n = parse_id(b)
