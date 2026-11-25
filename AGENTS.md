@@ -183,7 +183,9 @@ below).
   is read against the plan as agreed in chat.
 - **A fix made after a build review goes back through a review.** A short
   fresh review reads it before the commit is asked for. The rounds stop when
-  one changes no code.
+  one changes no code. It is not needed when the changes since are only in
+  tests and comments, or are the fix that the reviewer ran. The commit ask
+  then says what no agent has read.
 - **A reviewer's claim is run before it is acted on, or offered to the owner
   as an option.**
 - **A reviewer that runs tests gets a copy with `deps/` already in it,** so
@@ -192,7 +194,7 @@ below).
   is split when one agent would take over about 7 minutes and the parts read
   mostly different things, in about equal shares. A split can be by area, by
   half, or by question (for example "against the plan" and "what it reads
-  and writes"). For a build review, two halves or about 400 lines of diff is
+  and writes"). For a build review, two halves or about 500 lines of diff is
   the measure. Below that, one agent runs, and the message says so and why.
   Each split agent is given:
   - the plan exported to one file;
@@ -201,8 +203,8 @@ below).
   - a numbered list for its report;
   - the contract between the halves, so a seam is read from both sides.
 - **How long an agent takes is estimated from past runs.** Measured here on
-  2026-11-24, 15 reviews: plan reviews 3 to 7 minutes and 103 to 141 k
-  tokens; build reviews 2 to 5 minutes and 77 to 135 k; short re-reviews 40
+  2026-11-24 and 25, 26 reviews: plan reviews 2 to 7 minutes and 76 to 157 k
+  tokens; build reviews 1 to 6 minutes and 62 to 135 k; short re-reviews 40
   to 80 s and 63 to 85 k. A build review that ran a command which waits took
   13 minutes, so such a review is split, by the size of its runs and not of
   its diff. For other work, the model measured on an earlier project:
