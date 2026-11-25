@@ -73,8 +73,8 @@ local function code_block(comment)
 end
 
 -- What is wrong with the values of `session` that go into commands; nil when
--- nothing is. session.load does not check them, and a repository may come
--- with a session.json of its own.
+-- nothing is. session.load does not check the id or the repository, and a
+-- session.json may come with a clone.
 local function wrong(session)
   local id, repo, base = session.id, session.repo, session.base_commit
   if type(id) ~= 'string' or not id:find('^%d[%d-]*$') then return 'no valid id' end

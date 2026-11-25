@@ -532,6 +532,34 @@ T['a path that looks like an index stage is read as a path'] = function()
   eq(G().old_lines(top, head(top), '1:notes.txt'), { 'one' })
 end
 
+T['old_lines: a path or a commit that is not there is an error'] = function()
+  local top = H.repo()
+  H.write(top .. '/a.txt', 'one\n')
+  H.write(top .. '/empty.txt', '')
+  local base = H.commit_all(top)
+  eq({ G().old_lines(top, base, 'empty.txt') }, { {} })
+  for _, from in ipairs({ { base, 'none.txt' }, { ('0'):rep(40), 'a.txt' } }) do
+    local list, err = G().old_lines(top, from[1], from[2])
+    eq({ list, vim.startswith(err, 'fatal: ') }, { nil, true })
+  end
+end
+
+T['guard: old_lines: without a base commit there are no lines'] = function()
+  local top = H.repo()
+  eq({ G().old_lines(top, nil, 'a.txt') }, { {} })
+end
+
+T['old_lines and staged_lines tell a last line with no line end'] = function()
+  local top = H.repo()
+  H.write(top .. '/open.txt', 'one\ntwo')
+  H.write(top .. '/ended.txt', 'one\ntwo\n')
+  local base = H.commit_all(top)
+  eq({ G().old_lines(top, base, 'open.txt') }, { { 'one', 'two' }, true })
+  eq({ G().staged_lines(top, 'open.txt') }, { { 'one', 'two' }, true })
+  eq({ G().old_lines(top, base, 'ended.txt') }, { { 'one', 'two' } })
+  eq({ G().staged_lines(top, 'ended.txt') }, { { 'one', 'two' } })
+end
+
 T['staged_lines: a file with no staged copy is an error, an empty one has no lines'] = function()
   local top = H.repo()
   H.write(top .. '/empty.txt', '')

@@ -209,12 +209,27 @@ function M.resolve(top, id)
   return root(top) .. '/' .. id
 end
 
--- The contents of session.json in `dir`, or nil and the reason.
+-- Whether `id` is the full id of a commit, in SHA-1 or SHA-256.
+local function is_commit(id)
+  return type(id) == 'string' and (#id == 40 or #id == 64) and id:find('^%x+$') ~= nil
+end
+
+-- The contents of session.json in `dir`, or nil and the reason. base_commit
+-- goes into git commands, and an agent can write the file: one that is an
+-- option could make git write somewhere.
 function M.load(dir)
   local path = dir .. '/session.json'
   local session, err = files.read_json(path, VERSION)
   if not session then return nil, err or (path .. ' is missing') end
   if not MODES[session.mode] then return nil, path .. ' is damaged: no mode' end
+  for _, field in ipairs({ 'base_commit', 'head_commit' }) do
+    if session[field] ~= nil and not is_commit(session[field]) then
+      return nil, ('%s is damaged: no valid %s'):format(path, field)
+    end
+  end
+  if session.base_ref ~= nil and type(session.base_ref) ~= 'string' then
+    return nil, path .. ' is damaged: no valid base_ref'
+  end
   return session
 end
 
@@ -257,6 +272,19 @@ function M.states(top)
     if not row.error then row.state, row.error = M.state(row.dir) end
   end
   return list
+end
+
+-- The folder of the newest open session of the repository `top`. Returns nil
+-- and the reason when there is none: that of the newest whose state cannot be
+-- told, as it may be open.
+function M.newest_open(top)
+  local list, err = M.states(top)
+  if not list then return nil, err end
+  for _, row in ipairs(list) do
+    if row.state == 'open' then return row.dir end
+    err = err or row.error
+  end
+  return nil, err or 'no open review session in ' .. top
 end
 
 -- The mode of the session in `dir` and the number of its comments, or nil

@@ -766,6 +766,93 @@ local function refusal(top)
     .. 'off the disk. Reviews of the user may be in the same folder, so do not delete it whole.'):format(top)
 end
 
+-- What load says of the session of `top` once `fields` are put in its file.
+local function load_with(top, id, fields)
+  local dir = dir_of(top, id)
+  local data = vim.tbl_extend('force', read_json(dir .. '/session.json'), fields)
+  write_json(dir .. '/session.json', data)
+  return S().load(dir)
+end
+
+T['load refuses a commit that is not an id'] = MiniTest.new_set({
+  parametrize = { { 'base_commit' }, { 'head_commit' } },
+})
+T['load refuses a commit that is not an id']['in'] = function(field)
+  local top = changed_repo()
+  local id = start(top)
+  for _, value in ipairs({
+    '--output=x', 'HEAD', '', ('a'):rep(39), ('a'):rep(41), ('a'):rep(63), ('g'):rep(40),
+    ('a'):rep(40) .. '\n', '-' .. ('a'):rep(39), 5, true, {},
+  }) do
+    local data, err = load_with(top, id, { [field] = value })
+    eq({ value, data, err },
+      { value, nil, ('%s/session.json is damaged: no valid %s'):format(dir_of(top, id), field) })
+  end
+  -- The commands that read it refuse it too.
+  local code, out, err = tool(top, 'status')
+  eq({ code, out, err:find('no valid ' .. field, 1, true) ~= nil }, { 1, {}, true })
+end
+
+T['load refuses a base that is not text'] = function()
+  local top = changed_repo()
+  local id = start(top)
+  for _, value in ipairs({ 5, true, {} }) do
+    local data, err = load_with(top, id, { base_ref = value })
+    eq({ data, err }, { nil, dir_of(top, id) .. '/session.json is damaged: no valid base_ref' })
+  end
+end
+
+T['guard: load takes commit ids of both lengths, and none'] = function()
+  local top = changed_repo()
+  local id = start(top)
+  for _, value in ipairs({ ('a'):rep(40), ('0'):rep(64), vim.NIL }) do
+    local data = assert(load_with(top, id, { base_commit = value, head_commit = value, base_ref = 'main' }))
+    local want = value ~= vim.NIL and value or nil
+    eq({ data.base_commit, data.head_commit }, { want, want })
+  end
+end
+
+T['newest_open passes over sessions that are over'] = function()
+  local top = changed_repo()
+  eq({ S().newest_open(top) }, { nil, 'no open review session in ' .. top })
+  local open = start(top)
+  local function over(id, file, text)
+    vim.fn.mkdir(dir_of(top, id), 'p')
+    H.write(dir_of(top, id) .. '/session.json', H.read(dir_of(top, open) .. '/session.json'))
+    H.write(dir_of(top, id) .. '/' .. file, text)
+  end
+  over('29990101-000000', 'closed', '{"version":1}\n')
+  over('29990101-000001', 'events.jsonl', '{"type":"finish","seq":1}\n')
+  eq({ S().newest_open(top) }, { dir_of(top, open) })
+  -- The newest of two.
+  over('29990101-000002', 'comments.json', '{}')
+  eq({ S().newest_open(top) }, { dir_of(top, '29990101-000002') })
+end
+
+T['newest_open passes over a session that cannot be read, and gives its reason when no other is open'] = function()
+  local top = changed_repo()
+  local open = start(top)
+  local bad = dir_of(top, '29990101-000000')
+  H.write(bad .. '/session.json', '{}')
+  H.write(bad .. '/events.jsonl', 'nonsense\n')
+  eq({ S().newest_open(top) }, { dir_of(top, open) })
+  H.write(dir_of(top, open) .. '/closed', '{}')
+  -- And that of the newest of two.
+  local older = dir_of(top, '29980101-000000')
+  H.write(older .. '/session.json', '{}')
+  H.write(older .. '/events.jsonl', 'nonsense\n')
+  eq({ S().newest_open(top) }, { nil, bad .. '/events.jsonl is damaged: line 1 is not an event' })
+  local dir, err = S().newest_open(H.tmpdir())
+  eq({ dir, err:find('not a git repository', 1, true) ~= nil }, { nil, true })
+end
+
+T['guard: resolve without an id still takes the newest in any state'] = function()
+  local top = changed_repo()
+  local id = start(top)
+  H.write(dir_of(top, id) .. '/closed', '{}')
+  eq({ S().resolve(top) }, { dir_of(top, id) })
+end
+
 T['a clone that brings a session is refused, and left as it is'] = function()
   local origin = changed_repo()
   plant(origin, '29991231-235959')

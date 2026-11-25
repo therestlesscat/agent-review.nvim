@@ -89,11 +89,13 @@ end
 
 -- Splits file contents into lines, as Neovim reads a file: a final newline
 -- ends the last line rather than starting an empty one. Carriage returns
--- are kept; showing a CRLF file is the UI's business.
+-- are kept; showing a CRLF file is the UI's business. The second value is
+-- true when the last line has no newline, which the list does not show.
 local function lines(text)
   if text == '' then return {} end
   local list = vim.split(text, '\n', { plain = true })
-  if list[#list] == '' then table.remove(list) end
+  if list[#list] ~= '' then return list, true end
+  table.remove(list)
   return list
 end
 
@@ -398,17 +400,21 @@ function M.changed_files(top, mode, base)
   return list
 end
 
--- The lines of `path` in the commit `base`, the old side. An added file,
--- or a repository with no commits (base nil), has an empty old side.
+-- The lines of `path` in the commit `base`, the old side, and true when the
+-- last one has no newline. A repository with no commits (base nil) has no
+-- lines. Returns nil and git's message when it fails: an added file, which
+-- the commit does not hold, is not asked for.
 function M.old_lines(top, base, path)
   if not base then return {} end
-  local out = git(top, { 'cat-file', 'blob', base .. ':' .. path })
-  return out and lines(out) or {}
+  local out, err = git(top, { 'cat-file', 'blob', base .. ':' .. path })
+  if not out then return nil, err end
+  return lines(out)
 end
 
--- The lines of the staged copy of `path`, the new side in staged mode.
--- Returns nil and git's message when there is none: the index does not hold
--- the file, or holds it in a conflict or as a submodule.
+-- The lines of the staged copy of `path`, the new side in staged mode, and
+-- true when the last one has no newline. Returns nil and git's message when
+-- there is none: the index does not hold the file, or holds it in a conflict
+-- or as a submodule.
 function M.staged_lines(top, path)
   -- ':0:' names stage 0 explicitly: a path such as '1:notes.txt' after a
   -- bare ':' would be read as stage 1 of 'notes.txt'.
@@ -425,7 +431,7 @@ function M.disk_lines(top, path)
   local full = top .. '/' .. path
   local text, err = files.read(full)
   if not text then return nil, err or (full .. ' is missing') end
-  return lines(text)
+  return (lines(text))
 end
 
 return M
