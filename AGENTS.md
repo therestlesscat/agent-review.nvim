@@ -153,6 +153,10 @@ below).
 - **A reviewer's fix is read for what it newly allows before it enters the
   plan.** A fix can open a new fault. When fixes start stacking on fixes,
   step back and look for the simpler model that removes the need for them.
+  A condition the reviewer puts on a fix ("this still needs X") goes into the
+  plan with it, or the plan says why not and the owner is told. A part
+  rewritten after its review is read by a fresh agent before the owner is
+  asked about it.
 - **"Unchanged" in a plan means byte for byte.** Code the plan calls
   unchanged is not moved into shared helpers while building.
 - **A plan that moves existing steps into a shared helper names the checks
@@ -203,9 +207,9 @@ below).
   - a numbered list for its report;
   - the contract between the halves, so a seam is read from both sides.
 - **How long an agent takes is estimated from past runs.** Measured here on
-  2026-11-24 and 25, 26 reviews: plan reviews 2 to 7 minutes and 76 to 157 k
+  2026-11-24 and 25, 32 reviews: plan reviews 2 to 7 minutes and 76 to 157 k
   tokens; build reviews 1 to 6 minutes and 62 to 135 k; short re-reviews 40
-  to 80 s and 63 to 85 k. A build review that ran a command which waits took
+  to 130 s and 63 to 85 k. A build review that ran a command which waits took
   13 minutes, so such a review is split, by the size of its runs and not of
   its diff. For other work, the model measured on an earlier project:
   - about 76 s to start;
@@ -248,6 +252,9 @@ below).
     further, and the owner decides.
   - A commit's size is read from the staged diff when the commit is asked
     for, not from the plan. Over about 600, the ask says so and why.
+  - Tests are about 70 % of a part (950 of 1,311 lines in 4d and 4e, 414 of
+    599 in 6a), and a plan's estimate has been low: 420 became 642, 550
+    became 669, 430 became 599. A part is cut with that in mind.
   - A change that only moves or renames, without changing what anything
     does, is a commit of its own.
   - A round found while building (a review's fixes, a redesign) is planned
@@ -288,14 +295,16 @@ below).
   or a number. Long detours end with one observation that reasoning had not
   produced.
 - **A test run takes a minute at most. One that needs longer is asked for
-  first.** Start every run under a time limit (`timeout 60`). After a run is
-  stopped, find what it left running and stop only that.
+  first.** Start every run under a time limit (`timeout -k 1 60`). A busy
+  `nvim -l` ignores the first signal, so without `-k` it keeps running. After
+  a run is stopped, find what it left running and stop only that.
 - **Break the finished code on purpose before a commit is asked for,** one
   change at a time, and see a test fail for each. A break no test notices
   gets a test, or is named in the ask. Run it on a copy whose commands cannot
   reach the real repository. Run the breaks only on a suite that passes: with
-  one test failing, every break reads as caught. A break in code that only
-  one Neovim version uses is run on that version too.
+  one test failing, every break reads as caught. The script that runs them
+  starts with the unbroken code, and stops if that fails. A break in code
+  that only one Neovim version uses is run on that version too.
 - **An error message of the tool is read by the agent, which may do what it
   says.** It is written to be safe when followed to the letter. One said to
   delete a folder that also held the user's own comments.
