@@ -7,7 +7,7 @@ local function S() return require('agent_review.session') end
 
 local T = MiniTest.new_set()
 
-local DAY = 24 * 60 * 60
+local YEARS = 10 * 365 * 24 * 60 * 60
 
 -- Runs the tool in `dir`; returns its exit code, its output lines and its
 -- error text.
@@ -304,7 +304,7 @@ end
 
 T['--replace closes every open session'] = function()
   local top = changed_repo()
-  -- Two are open when a stale one is opened again.
+  -- Two are open after two starts at one moment, or a --replace cut short.
   local first = start(top)
   local second = assert(S().create(top, { mode = 'worktree', files = {} }))
   eq(states(top), { [first] = 'open', [second] = 'open' })
@@ -425,14 +425,36 @@ T['--replace that cannot start closes nothing'] = function()
   eq(states(top), { [id] = 'open' })
 end
 
-T['a finished or stale session does not block start'] = function()
+T['a finished session does not block start'] = function()
   local top = changed_repo()
   local finished = start(top)
   H.write(dir_of(top, finished) .. '/events.jsonl', '{"seq":1,"type":"finish"}\n')
-  local stale = start(top)
-  age(dir_of(top, stale) .. '/session.json', DAY + 60)
   local open = start(top)
-  eq(states(top), { [finished] = 'finished', [stale] = 'stale', [open] = 'open' })
+  eq(states(top), { [finished] = 'finished', [open] = 'open' })
+end
+
+T['an unfinished session blocks start however old it is'] = function()
+  local top = changed_repo()
+  local id = start(top)
+  local dir = dir_of(top, id)
+  age(dir .. '/session.json', YEARS)
+  for _, lock in ipairs({ 'none', 'damaged' }) do
+    if lock == 'damaged' then H.write(dir .. '/wait.lock', '') end
+    local code, out = tool(top, 'start')
+    eq({ lock, code, #out, vim.startswith(out[1] or '', 'OPEN SESSION ' .. id) }, { lock, 3, 1, true })
+    eq({ lock, states(top) }, { lock, { [id] = 'open' } })
+  end
+end
+
+T['guard: a finished and a closed session do not block start however old they are'] = function()
+  local top = changed_repo()
+  local finished = start(top)
+  H.write(dir_of(top, finished) .. '/events.jsonl', '{"seq":1,"type":"finish"}\n')
+  local closed = start(top)
+  assert(S().close(dir_of(top, closed)))
+  for _, id in ipairs({ finished, closed }) do age(dir_of(top, id) .. '/session.json', YEARS) end
+  local open = start(top)
+  eq(states(top), { [finished] = 'finished', [closed] = 'closed', [open] = 'open' })
 end
 
 T['two sessions in the same second get two folders'] = function()
@@ -448,41 +470,71 @@ T['two sessions in the same second get two folders'] = function()
   eq({ ids[1], ids[2], ids[10] }, { id .. '-10', id .. '-9', id })
 end
 
-T['state: a live owner keeps an old session open'] = function()
+-- Neither the age of a session nor its locks decide its state.
+T['state: an unfinished session is open however old it is'] = MiniTest.new_set({
+  parametrize = { { 'session.json' }, { 'nvim.lock' }, { 'wait.lock' } },
+})
+
+T['state: an unfinished session is open however old it is']['with'] = function(name)
   local top = changed_repo()
-  for _, lock in ipairs({ 'nvim.lock', 'wait.lock' }) do
-    local dir = dir_of(top, start(top, '--replace'))
-    age(dir .. '/session.json', DAY + 60)
-    eq({ lock, S().state(dir) }, { lock, 'stale' })
-    write_json(dir .. '/' .. lock, { version = 1, pid = vim.uv.os_getpid() })
-    age(dir .. '/' .. lock, DAY + 60)
-    eq({ lock, S().state(dir) }, { lock, 'open' })
-    write_json(dir .. '/' .. lock, { version = 1, pid = dead_pid() })
-    age(dir .. '/' .. lock, DAY - 60)
-    eq({ lock, S().state(dir) }, { lock, 'open' })
-    age(dir .. '/' .. lock, DAY + 60)
-    eq({ lock, S().state(dir) }, { lock, 'stale' })
+  local dir = dir_of(top, start(top))
+  local path = dir .. '/' .. name
+  if name == 'session.json' then
+    age(path, YEARS)
+    eq({ S().state(dir) }, { 'open' })
+    H.write(path, '{')
+    age(path, YEARS)
+    eq({ S().state(dir) }, { 'open' })
+    return
+  end
+  local outside = H.tmpdir() .. '/outside'
+  H.write(outside, vim.json.encode({ version = 1, pid = 1 }))
+  age(dir .. '/session.json', YEARS)
+  for kind, text in pairs({
+    ['its process gone'] = vim.json.encode({ version = 1, pid = dead_pid() }),
+    damaged = '',
+    newer = '{"version":2,"pid":1}',
+    link = false,
+  }) do
+    if text then
+      H.write(path, text)
+      age(path, YEARS)
+    else
+      vim.uv.fs_symlink(outside, path)
+    end
+    eq({ kind, S().state(dir) }, { kind, 'open' })
+    vim.uv.fs_unlink(path)
   end
 end
 
-T['state: the newest time decides, whichever file has it'] = function()
+T['guard: state: an old session whose lock names a running process is open'] = function()
   local top = changed_repo()
   local dir = dir_of(top, start(top))
-  local names = { 'session.json', 'nvim.lock', 'wait.lock' }
-  write_json(dir .. '/nvim.lock', { version = 1, pid = dead_pid() })
-  write_json(dir .. '/wait.lock', { version = 1, pid = dead_pid() })
-  for _, newest in ipairs(names) do
-    for _, name in ipairs(names) do age(dir .. '/' .. name, name == newest and DAY - 60 or DAY + 60) end
-    eq({ newest, S().state(dir) }, { newest, 'open' })
+  age(dir .. '/session.json', YEARS)
+  for _, lock in ipairs({ 'nvim.lock', 'wait.lock' }) do
+    write_json(dir .. '/' .. lock, { version = 1, pid = vim.uv.os_getpid() })
+    age(dir .. '/' .. lock, YEARS)
+    eq({ lock, S().state(dir) }, { lock, 'open' })
+    vim.uv.fs_unlink(dir .. '/' .. lock)
+  end
+end
+
+T['guard: state: a folder that is gone, or without session.json, is an error'] = function()
+  local top = changed_repo()
+  local dir = dir_of(top, start(top))
+  vim.uv.fs_unlink(dir .. '/session.json')
+  for _, d in ipairs({ dir, dir .. '-gone' }) do
+    local state, err = S().state(d)
+    eq({ state, type(err) }, { nil, 'string' })
   end
 end
 
 T['state: closed and finished hold however old the session is'] = function()
   local top = changed_repo()
   local dir = dir_of(top, start(top))
-  age(dir .. '/session.json', DAY + 60)
+  age(dir .. '/session.json', YEARS)
   H.write(dir .. '/events.jsonl', '{"seq":1,"type":"batch","n":1}\n{"seq":2,"type":"finish"}')
-  eq(S().state(dir), 'stale') -- the finish line is not complete yet
+  eq(S().state(dir), 'open') -- the finish line is not complete yet
   H.write(dir .. '/events.jsonl', '{"seq":1,"type":"batch","n":1}\n{"seq":2,"type":"finish"}\n')
   eq(S().state(dir), 'finished')
   assert(S().close(dir))
@@ -551,10 +603,6 @@ T['a session that is over does not block start, even one that cannot be read'] =
       H.write(dir .. '/events.jsonl', '{"seq":1,"type":"finish"}\n')
       H.write(dir .. '/comments.json', '{"version":1,"comments":5}')
     end,
-    stale = function(dir)
-      H.write(dir .. '/session.json', '{')
-      age(dir .. '/session.json', DAY + 60)
-    end,
   }
   for state, make in pairs(over) do
     local top = changed_repo()
@@ -577,23 +625,16 @@ T['an open session of a newer version is refused and replaced like any other'] =
 end
 
 T['a session whose state cannot be read blocks start, and --replace gets past it'] = function()
-  for name, text in pairs({
-    ['nvim.lock'] = '',
-    ['wait.lock'] = '{"version":2,"pid":1}',
-    ['events.jsonl'] = 'x\n',
-  }) do
-    local top = changed_repo()
-    local id = start(top)
-    local dir = dir_of(top, id)
-    H.write(dir .. '/' .. name, text)
-    local code, out, err = tool(top, 'start')
-    eq({ name, code, out }, { name, 1, {} })
-    for _, part in ipairs({ dir .. '/' .. name, 'start --replace', 'can be removed' }) do
-      eq({ name, part, err:find(part, 1, true) ~= nil }, { name, part, true })
-    end
-    start(top, '--replace')
-    eq({ name, S().state(dir) }, { name, 'closed' })
+  local top = changed_repo()
+  local dir = dir_of(top, start(top))
+  H.write(dir .. '/events.jsonl', 'x\n')
+  local code, out, err = tool(top, 'start')
+  eq({ code, out }, { 1, {} })
+  for _, part in ipairs({ dir .. '/events.jsonl', 'start --replace', 'can be removed' }) do
+    eq({ part, err:find(part, 1, true) ~= nil }, { part, true })
   end
+  start(top, '--replace')
+  eq(S().state(dir), 'closed')
 end
 
 T['every open session is named before one whose state cannot be read'] = function()
@@ -638,7 +679,6 @@ T['a session file that is a link is not read'] = function()
     ['session.json'] = H.read(dir .. '/session.json'),
     ['comments.json'] = '{"version":1,"comments":[1,2,3]}',
     ['events.jsonl'] = '{"seq":1,"type":"finish"}\n',
-    ['nvim.lock'] = vim.json.encode({ version = 1, pid = vim.uv.os_getpid() }),
   }) do
     local path = dir .. '/' .. name
     H.write(outside, text)
@@ -673,8 +713,6 @@ T['a damaged file of a session is an error that names it'] = function()
       '{"version":1,"comments":"abc"}', '{"version":1,"comments":{"a":1}}',
     },
     ['events.jsonl'] = { '{"seq":1}\nx\n', '3\n' },
-    ['nvim.lock'] = { '' },
-    ['wait.lock'] = { '{"version":2,"pid":1}' },
   }) do
     for _, text in ipairs(texts) do
       H.write(dir .. '/' .. name, text)

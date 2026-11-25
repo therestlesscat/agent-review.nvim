@@ -70,8 +70,8 @@ local function look(dir, wait)
   wait.lines = count
 end
 
--- Renews the time of the lock at `path`. A failure only makes the session
--- look older than it is.
+-- Renews the time of the lock at `path`. A failure only makes the wait look
+-- longer gone than it is.
 local function renew(path)
   local stat, now = vim.uv.fs_lstat(path), os.time()
   if stat and now - stat.mtime.sec >= RENEW_SECONDS then vim.uv.fs_utime(path, now, now) end

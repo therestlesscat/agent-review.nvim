@@ -369,6 +369,22 @@ T['lock_owner']['the token is the one in the file, and one that is not text is a
   eq(F().lock_owner(path).token, nil)
 end
 
+T['lock_owner']['guard: a link, a newer version and an empty file are errors that name the lock'] = function()
+  local dir = H.tmpdir()
+  local path = dir .. '/nvim.lock'
+  local valid = vim.json.encode({ version = 1, pid = vim.uv.os_getpid() })
+  H.write(dir .. '/valid', valid)
+  vim.uv.fs_symlink(dir .. '/valid', path)
+  local owner, err = F().lock_owner(path)
+  eq({ owner, (err or ''):find(path, 1, true) ~= nil }, { nil, true })
+  vim.uv.fs_unlink(path)
+  for _, text in ipairs({ '{"version":2,"pid":1}', '' }) do
+    H.write(path, text)
+    owner, err = F().lock_owner(path)
+    eq({ text, owner, (err or ''):find(path, 1, true) ~= nil }, { text, nil, true })
+  end
+end
+
 T['take_lock'] = MiniTest.new_set()
 
 T['take_lock']['a failure is an error'] = function()

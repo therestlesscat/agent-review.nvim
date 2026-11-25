@@ -12,10 +12,6 @@ local VERSION = 1
 
 local MODES = { worktree = true, staged = true, branch = true }
 
--- An open session whose Neovim and `wait` have both been gone this long is
--- stale: it no longer blocks a new one.
-local STALE_SECONDS = 24 * 60 * 60
-
 local function root(top) return top .. '/.agent-review' end
 
 local function utc(time) return os.date('!%Y-%m-%dT%H:%M:%SZ', time) end
@@ -233,8 +229,8 @@ local function finished(dir)
 end
 
 -- The state of the session in `dir`: 'closed' when a newer session replaced
--- it, 'finished' by the reviewer, 'stale', or 'open'. Returns nil and the
--- reason when its files cannot be read.
+-- it, 'finished' by the reviewer, or 'open', however long nobody touched it.
+-- Returns nil and the reason when its files cannot be read.
 function M.state(dir)
   local closed, err = type_at(dir .. '/closed')
   if not closed then return nil, err end
@@ -246,17 +242,7 @@ function M.state(dir)
   local started
   started, err = vim.uv.fs_lstat(dir .. '/session.json')
   if not started then return nil, err end
-  local last = started.mtime.sec
-  for _, name in ipairs({ 'nvim.lock', 'wait.lock' }) do
-    local owner
-    owner, err = files.lock_owner(dir .. '/' .. name)
-    if err then return nil, err end
-    if owner then
-      if owner.alive then return 'open' end
-      last = math.max(last, owner.time)
-    end
-  end
-  return os.time() - last > STALE_SECONDS and 'stale' or 'open'
+  return 'open'
 end
 
 -- The sessions of the repository `top`, newest first: `id`, `dir` and
