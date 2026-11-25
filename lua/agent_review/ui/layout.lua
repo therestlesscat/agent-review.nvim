@@ -130,6 +130,10 @@ local ACTIONS = {
     if not ok then return say(err) end
     vim.api.nvim_set_current_win(review.new_win)
   end,
+  refresh = function(review)
+    local ok, err = M.refresh(review)
+    if not ok then say(err) end
+  end,
   close = function(review) M.close(review) end,
 }
 
@@ -273,6 +277,30 @@ local function first_shown(rows)
   for _, row in ipairs(rows) do
     if sides.shown(row) then return row end
   end
+end
+
+-- Asks git again for the changed files and shows the open one as it is now,
+-- or the first one when the open one has no changes any more. Returns true,
+-- or nil and the reason.
+function M.refresh(review)
+  local rows, err = git.changed_files(review.top, review.session.mode, review.session.base_commit)
+  if not rows then return nil, err end
+  review.rows = rows
+  review.read_only = read_only(review.dir)
+  local row = first_shown(rows)
+  for _, now in ipairs(rows) do
+    if review.row and now.path == review.row.path and sides.shown(now) then row = now end
+  end
+  local ok
+  if row then
+    ok, err = M.show(review, row)
+  else
+    ok, err = show_nothing(review)
+  end
+  render(review)
+  if not ok then return nil, err end
+  vim.cmd('checktime ' .. vim.api.nvim_win_get_buf(review.new_win))
+  return true
 end
 
 -- Removes what belonged to `review`, whose tab is closed.

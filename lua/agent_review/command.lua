@@ -53,7 +53,7 @@ local function run(args, bang)
   if words.action == 'open' then return open(words.id, words.repo) end
   local review = layout.current()
   if not review then return nil, 'no review in this tab' end
-  if words.action == 'refresh' then return nil, 'refresh is not there yet' end
+  if words.action == 'refresh' then return layout.refresh(review) end
   layout.close(review)
   return true
 end
