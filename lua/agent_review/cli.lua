@@ -6,8 +6,8 @@
 -- that an agent can read without guessing. Errors go to standard error,
 -- with exit code 1. `start` also exits 2 when there is nothing to review,
 -- and 3 when another review is open; `wait` exits 130 on Ctrl-C, or 1 from
--- Neovim 0.12, which ends it by itself. `reply` takes its text from standard
--- input.
+-- Neovim 0.12, which ends it by itself. `status` exits 0 whatever it finds to
+-- say. `reply` takes its text from standard input.
 local M = {}
 
 M.usage = [=[
@@ -18,6 +18,7 @@ usage: agent-review start [--staged | --base <ref>] [--replace] [--repo <path>]
                           [--file <path>]... [--at <path>:<line>[-<line>]]
                           [--repo <path>]
                           (the text of the reply on standard input)
+       agent-review status [--session <id>] [--repo <path>]
        agent-review --version
 ]=]
 
@@ -247,6 +248,55 @@ commands.reply = function(args)
   ok, err = reply.write(dir, answer)
   if not ok then return fail(err) end
   say('REPLIED %s %s', answer.comment, answer.verdict)
+  return 0
+end
+
+-- When the owner of the lock file at `path` was last seen. Whether its process
+-- runs is not said: in a sandbox that cannot be told. Returns nil and the
+-- reason when the lock cannot be read.
+local function last_seen(path)
+  local owner, err = require('agent_review.files').lock_owner(path)
+  if err then return nil, err end
+  if not owner then return 'never' end
+  return ('seen %d seconds ago'):format(math.max(0, os.time() - owner.time))
+end
+
+commands.status = function(args)
+  local opts, err = parse(args, { ['--session'] = 'value', ['--repo'] = 'value' })
+  if not opts then return bad_usage(err) end
+  local top
+  top, err = require('agent_review.git').toplevel(opts['--repo'] or '.')
+  if not top then return fail(err) end
+  local session = require('agent_review.session')
+  local dir
+  dir, err = session.resolve(top, opts['--session'])
+  if not dir then return fail(err) end
+
+  -- All of it is read before any of it is said.
+  local data, state, comments, pending, nvim, wait
+  data, err = session.load(dir)
+  if not data then return fail(err) end
+  state, err = session.state(dir)
+  if not state then return fail(err) end
+  comments, err = require('agent_review.store').load(dir)
+  if not comments then return fail(err) end
+  pending, err = require('agent_review.batch').pending(dir)
+  if not pending then return fail(err) end
+  nvim, err = last_seen(dir .. '/nvim.lock')
+  if not nvim then return fail(err) end
+  wait, err = last_seen(dir .. '/wait.lock')
+  if not wait then return fail(err) end
+
+  local drafts = vim.tbl_filter(function(comment) return comment.state == 'draft' end, comments.comments)
+  local unanswered = {}
+  for _, batch in ipairs(pending) do vim.list_extend(unanswered, batch.ids) end
+  say('SESSION %s', vim.fs.basename(dir))
+  say('MODE %s', data.mode)
+  say('STATE %s', state)
+  say('DRAFTS %d', #drafts)
+  say('UNANSWERED %s', unanswered[1] and table.concat(unanswered, ' ') or 'none')
+  say('NVIM %s', nvim)
+  say('WAIT %s', wait)
   return 0
 end
 
