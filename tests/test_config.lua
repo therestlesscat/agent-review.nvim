@@ -1,0 +1,246 @@
+-- The settings (lua/agent_review/config.lua).
+local H = dofile('tests/helpers.lua')
+local eq = MiniTest.expect.equality
+
+local child = MiniTest.new_child_neovim()
+
+local T = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      child.restart({ '--cmd', 'set runtimepath^=' .. vim.fn.fnameescape(H.root) })
+      child.lua([[
+        _G.notes = {}
+        vim.notify = function(msg, level)
+          assert(level == vim.log.levels.WARN)
+          vim.list_extend(_G.notes, vim.split(msg, '\n'))
+        end
+        vim.g.maplocalleader = ','
+      ]])
+    end,
+    post_once = child.stop,
+  },
+})
+
+-- Calls setup with the Lua text `opts` and returns the lines of its warnings.
+local function setup(opts)
+  return child.lua('_G.notes = {} require("agent-review").setup(' .. opts .. ') return _G.notes')
+end
+
+-- The keys of the windows `where`: the action of each, as "lhs modes".
+local function keys(where)
+  local out = {}
+  for _, key in ipairs(child.lua('return require("agent_review.config").keys(...)', { where })) do
+    out[key.action] = out[key.action] or {}
+    table.insert(out[key.action], key.lhs .. ' ' .. table.concat(key.modes))
+  end
+  return out
+end
+
+local function notes() return child.lua_get('_G.notes') end
+
+local function get(name) return child.lua('return require("agent_review.config").get(...)', { name }) end
+
+local DIFF = {
+  change = { ',c nx' }, question = { ',q nx' }, thread = { ',t n' }, next_comment = { ',n n' },
+  prev_comment = { ',p n' }, next_file = { ',] n' }, prev_file = { ',[ n' }, send = { ',s n' },
+  finish = { ',f n' },
+}
+local INPUT = { save = { '<C-S> ni' }, toggle_kind = { '<Tab> n' }, cancel = { 'q n' } }
+
+local function but(all, changes)
+  local out = vim.tbl_extend('force', all, changes)
+  for action, value in pairs(changes) do
+    if value == vim.NIL then out[action] = nil end
+  end
+  return out
+end
+
+T['without setup the defaults apply'] = function()
+  eq(keys('diff'), DIFF)
+  eq(keys('panel'), {
+    open = { '<CR> n' }, refresh = { 'R n' }, send = { 'S n' }, finish = { 'F n' }, close = { 'q n' },
+    help = { '? n' },
+  })
+  eq(keys('input'), INPUT)
+  eq(keys('thread'), { reply = { 'r n' }, edit = { 'e n' }, delete = { 'd n' }, close = { 'q n' } })
+  eq({ get('panel_width'), notes() }, { 32, {} })
+end
+
+T['the keys come in the order of the list, with what they do'] = function()
+  local list = child.lua('return require("agent_review.config").keys("thread")')
+  eq(list[1], { action = 'reply', lhs = 'r', modes = { 'n' }, desc = 'Write a follow-up' })
+  eq(vim.tbl_map(function(key) return key.action end, list), { 'reply', 'edit', 'delete', 'close' })
+end
+
+T['setting one key leaves the others'] = function()
+  eq(setup('{ keys = { diff = { send = "<leader>rs" } } }'), {})
+  eq(keys('diff'), but(DIFF, { send = { '\\rs n' } }))
+  eq(keys('input'), INPUT)
+end
+
+T['a list gives two keys, and the same key twice is one'] = function()
+  eq(setup('{ keys = { input = { save = { "ZZ", "<c-s>", "<C-s>" } } } }'), {})
+  eq(keys('input'), but(INPUT, { save = { 'ZZ ni', '<C-S> ni' } }))
+  eq(notes(), {})
+end
+
+T['false gives an action no key'] = function()
+  eq(setup('{ keys = { diff = { send = false } } }'), {})
+  eq(keys('diff'), but(DIFF, { send = vim.NIL }))
+end
+
+T['a value of another kind warns, and the default stays'] = MiniTest.new_set({
+  parametrize = { { '5' }, { '""' }, { '{}' }, { 'true' }, { '{ "a", "" }' }, { '{ "a", 5 }' }, { '{ x = "a" }' },
+    { '{ "a", x = "b" }' }, { '"a\\0b"' } },
+})
+T['a value of another kind warns, and the default stays']['in'] = function(value)
+  eq(setup('{ keys = { diff = { send = ' .. value .. ', finish = "Z" } } }'),
+    { 'agent-review: keys.diff.send must be a key, a list of keys or false' })
+  eq(keys('diff'), but(DIFF, { finish = { 'Z n' } }))
+end
+
+T['a group that is not a table warns'] = function()
+  eq(setup('{ keys = { diff = false, input = { cancel = "Q" } } }'),
+    { 'agent-review: keys.diff must be a table' })
+  eq({ keys('diff'), keys('input') }, { DIFF, but(INPUT, { cancel = { 'Q n' } }) })
+  eq(setup('{ keys = "x" }'), { 'agent-review: keys must be a table' })
+  eq(setup('5'), { 'agent-review: the settings must be a table' })
+  eq(keys('diff'), DIFF)
+end
+
+T['unknown names warn, all in one message'] = function()
+  child.lua('_G.calls = 0 local n = vim.notify vim.notify = function(...) _G.calls = _G.calls + 1 n(...) end')
+  eq(setup([[{
+    keys = { diff = { nxt_file = "x", send = "Z" }, pannel = {}, [1] = "x" },
+    comment_display = "eol", panel_widht = 20,
+  }]]), {
+    'agent-review: there is no setting comment_display',
+    'agent-review: there is no setting keys.1',
+    'agent-review: there is no setting keys.diff.nxt_file',
+    'agent-review: there is no setting keys.pannel',
+    'agent-review: there is no setting panel_widht',
+  })
+  eq(child.lua_get('_G.calls'), 1)
+  eq(keys('diff'), but(DIFF, { send = { 'Z n' } }))
+end
+
+T['a name with a line break stays on its line'] = function()
+  eq(setup('{ ["a\\nb"] = 1 }'), { 'agent-review: there is no setting a^Jb' })
+end
+
+T['of two actions on one key, the one that was set keeps it'] = function()
+  -- send is before finish in the list, which is at its default.
+  eq(setup('{ keys = { diff = { send = "<localleader>f" } } }'), {})
+  eq(keys('diff'), but(DIFF, { send = { ',f n' }, finish = vim.NIL }))
+  eq(notes(), { 'agent-review: keys.diff.send and keys.diff.finish are both ,f; keys.diff.send keeps it' })
+  -- And after it.
+  setup('{ keys = { diff = { finish = "<localleader>s" } } }')
+  eq(keys('diff'), but(DIFF, { finish = { ',s n' }, send = vim.NIL }))
+  eq(notes(), { 'agent-review: keys.diff.send and keys.diff.finish are both ,s; keys.diff.finish keeps it' })
+end
+
+T['of two actions that were both set to one key, the later one keeps it'] = function()
+  setup('{ keys = { diff = { finish = "Z", send = { "Z", "X" } } } }')
+  eq(keys('diff'), but(DIFF, { finish = { 'Z n' }, send = { 'X n' } }))
+  eq(notes(), { 'agent-review: keys.diff.send and keys.diff.finish are both Z; keys.diff.finish keeps it' })
+end
+
+T['a clash counts in the modes that both have'] = function()
+  setup('{ keys = { input = { toggle_kind = "<C-s>" } } }')
+  eq(keys('input'), but(INPUT, { toggle_kind = { '<C-S> n' }, save = { '<C-S> i' } }))
+  eq(#notes(), 1)
+end
+
+T['guard: the same key in two kinds of windows is no clash, nor is the start of another'] = function()
+  setup('{ keys = { diff = { send = "q", finish = "qq" }, panel = { close = "q" } } }')
+  eq(keys('diff'), but(DIFF, { send = { 'q n' }, finish = { 'qq n' } }))
+  eq({ keys('panel').close, notes() }, { { 'q n' }, {} })
+end
+
+T['the ways to write one key are one key'] = MiniTest.new_set({
+  parametrize = { { '<C-s>' }, { '<c-s>' }, { '<C-S>' }, { '<LocalLeader>s', ',s' } },
+})
+T['the ways to write one key are one key']['as'] = function(lhs, shown)
+  setup(('{ keys = { diff = { send = %q, finish = %q } } }'):format(lhs, shown or '<C-s>'))
+  eq(keys('diff').send, nil)
+  eq(#notes(), 1)
+end
+
+T['clashes are told in the order of their names'] = function()
+  setup('{ keys = { diff = { finish = "Z", send = "Z", prev_file = "Y", next_file = "Y", thread = "X", change = "X" } } }')
+  keys('diff')
+  eq(notes(), {
+    'agent-review: keys.diff.change and keys.diff.thread are both X; keys.diff.thread keeps it',
+    'agent-review: keys.diff.next_file and keys.diff.prev_file are both Y; keys.diff.prev_file keeps it',
+    'agent-review: keys.diff.send and keys.diff.finish are both Z; keys.diff.finish keeps it',
+  })
+end
+
+T['a clash is warned about once, until the next setup'] = function()
+  setup('{ keys = { diff = { finish = "Z", send = "Z" } } }')
+  keys('diff')
+  keys('diff')
+  eq(#notes(), 1)
+  setup('{ keys = { diff = { finish = "Z", send = "Z" } } }')
+  keys('diff')
+  eq(#notes(), 1)
+end
+
+T['the local leader is read when the keys are asked for'] = function()
+  eq(setup('{ keys = { diff = { send = "<localleader>z" } } }'), {})
+  child.g.maplocalleader = ' '
+  eq(keys('diff').send, { '<Space>z n' })
+  eq(keys('diff').change, { '<Space>c nx' })
+  -- It may make a clash of its own.
+  setup('{ keys = { diff = { send = "xc" } } }')
+  child.g.maplocalleader = 'x'
+  eq({ keys('diff').send, keys('diff').change, #notes() }, { { 'xc n' }, { 'xc x' }, 1 })
+end
+
+T['what keys gives can be mapped, and is the key that was set'] = function()
+  for _, lhs in ipairs({ '<lt>x', '|', '<Space>\\', '<C-Space>', '<M-x>', 'é', '<F5>', '<S-Tab>', 'р',
+    'À', '<M-р>', '—x' }) do
+    setup(('{ keys = { panel = { close = %q } } }'):format(lhs))
+    local got = child.lua([[
+      local key = vim.tbl_filter(function(k) return k.action == 'close' end,
+        require('agent_review.config').keys('panel'))[1]
+      vim.keymap.set('n', ..., 'x')
+      local want = vim.fn.maparg(..., 'n', false, true).lhsraw
+      vim.keymap.del('n', ...)
+      vim.keymap.set('n', key.lhs, 'x')
+      local raw = vim.fn.maparg(key.lhs, 'n', false, true).lhsraw
+      vim.keymap.del('n', key.lhs)
+      return { raw, want }
+    ]], { lhs })
+    eq({ lhs, got[1] }, { lhs, got[2] })
+  end
+end
+
+T['a second setup starts again from the defaults'] = function()
+  setup('{ keys = { diff = { send = "Z" } }, panel_width = 50 }')
+  eq(setup('{ keys = { diff = { finish = "X" } } }'), {})
+  eq(keys('diff'), but(DIFF, { finish = { 'X n' } }))
+  eq(get('panel_width'), 32)
+  eq(setup(''), {})
+  eq(keys('diff'), DIFF)
+end
+
+T['panel_width is a whole number of 10 or more'] = function()
+  eq({ setup('{ panel_width = 10 }'), get('panel_width') }, { {}, 10 })
+  for _, value in ipairs({ '9', '20.5', '"30"', 'false', '1/0', '0/0' }) do
+    eq({ value, setup('{ panel_width = ' .. value .. ' }') },
+      { value, { 'agent-review: panel_width must be a whole number of 10 or more' } })
+    eq(get('panel_width'), 32)
+  end
+end
+
+T['a table given to setup can change afterwards'] = function()
+  child.lua([[
+    local list = { 'Z' }
+    require('agent-review').setup({ keys = { diff = { send = list } } })
+    list[1] = 5
+  ]])
+  eq(keys('diff').send, { 'Z n' })
+end
+
+return T
