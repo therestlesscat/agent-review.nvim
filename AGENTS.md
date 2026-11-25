@@ -200,16 +200,18 @@ below).
   - a budget of about 30 tool calls;
   - a numbered list for its report;
   - the contract between the halves, so a seam is read from both sides.
-- **How long an agent takes is estimated from past runs.** The starting
-  model was measured on an earlier project, until this one has its own
-  runs:
+- **How long an agent takes is estimated from past runs.** Measured here on
+  2026-11-24, 15 reviews: plan reviews 3 to 7 minutes and 103 to 141 k
+  tokens; build reviews 2 to 5 minutes and 77 to 135 k; short re-reviews 40
+  to 80 s and 63 to 85 k. A build review that ran a command which waits took
+  13 minutes, so such a review is split, by the size of its runs and not of
+  its diff. For other work, the model measured on an earlier project:
   - about 76 s to start;
   - 3.7 s per turn;
   - 6.5 s per 1,000 tokens it writes, thinking included.
 
   Agents side by side are waited on for the slowest, and each pays the start
-  and any reading the others do too. On that earlier project, a plan or
-  commit review took 4 to 8 minutes and about 130 to 175 k tokens per agent.
+  and any reading the others do too.
 - **Two agents or more: ask first, with the reason and the cost.** Before
   starting or resuming two or more agents for one step, say:
   - what each will do;
@@ -219,6 +221,9 @@ below).
   Start them on the owner's yes, which covers that step alone.
 - **Agents running at once each get a folder of their own** under the
   scratchpad, so one agent's files never break another's runs.
+- **A reviewer's brief says: every command under a time limit, and stop only
+  processes you started, by process id.** One ran `pkill -f` on a pattern
+  after its own command hung.
 - **An agent's report is saved whole the moment it arrives.** A subagent's
   report is its final message, and the session's own context is later
   summarised, so a report kept only in context is eventually lost. It goes in
@@ -286,7 +291,12 @@ below).
 - **Break the finished code on purpose before a commit is asked for,** one
   change at a time, and see a test fail for each. A break no test notices
   gets a test, or is named in the ask. Run it on a copy whose commands cannot
-  reach the real repository.
+  reach the real repository. Run the breaks only on a suite that passes: with
+  one test failing, every break reads as caught. A break in code that only
+  one Neovim version uses is run on that version too.
+- **An error message of the tool is read by the agent, which may do what it
+  says.** It is written to be safe when followed to the letter. One said to
+  delete a folder that also held the user's own comments.
 - **A `vim.system` call with `clear_env` takes its `env` from
   `process_env.exact()`.** A plain table works only from Neovim 0.11.3.
 - **In Lua, `ok, err = a and f()` keeps one value and drops the error.** Call

@@ -60,3 +60,13 @@ independently.
   `tests/run` and is not part of the plugin. Learned from its documentation:
   test sets and their hooks, expectations, and driving a child Neovim
   process over RPC from a test.
+- **CommonMark** - <https://spec.commonmark.org> (CC BY-SA 4.0). Its rules for
+  how quotes, fenced code and HTML blocks end, and for a lone carriage
+  return, which the text of a batch in `lua/agent_review/batch.lua` relies
+  on. Checked with **markdown-it-py** -
+  <https://github.com/executablebooks/markdown-it-py> (MIT).
+- **Claude Code** and **Codex** documentation -
+  <https://code.claude.com/docs> and <https://developers.openai.com/codex>
+  (license not looked up). Which folders their sandboxes let a command
+  write to, the reason `.agent-review` stays inside the project. The part on
+  Codex was read in a summary.
