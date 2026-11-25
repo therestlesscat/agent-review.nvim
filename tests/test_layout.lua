@@ -515,12 +515,43 @@ T['a buffer of the review that was deleted by its number is no file when it is s
   eq(pcall(child.cmd, 'wall'), true)
 end
 
+T['a window of the user on a file of the review has nothing of it'] = MiniTest.new_set({
+  parametrize = {
+    { 'tabfirst | edit a.lua' }, { 'tabedit a.lua' }, { 'tabnew | edit a.lua' }, { 'tabfirst | split a.lua' },
+    { 'tabfirst | buffer a.lua' }, { 'tabnew | drop a.lua' }, { 'tab split' }, { 'wincmd T' },
+  },
+})
+T['a window of the user on a file of the review has nothing of it']['by'] = function(command)
+  opened(TWO, TWO_AFTER)
+  child.cmd(command)
+  child.lua('vim.wait(20)')
+  if command == 'tabnew | drop a.lua' then
+    -- It goes to the window of the review.
+    eq(look('new').diff, true)
+    return
+  end
+  eq({ plain(), vim.endswith(child.fn.bufname(), 'a.lua') }, { PLAIN, true })
+  if command ~= 'wincmd T' then
+    eq(child.o.scrollopt, 'ver,jump,hor')
+    child.cmd('tablast')
+    if child.lua_get('wins().count') ~= 3 then child.cmd('tabprevious') end
+    eq({ look('new').diff, look('old').diff, look('new').bar }, { true, true, 'new · working tree' })
+  end
+end
+
 T['a split on a file that was shown before does not join the diff'] = function()
   opened(TWO, TWO_AFTER)
   press('b.lua', '<CR>')
   child.cmd('botright split a.lua')
   eq(plain(), PLAIN)
   eq({ diff_of('new'), diff_of('old') }, { { 'DiffText' }, { 'DiffText' } })
+end
+
+T['a split on a file that left a diff window for another does not join the diff'] = function()
+  opened(TWO, TWO_AFTER)
+  child.cmd('edit other.txt')
+  child.cmd('botright split a.lua')
+  eq(plain(), PLAIN)
 end
 
 T['a split of a diff window stays in the diff until the next file is opened'] = function()
@@ -531,6 +562,26 @@ T['a split of a diff window stays in the diff until the next file is opened'] = 
   press('b.lua', '<CR>')
   eq(child.lua('return vim.wo[...].diff', { win }), false)
   eq(diff_of('old'), { 'DiffText' })
+end
+
+T['the bar goes when a file that was shown before comes into a diff window'] = MiniTest.new_set({
+  parametrize = { { 'new', 'edit a.lua' }, { 'new', 'buffer #' }, { 'old', 'edit a.lua' }, { 'old', 'edit b.lua' } },
+})
+T['the bar goes when a file that was shown before comes into a diff window']['by'] = function(name, command)
+  opened(TWO, TWO_AFTER)
+  press('b.lua', '<CR>')
+  go(name)
+  child.cmd(command)
+  eq({ look(name).bar, look(name).diff, look('old').diff and look('new').diff }, { '', false, false })
+end
+
+T['another file in one review leaves sideways scrolling to the other'] = function()
+  local top = repo(TWO, TWO_AFTER)
+  local ids = { session(top), session(top) }
+  child.fn.chdir(top)
+  for _, id in ipairs(ids) do child.cmd('AgentReview open ' .. id) end
+  child.cmd('edit other.txt')
+  eq(child.o.scrollopt, 'ver,jump,hor')
 end
 
 T['an old side that cannot change leaves both sides as they were'] = function()
@@ -838,12 +889,210 @@ T['opening from a floating window takes none of its colours'] = function()
   eq(child.lua('return vim.wo[wins().new].number'), child.go.number)
 end
 
+T['closing one of the windows closes the tab'] = MiniTest.new_set({
+  parametrize = {
+    { 'panel', 'quit' }, { 'old', 'quit' }, { 'new', 'quit' }, { 'panel', 'only' }, { 'old', 'only' },
+    { 'new', 'only' }, { 'new', 'close' }, { 'panel', 'tabclose' }, { 'new', 'wincmd T' }, { 'old', 'bwipeout' },
+    { 'panel', 'bdelete' }, { 'old', 'wincmd T' },
+  },
+})
+T['closing one of the windows closes the tab']['with'] = function(name, command)
+  local top = opened(TWO, TWO_AFTER)
+  go(name)
+  child.cmd(command)
+  -- :wincmd T takes the window to a tab of its own, which is the user's.
+  -- A buffer of the review does not stay in one.
+  if command == 'wincmd T' and name == 'new' then
+    eq({ tabs(), child.api.nvim_buf_get_name(0) }, { 2, top .. '/a.lua' })
+    child.cmd('tabclose')
+  end
+  eq_gone(top)
+end
+
+T['the review can be opened again after its tab was closed by a window'] = function()
+  local top = opened(TWO, TWO_AFTER)
+  child.cmd('quit')
+  child.cmd('AgentReview open')
+  eq({ tabs(), known(), notes() }, { 2, 1, {} })
+  go('old')
+  child.cmd('quit')
+  eq_gone(top)
+end
+
+T['unsaved text stays when another window is closed, with nohidden too'] = MiniTest.new_set({
+  parametrize = { { true }, { false } },
+})
+T['unsaved text stays when another window is closed, with nohidden too']['hidden'] = function(hidden)
+  local top = opened(TWO, TWO_AFTER)
+  child.o.hidden = hidden
+  child.api.nvim_buf_set_lines(0, 0, 1, false, { 'unsaved' })
+  go('panel')
+  child.cmd('quit')
+  eq({ tabs(), known(), notes() }, { 1, 0, {} })
+  eq(child.api.nvim_buf_get_lines(child.fn.bufnr(top .. '/a.lua'), 0, 1, false), { 'unsaved' })
+end
+
+T['guard: with nohidden, :quit on unsaved text is refused as always'] = function()
+  opened(TWO, TWO_AFTER)
+  child.o.hidden = false
+  child.api.nvim_buf_set_lines(0, 0, 1, false, { 'unsaved' })
+  eq(pcall(child.cmd, 'quit'), false)
+  eq({ tabs(), known(), child.lua_get('wins().count') }, { 2, 1, 3 })
+end
+
+T['closing the only tab by a window leaves an empty one'] = function()
+  opened(TWO, TWO_AFTER)
+  child.cmd('tabonly')
+  child.cmd('quit')
+  eq({ tabs(), child.fn.winnr('$'), child.fn.bufname(), known(), notes() }, { 1, 1, '', 0, {} })
+end
+
+T['closing one of two reviews leaves the other'] = function()
+  local top = repo(TWO, TWO_AFTER)
+  local ids = { session(top), session(top) }
+  child.fn.chdir(top)
+  for _, id in ipairs(ids) do child.cmd('AgentReview open ' .. id) end
+  child.cmd('quit')
+  eq({ tabs(), known(), child.o.scrollopt }, { 2, 1, 'ver,jump,hor' })
+  child.cmd('tabnext 2')
+  eq({ look('panel').name, look('new').diff, child.lua_get('wins().count') },
+    { 'agent-review://' .. ids[1] .. '/files', true, 3 })
+  press('b.lua', '<CR>')
+  eq({ look('new').name, notes() }, { top .. '/b.lua', {} })
+  child.cmd('AgentReview close')
+  eq_gone(top)
+end
+
+T['a review in a tab that is not the current one is closed with it'] = function()
+  local top = opened(TWO, TWO_AFTER)
+  child.cmd('tabfirst')
+  child.cmd('tabclose 2')
+  eq_gone(top)
+end
+
+T['other tabs and other windows of the tab do not matter'] = function()
+  opened(TWO, TWO_AFTER)
+  child.cmd('tabnew | quit')
+  child.cmd('tabnext 2 | botright split | quit')
+  eq({ tabs(), known(), child.lua_get('wins().count') }, { 2, 1, 3 })
+end
+
+T['another file in a diff window takes it out of the review'] = MiniTest.new_set({
+  parametrize = { { 'new' }, { 'old' } },
+})
+T['another file in a diff window takes it out of the review']['in'] = function(name)
+  local top = opened(TWO, TWO_AFTER)
+  H.write(top .. '/other.txt', 'one\ntwo\nthree\n')
+  go(name)
+  child.cmd('edit other.txt')
+  eq({ look('new').diff, look('old').diff, look(name).bar, tabs() }, { false, false, '', 2 })
+  -- Nothing is coloured by the file that is hidden now.
+  eq({ diff_of('new'), diff_of('old') }, { { '', '', '' }, { '', '', '' } })
+  press('a.lua', '<CR>')
+  eq({ look('new').diff, look('old').diff, look('new').name }, { true, true, top .. '/a.lua' })
+  eq({ look('new').bar, vim.startswith(look('old').bar, 'old · HEAD'), diff_of('new') },
+    { 'new · working tree', true, { '', 'DiffText', '' } })
+end
+
+T['a window that went back to the file of the review is in it again'] = function()
+  local top = opened(TWO, TWO_AFTER)
+  H.write(top .. '/other.txt', 'x\n')
+  child.cmd('edit other.txt')
+  child.cmd('buffer ' .. top .. '/a.lua')
+  eq({ look('new').diff, look('old').diff, look('new').bar, diff_of('old') },
+    { true, true, 'new · working tree', { '', 'DiffText', '' } })
+  -- The same for a file that another window shows too.
+  child.cmd('tabnew other.txt | tabprevious')
+  child.cmd('buffer other.txt')
+  eq({ look('new').diff, look('old').diff }, { false, false })
+  child.cmd('buffer ' .. top .. '/a.lua')
+  eq({ look('new').diff, look('old').diff }, { true, true })
+  child.cmd('edit other.txt')
+  child.type_keys('<C-o>')
+  eq({ look('new').diff, look('new').bar }, { true, 'new · working tree' })
+  go('old')
+  local name = look('old').name
+  child.cmd('edit other.txt')
+  child.cmd('buffer ' .. name)
+  eq({ look('old').diff, look('new').diff, vim.startswith(look('old').bar, 'old · HEAD') }, { true, true, true })
+end
+
+T['both windows out, and one back, is no diff'] = function()
+  local top = opened(TWO, TWO_AFTER)
+  H.write(top .. '/other.txt', 'x\n')
+  go('old')
+  child.cmd('edit other.txt')
+  go('new')
+  child.cmd('edit other.txt')
+  child.cmd('buffer ' .. top .. '/a.lua')
+  eq({ look('new').diff, look('old').diff }, { false, false })
+  press('a.lua', '<CR>')
+  eq({ look('new').diff, look('old').diff }, { true, true })
+end
+
+T['a diff of the user in a window that is out of the review stays'] = function()
+  local top = opened(TWO, TWO_AFTER)
+  H.write(top .. '/other.txt', 'x\n')
+  for _, name in ipairs({ 'old', 'new' }) do
+    go(name)
+    child.cmd('edit ' .. (name == 'old' and 'other.txt' or 'b.lua'))
+  end
+  child.cmd('botright new | diffthis')
+  go('panel')
+  eq(child.lua('return #vim.tbl_filter(function(w) return vim.wo[w].diff end, vim.api.nvim_tabpage_list_wins(0))'), 1)
+end
+
+T['going from window to window leaves the folds as they are'] = function()
+  opened(TWO, TWO_AFTER)
+  child.cmd('setlocal nofoldenable')
+  go('panel')
+  go('old')
+  go('new')
+  eq(child.wo.foldenable, false)
+end
+
 T['a key of the panel works on the line of the window it is pressed in'] = function()
   local top = opened(TWO, TWO_AFTER)
   go('panel')
   child.cmd('split | call search("b.lua")')
   child.type_keys('<CR>')
   eq(child.api.nvim_buf_get_name(0), top .. '/b.lua')
+end
+
+T['guard: a file that is saved, reloaded or looked at in another tab stays in the review'] = function()
+  local top = opened(TWO, TWO_AFTER)
+  child.cmd('edit')
+  child.cmd('write')
+  child.cmd('tabnew a.lua')
+  child.cmd('edit other.txt')
+  child.cmd('tabclose')
+  child.cmd('tabnext 2')
+  eq({ look('new').diff, look('old').diff, look('new').bar, look('new').name },
+    { true, true, 'new · working tree', top .. '/a.lua' })
+end
+
+T['refresh puts the panel back in its window'] = function()
+  opened(TWO, TWO_AFTER)
+  local lines = panel()
+  go('panel')
+  child.cmd('enew')
+  eq(panel(), { '' })
+  child.cmd('AgentReview refresh')
+  eq({ panel(), child.lua('return vim.wo[wins().panel].number') }, { lines, false })
+  press('b.lua', '<CR>')
+  eq(where(), 'new')
+end
+
+T['refresh puts a panel back that was wiped out of its window by hand'] = function()
+  opened(TWO, TWO_AFTER)
+  local lines = panel()
+  go('panel')
+  child.cmd('enew | bwipeout #')
+  child.cmd('AgentReview refresh')
+  eq({ panel(), notes() }, { lines, {} })
+  eq(child.lua('return #require("agent_review.ui.layout").current().keys'), 3)
+  press('b.lua', '<CR>')
+  eq(where(), 'new')
 end
 
 T['a key that cannot be mapped is left out, and the others work'] = function()

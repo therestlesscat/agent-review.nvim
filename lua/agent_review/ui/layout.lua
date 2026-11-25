@@ -175,6 +175,10 @@ end
 
 -- Writes the panel's lines again.
 local function render(review)
+  if not vim.api.nvim_buf_is_valid(review.panel_buf) then
+    local ok, err = make_panel(review)
+    if not ok then return say(err) end
+  end
   local lines, items, open = panel.lines(review)
   review.items = items
   set_lines(review.panel_buf, lines)
@@ -190,6 +194,21 @@ local function join(review)
   diff(review.new_win, 'diffthis')
   set_bar(review.old_win, review.old_label)
   set_bar(review.new_win, review.new_label)
+end
+
+-- Turns diff mode off when one of the sides is another file, and on again
+-- when both are back.
+local function check_sides(review)
+  if not (vim.api.nvim_win_is_valid(review.old_win) and vim.api.nvim_win_is_valid(review.new_win)) then return end
+  local old_in = vim.api.nvim_win_get_buf(review.old_win) == review.old_buf
+  local new_in = vim.api.nvim_win_get_buf(review.new_win) == review.new_buf
+  local old_on, new_on = vim.wo[review.old_win].diff, vim.wo[review.new_win].diff
+  if old_in and new_in then
+    if not (old_on and new_on) then join(review) end
+    return
+  end
+  -- In all windows: the file that is hidden now would still be compared.
+  if old_on or new_on then diff(review.new_win, 'diffoff!') end
 end
 
 -- Puts `buf` in `win`. An autocommand may report an error although it is
@@ -219,9 +238,24 @@ local function put(review, old_buf, old_label, new_buf, new_label)
   if ok then
     review.old_buf, review.old_label, review.new_buf, review.new_label = old_buf, old_label, new_buf, new_label
   end
-  -- The same file again, when Neovim refused another.
-  if review.old_buf then join(review) end
+  check_sides(review)
   return ok, err
+end
+
+-- Takes diff mode and the bar off the current window, if it is no side of a
+-- review but has them: Neovim gives a file the options that it last had in
+-- another window. A split beside a side keeps them until another file comes
+-- into it, as `event` tells.
+local function tidy(event)
+  local win, tab = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_tabpage()
+  local bar = vim.wo[win].winbar
+  if not (vim.startswith(bar, 'old · ') or vim.startswith(bar, 'new · ')) then return end
+  for _, review in pairs(reviews) do
+    if win == review.old_win or win == review.new_win then return end
+  end
+  if event == 'WinEnter' and reviews[tab] then return end
+  diff(win, 'diffoff')
+  set_bar(win, '')
 end
 
 -- Shows no file.
@@ -298,6 +332,7 @@ function M.refresh(review)
     ok, err = show_nothing(review)
   end
   render(review)
+  put_panel(review)
   if not ok then return nil, err end
   vim.cmd('checktime ' .. vim.api.nvim_win_get_buf(review.new_win))
   return true
@@ -306,6 +341,7 @@ end
 -- Removes what belonged to `review`, whose tab is closed.
 local function forget(review)
   reviews[review.tab] = nil
+  vim.api.nvim_del_augroup_by_id(review.group)
   for _, buf in pairs(review.bufs) do pcall(vim.api.nvim_buf_delete, buf, { force = true }) end
   pcall(vim.api.nvim_buf_delete, review.panel_buf, { force = true })
   if not next(reviews) then
@@ -320,15 +356,31 @@ end
 function M.close(review)
   if reviews[review.tab] ~= review then return end
   if vim.api.nvim_tabpage_is_valid(review.tab) then
-    -- A file that was never shown elsewhere would take its bar along.
-    set_bar(review.old_win, '')
-    set_bar(review.new_win, '')
     if #vim.api.nvim_list_tabpages() == 1 then vim.cmd('tabnew') end
     -- With '!': 'nohidden' would refuse it while there is unsaved text. The
     -- text stays, in its buffer.
     vim.cmd(('%dtabclose!'):format(vim.api.nvim_tabpage_get_number(review.tab)))
   end
   forget(review)
+end
+
+-- Watches the windows of `review`.
+local function watch(review)
+  review.group = vim.api.nvim_create_augroup('agent_review_' .. review.tab, {})
+  vim.api.nvim_create_autocmd('WinClosed', { group = review.group, callback = function(event)
+    local win = tonumber(event.match)
+    if win ~= review.panel_win and win ~= review.old_win and win ~= review.new_win then return end
+    -- A file that was never shown elsewhere would take its bar along.
+    if win ~= review.panel_win then set_bar(win, '') end
+    -- Closing the tab within the command that closed the window makes that
+    -- command fail.
+    vim.schedule(function() M.close(review) end)
+  end })
+  vim.api.nvim_create_autocmd('BufEnter', { group = review.group, callback = function()
+    tidy('BufEnter')
+    check_sides(review)
+  end })
+  vim.api.nvim_create_autocmd('WinEnter', { group = review.group, callback = function() tidy('WinEnter') end })
 end
 
 -- Makes the tab of `review` and its three windows.
@@ -388,6 +440,7 @@ function M.open(top, dir)
   end
   reviews[review.tab] = review
   vim.api.nvim_set_hl(0, 'AgentReviewOpenFile', { link = 'Visual', default = true })
+  watch(review)
   ok, err = show_nothing(review)
   local row = first_shown(rows)
   if ok and row then ok, err = M.show(review, row) end
