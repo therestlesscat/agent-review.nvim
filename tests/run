@@ -1,6 +1,7 @@
 #!/bin/sh
 # Runs the test suite: `tests/run` for every test file, or `tests/run <file>`
-# for one. The suite has one minute; a run that needs longer is a bug.
+# for one. The suite has one minute; a run that needs longer is a bug. The
+# files of the suite run four at a time, each in a Neovim of its own.
 #
 # mini.test is fetched once into deps/ (git-ignored), at the revision below,
 # so every run tests against the same framework.
@@ -50,6 +51,10 @@ export XDG_CONFIG_HOME="$suite_home/.config"
 export XDG_DATA_HOME="$suite_home/.local/share"
 export XDG_STATE_HOME="$suite_home/.local/state"
 export XDG_CACHE_HOME="$suite_home/.cache"
+# A Neovim that cannot write its usual log writes one in the current folder,
+# here the repository. Two empty ones were found there once after runs of
+# this script; what caused it was not found.
+export NVIM_LOG_FILE="$suite_home/nvim.log"
 export GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1
 unset GIT_CONFIG_GLOBAL GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 unset NVIM NVIM_APPNAME VIMRUNTIME
@@ -68,14 +73,49 @@ cd "$root"
 # Ctrl-C does not reach, and sh runs a trap only once its foreground command
 # ends. So the suite runs in the background, and an INT, TERM or HUP stops
 # it at once: the trap signals it and waits for it, at most the 5 s after
-# which the limit kills it, so nothing is left running.
-"$limit" -k 5 60 nvim --headless --clean -u tests/init.lua -c "$run" &
+# which the limit kills it. The limit runs in a process group of its own and
+# signals all of it, but it waits only for its own command: xargs ends at
+# once, while a busy Neovim that it started can ignore the first signal. So
+# whatever is left in that group is killed at the end.
+parts="$suite_home/parts"
+mkdir "$parts"
+if [ -n "${1:-}" ]; then
+  "$limit" -k 5 60 nvim --headless --clean -u tests/init.lua -c "$run" &
+else
+  # Each file's output goes to a file of its own, shown in order at the end.
+  export AGENT_REVIEW_RUN="$run" AGENT_REVIEW_PARTS="$parts"
+  printf '%s\n' tests/test_*.lua | "$limit" -k 5 60 xargs -P 4 -I {} sh -c '
+    AGENT_REVIEW_TEST_FILE=$1 nvim --headless --clean -u tests/init.lua -c "$AGENT_REVIEW_RUN" \
+      >"$AGENT_REVIEW_PARTS/${1##*/}.out" 2>&1 || echo "$1" >>"$AGENT_REVIEW_PARTS/failed"' sh {} &
+fi
 suite=$!
-trap 'kill -TERM "$suite" 2>/dev/null; wait "$suite" || :; exit 129' HUP
-trap 'kill -TERM "$suite" 2>/dev/null; wait "$suite" || :; exit 130' INT
-trap 'kill -TERM "$suite" 2>/dev/null; wait "$suite" || :; exit 143' TERM
+stop() {
+  kill -TERM "$suite" 2>/dev/null
+  wait "$suite" || :
+  sleep 1
+  kill -KILL "-$suite" 2>/dev/null || :
+  exit "$1"
+}
+trap 'stop 129' HUP
+trap 'stop 130' INT
+trap 'stop 143' TERM
 status=0
 wait "$suite" || status=$?
+if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+  sleep 1
+  kill -KILL "-$suite" 2>/dev/null || :
+fi
+if [ -z "${1:-}" ]; then
+  for out in "$parts"/*.out; do
+    [ -e "$out" ] && cat "$out"
+  done
+  # xargs ends with 123 when a file failed; the list says which.
+  [ "$status" -eq 123 ] && status=1
+  if [ -e "$parts/failed" ]; then
+    echo "tests/run: failed: $(tr '\n' ' ' <"$parts/failed")" >&2
+    [ "$status" -eq 0 ] && status=1
+  fi
+fi
 # 124: stopped by the limit; 137: still running 5 s later and killed (a
 # Neovim blocked in a system call can ignore the first signal).
 if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
