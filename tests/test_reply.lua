@@ -407,4 +407,260 @@ T['write']['what is written can be read, and its comment is no longer pending'] 
   eq(batch.pending(dir), { { n = 1, ids = { 'C4' }, again = true } })
 end
 
+T['the command'] = MiniTest.new_set()
+
+-- A repository with a session, in which a change, C1, and a question, C2,
+-- were sent, and a draft, C3, was not. Returns its top folder, the folder of
+-- the session and its id. `top` may be a repository; `args` go to start.
+local function reviewed(top, ...)
+  local store, batch = require('agent_review.store'), require('agent_review.batch')
+  top = top or H.repo()
+  H.write(top .. '/a.txt', '1\n2\n3\n')
+  H.write(top .. '/b.txt', '1\n')
+  H.git(top, 'add', '-A')
+  local id = H.run({ H.tool, 'start', ... }, { cwd = top }).stdout:match('^SESSION (%S+)\n')
+  local dir = top .. '/.agent-review/' .. id
+  for _, kind in ipairs({ 'change', 'question', 'change' }) do
+    assert(store.add(dir, {
+      kind = kind, side = 'new', path = 'a.txt', line = 1, line_end = 1,
+      anchor = { before = {}, lines = { '1' }, after = {} }, body = 'Why?',
+    }))
+  end
+  local session = assert(require('agent_review.session').load(dir))
+  assert(batch.write(dir, 1, vim.list_slice(store.load(dir).comments, 1, 2), session))
+  assert(store.mark_sent(dir, { 'C1', 'C2' }, 1))
+  assert(require('agent_review.events').append(dir, { type = 'batch', n = 1 }))
+  return top, dir, id
+end
+
+-- Runs reply in `top` with the list `args`, and `text`, or 'Done.', as its
+-- input; returns its exit code, its output and its error text.
+local function reply(top, args, text)
+  local res = H.run(vim.list_extend({ H.tool, 'reply' }, args), { cwd = top, stdin = text or 'Done.\n' })
+  return res.code, res.stdout, res.stderr
+end
+
+local function replies(dir) return vim.uv.fs_lstat(dir .. '/replies') and H.ls(dir .. '/replies') or {} end
+
+T['the command']['records the reply, wherever the id stands'] = function()
+  local top, dir, id = reviewed()
+  for n, args in ipairs({
+    { 'C1', '--session', id, '--verdict', 'fixed' }, { '--session', id, 'C1', '--verdict', 'fixed' },
+    { '--session', id, '--verdict', 'fixed', 'C1' },
+  }) do
+    eq({ n, reply(top, args, 'Done ' .. n .. '.\n') }, { n, 0, 'REPLIED C1 fixed\n', '' })
+    eq({ R().load(dir, 'C1').body, replies(dir) }, { 'Done ' .. n .. '.', { 'C1.json' } })
+  end
+  eq({ reply(top, { 'C2', '--session', id, '--verdict', 'refused' }) }, { 0, 'REPLIED C2 refused\n', '' })
+  eq(require('agent_review.batch').pending(dir), {})
+end
+
+T['the command']['--file, given twice, and --at are recorded, from any folder'] = function()
+  local top, dir, id = reviewed()
+  local args = {
+    'C1', '--repo', top, '--session', id, '--verdict', 'fixed', '--file', 'b.txt', '--at', 'a.txt:2-3',
+    '--file', top .. '/a.txt',
+  }
+  eq({ reply(H.tmpdir(), args) }, { 0, 'REPLIED C1 fixed\n', '' })
+  local data = R().load(dir, 'C1')
+  eq({ data.files, data.location }, { { 'b.txt', 'a.txt' }, { path = 'a.txt', line = 2, line_end = 3 } })
+end
+
+T['the command']['--at goes by the mode of the session'] = function()
+  local top, dir, id = reviewed(nil, '--staged')
+  H.write(top .. '/a.txt', '1\n2\n3\n4\n')
+  local args = { 'C1', '--session', id, '--verdict', 'fixed' }
+  eq({ reply(top, vim.list_extend({ '--at', 'a.txt:4' }, args)) },
+    { 1, '', 'agent-review: --at a.txt:4: the file has 3 lines\n' })
+  eq(replies(dir), {})
+  eq((reply(top, vim.list_extend({ '--at', 'a.txt:3' }, args))), 0)
+end
+
+T['the command']['a refused reply writes nothing, and an earlier one stays'] = function()
+  local top, dir, id = reviewed()
+  local function refused(more, text, message)
+    local args = vim.list_extend({ 'C1', '--session', id }, more)
+    eq({ reply(top, args, text) }, { 1, '', 'agent-review: ' .. message .. '\n' })
+  end
+  local function all()
+    refused({ '--verdict', 'answered' }, nil, 'C1 is a change: its verdict is fixed, refused or anchor-lost')
+    refused({ '--verdict', 'fixed' }, ' \n', 'the reply has no text; it comes on standard input')
+    refused({ '--verdict', 'fixed', '--file', 'a.txt', '--file', '../x' }, nil,
+      '--file ../x is outside the repository; name it in the text instead')
+    refused({ '--verdict', 'fixed', '--at', 'a.txt:4' }, nil, '--at a.txt:4: the file has 3 lines')
+  end
+  all()
+  eq(replies(dir), {})
+  eq((reply(top, { 'C1', '--session', id, '--verdict', 'fixed' })), 0)
+  local before = H.read(dir .. '/replies/C1.json')
+  all()
+  eq({ H.read(dir .. '/replies/C1.json'), replies(dir) }, { before, { 'C1.json' } })
+end
+
+T['the command']['a comment that was not sent is refused'] = function()
+  local top, dir, id = reviewed()
+  for _, comment in ipairs({ 'C3', 'C9', 'c1', '../x', 'C1/../C1' }) do
+    eq({ reply(top, { comment, '--session', id, '--verdict', 'fixed' }) },
+      { 1, '', ('agent-review: no comment %s was sent in this review\n'):format(comment) })
+  end
+  -- That is said before the text is looked at.
+  eq({ reply(top, { 'C9', '--session', id, '--verdict', 'fixed' }, '') },
+    { 1, '', 'agent-review: no comment C9 was sent in this review\n' })
+  eq(replies(dir), {})
+end
+
+T['the command']['bad arguments exit 1 with the usage'] = function()
+  local top, dir, id = reviewed()
+  for message, args in pairs({
+    ['needs a comment id'] = { '--session', id, '--verdict', 'fixed' },
+    ["unknown argument 'C2'"] = { 'C1', '--session', id, 'C2', '--verdict', 'fixed' },
+    ["unknown argument ''"] = { '', '--session', id, '--verdict', 'fixed' },
+    ['needs --session'] = { 'C1', '--verdict', 'fixed' },
+    ['needs --verdict'] = { 'C1', '--session', id },
+    ["unknown argument '--body'"] = { 'C1', '--session', id, '--verdict', 'fixed', '--body', 'x' },
+    ["unknown argument '-'"] = { '-', '--session', id, '--verdict', 'fixed' },
+    ['--file needs a value'] = { 'C1', '--session', id, '--verdict', 'fixed', '--file', '-x.lua' },
+    ['--at needs a value'] = { 'C1', '--session', id, '--verdict', 'fixed', '--at' },
+    ['--at is given twice'] = { 'C1', '--session', id, '--verdict', 'fixed', '--at', 'a.txt:1', '--at', 'b.txt:1' },
+    ['--verdict is given twice'] = { 'C1', '--session', id, '--verdict', 'fixed', '--verdict', 'refused' },
+    ['--session is given twice'] = { 'C1', '--session', id, '--verdict', 'fixed', '--session', id },
+    ['--repo is given twice'] = { 'C1', '--session', id, '--verdict', 'fixed', '--repo', '.', '--repo', '.' },
+  }) do
+    local code, out, err = reply(top, args)
+    eq({ message, code, out, vim.startswith(err, ('agent-review: reply: %s\nusage: agent-review'):format(message)) },
+      { message, 1, '', true })
+    eq({ err:find('\n       agent-review reply <comment id> --session <id> ', 1, true) ~= nil }, { true })
+  end
+  eq(replies(dir), {})
+end
+
+T['the command']['a session that is not there, and no repository, are errors'] = function()
+  local top = reviewed()
+  eq({ reply(top, { 'C1', '--session', '20200101-000000', '--verdict', 'fixed' }) },
+    { 1, '', "agent-review: no review session '20200101-000000' in " .. top .. '\n' })
+  local code, out, err = reply(H.tmpdir(), { 'C1', '--session', '20200101-000000', '--verdict', 'fixed' })
+  eq({ code, out, vim.startswith(err, 'agent-review: git cannot use .: ') }, { 1, '', true })
+end
+
+T['the command']['a damaged file is an error that names it'] = function()
+  local top, dir, id = reviewed()
+  local args = { 'C1', '--session', id, '--verdict', 'fixed' }
+  local batch = H.read(dir .. '/batches/1.json')
+  H.write(dir .. '/batches/1.json', 'x')
+  eq({ reply(top, args) },
+    { 1, '', 'agent-review: ' .. dir .. '/batches/1.json is damaged: not a JSON object with a version\n' })
+  H.write(dir .. '/batches/1.json', batch)
+  H.write(dir .. '/events.jsonl', 'x\n')
+  eq({ reply(top, args) }, { 1, '', 'agent-review: ' .. dir .. '/events.jsonl is damaged: line 1 is not an event\n' })
+  eq(replies(dir), {})
+end
+
+T['the command']['session.json is needed for --at alone'] = function()
+  local top, dir, id = reviewed()
+  H.write(dir .. '/session.json', '{"version":99}')
+  local args = { 'C1', '--session', id, '--verdict', 'fixed' }
+  local code, out, err = reply(top, vim.list_extend({ '--at', 'a.txt:1' }, args))
+  eq({ code, out, vim.startswith(err, 'agent-review: ' .. dir .. '/session.json was written by a newer ') },
+    { 1, '', true })
+  eq(replies(dir), {})
+  eq({ reply(top, args) }, { 0, 'REPLIED C1 fixed\n', '' })
+end
+
+T['the command']['a finished and a closed review take a reply'] = function()
+  local top, dir, id = reviewed()
+  assert(require('agent_review.events').append(dir, { type = 'finish' }))
+  eq({ reply(top, { 'C1', '--session', id, '--verdict', 'fixed' }) }, { 0, 'REPLIED C1 fixed\n', '' })
+  assert(require('agent_review.session').close(dir))
+  eq({ reply(top, { 'C2', '--session', id, '--verdict', 'answered' }) }, { 0, 'REPLIED C2 answered\n', '' })
+end
+
+T['the command']['a reply that cannot be written is an error'] = function()
+  local top, dir, id = reviewed()
+  H.write(dir .. '/replies', 'x')
+  eq({ reply(top, { 'C1', '--session', id, '--verdict', 'fixed' }) },
+    { 1, '', 'agent-review: ' .. dir .. '/replies is not a folder\n' })
+end
+
+T['the command']['the text arrives whole'] = function()
+  local top, dir, id = reviewed()
+  local line = '\tcaf\195\169 \255 $x `y` \\n \'"\r\n'
+  local text = line:rep(math.ceil(100000 / #line))
+  local body = text:sub(1, -3)
+  local args = { 'C1', '--session', id, '--verdict', 'fixed' }
+  eq((reply(top, args, text)), 0)
+  eq(R().load(dir, 'C1').body == body, true)
+  H.write(dir .. '/replies/C1.json', 'x')
+  local script = ('"$0" "$@" <<\'END\'\n%sEND\n'):format(text)
+  local res = H.run(vim.list_extend({ 'sh', '-c', script, H.tool, 'reply' }, args), { cwd = top })
+  eq({ res.code, res.stdout, res.stderr }, { 0, 'REPLIED C1 fixed\n', '' })
+  eq(R().load(dir, 'C1').body == body, true)
+end
+
+T['the command']['no input, and one that cannot be read, are refused'] = function()
+  local top, dir, id = reviewed()
+  for from, message in pairs({
+    ['</dev/null'] = '^agent%-review: the reply has no text; it comes on standard input\n$',
+    ['<&-'] = '^agent%-review: the text of the reply comes on standard input: [^\n]+\n$',
+    ['</'] = '^agent%-review: the text of the reply comes on standard input: [^\n]+\n$',
+  }) do
+    local script = '"$0" reply C1 --session "$1" --verdict fixed ' .. from
+    local res = H.run({ 'sh', '-c', script, H.tool, id }, { cwd = top })
+    eq({ from, res.code, res.stdout, res.stderr:find(message) ~= nil }, { from, 1, '', true })
+  end
+  eq(replies(dir), {})
+end
+
+T['the command']['a terminal as input is refused at once'] = function()
+  local top, dir, id = reviewed()
+  local out = ''
+  local job = vim.fn.jobstart({ H.tool, 'reply', 'C1', '--session', id, '--verdict', 'fixed' }, {
+    cwd = top, env = H.env(), clear_env = true, pty = true, width = 200, height = 50,
+    on_stdout = function(_, data) out = out .. table.concat(data, '\n') end,
+  })
+  local code = vim.fn.jobwait({ job }, 10000)[1]
+  if code == -1 then vim.fn.jobstop(job) end
+  eq({ code, vim.trim((out:gsub('\r', ''))) }, { 1, 'agent-review: the text of the reply comes on standard input' })
+  eq(replies(dir), {})
+end
+
+T['the command']['a signal while the text arrives leaves no half reply'] = function()
+  local top, dir, id = reviewed()
+  for _, name in ipairs({ 'sigterm', 'sighup', 'sigint' }) do
+    local process = vim.system({ H.tool, 'reply', 'C1', '--session', id, '--verdict', 'fixed' }, {
+      cwd = top, stdin = true, text = true, clear_env = true, timeout = 10000,
+      env = require('agent_review.process_env').exact(H.env()),
+    })
+    process:write('Half a sent')
+    vim.wait(400) -- until it reads
+    process:kill(name)
+    vim.wait(50)
+    process:write(nil)
+    local res = process:wait()
+    eq({ name, res.code ~= 0 or res.signal ~= 0, res.stdout, replies(dir) }, { name, true, '', {} })
+  end
+end
+
+T['the command']['the reply example of a batch runs as printed, from any folder'] = function()
+  local top = vim.uv.fs_realpath(H.tmpdir()) .. "/it's a"
+  assert(vim.uv.fs_rename(H.repo(), top))
+  for _, mode in ipairs({ 'worktree', 'staged' }) do
+    local _, dir = reviewed(top, '--replace', mode == 'staged' and '--staged' or nil)
+    local example = H.read(dir .. '/batches/1.md'):match('\n```sh\n(agent%-review reply .-\n)```\n')
+    for blank, value in pairs({
+      ['<id>'] = 'C1', ['<verdict>'] = 'fixed', ['<path you changed>'] = 'a.txt',
+      ['<path>:<first>-<last>'] = 'a.txt:2-3',
+    }) do
+      local from, to = example:find(blank, 1, true)
+      example = example:sub(1, from - 1) .. value .. example:sub(to + 1)
+    end
+    eq(example:find('<[a-z]'), nil)
+    local res = H.run({ 'sh', '-c', example },
+      { cwd = H.tmpdir(), env = H.env({ PATH = H.root .. '/bin:' .. vim.env.PATH }) })
+    eq({ mode, res.code, res.stdout, res.stderr }, { mode, 0, 'REPLIED C1 fixed\n', '' })
+    local data = R().load(dir, 'C1')
+    eq({ data.body, data.files, data.location },
+      { 'What you did, or the answer.', { 'a.txt' }, { path = 'a.txt', line = 2, line_end = 3 } })
+  end
+end
+
 return T

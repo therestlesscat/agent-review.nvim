@@ -6,15 +6,20 @@
 -- that an agent can read without guessing. Errors go to standard error,
 -- with exit code 1. `start` also exits 2 when there is nothing to review,
 -- and 3 when another review is open; `wait` exits 130 on Ctrl-C, or 1 from
--- Neovim 0.12, which ends it by itself.
+-- Neovim 0.12, which ends it by itself. `reply` takes its text from standard
+-- input.
 local M = {}
 
-M.usage = [[
+M.usage = [=[
 usage: agent-review start [--staged | --base <ref>] [--replace] [--repo <path>]
        agent-review list [--repo <path>]
        agent-review wait [--session <id>] [--timeout <seconds>] [--repo <path>]
+       agent-review reply <comment id> --session <id> --verdict <verdict>
+                          [--file <path>]... [--at <path>:<line>[-<line>]]
+                          [--repo <path>]
+                          (the text of the reply on standard input)
        agent-review --version
-]]
+]=]
 
 -- Ends the process with `code`. `:cquit` is used rather than os.exit(),
 -- because os.exit() leaves Neovim's server socket file behind, while
@@ -39,28 +44,40 @@ end
 local function say(format, ...) io.stdout:write(format:format(...), '\n') end
 
 -- The options in `args` from the second on. `known` maps each option to
--- 'value' when the next argument is its value, or to 'flag'. Returns nil
--- and the reason for anything else.
-local function parse(args, known)
+-- 'value' when the next argument is its value, to 'list' when it can also be
+-- repeated, or to 'flag'. `plain` names the one argument that is not an
+-- option, when the command takes one; it is `plain` in the result. Returns
+-- nil and the reason for anything else.
+local function parse(args, known, plain)
   local opts = {}
   local i = 2
   while i <= #args do
     local arg = args[i]
     local kind = known[arg]
-    if not kind then return nil, ("%s: unknown argument '%s'"):format(args[1], arg) end
-    if kind == 'value' then
+    if not kind and plain and not opts.plain and arg ~= '' and arg:sub(1, 1) ~= '-' then
+      opts.plain = arg
+    elseif not kind then
+      return nil, ("%s: unknown argument '%s'"):format(args[1], arg)
+    elseif opts[arg] and kind ~= 'list' then
+      return nil, ('%s: %s is given twice'):format(args[1], arg)
+    elseif kind == 'flag' then
+      opts[arg] = true
+    else
       i = i + 1
       local value = args[i]
       -- A value that looks like an option is a forgotten value.
       if not value or value == '' or value:sub(1, 1) == '-' then
         return nil, ('%s: %s needs a value'):format(args[1], arg)
       end
-      opts[arg] = value
-    else
-      opts[arg] = true
+      if kind == 'list' then
+        opts[arg] = vim.list_extend(opts[arg] or {}, { value })
+      else
+        opts[arg] = value
+      end
     end
     i = i + 1
   end
+  if plain and not opts.plain then return nil, ('%s: needs a %s'):format(args[1], plain) end
   return opts
 end
 
@@ -177,6 +194,60 @@ commands.wait = function(args)
   if err then return fail(err) end
   for _, line in ipairs(lines or {}) do say('%s', line) end
   return code or 0
+end
+
+-- All of standard input, or nil and the reason. A terminal is refused: the
+-- command would wait for somebody to type.
+local function input()
+  local what = 'the text of the reply comes on standard input'
+  if vim.uv.guess_handle(0) == 'tty' then return nil, what end
+  local text, err = io.stdin:read('*a')
+  if not text then return nil, what .. ': ' .. err end
+  -- A signal that came while it was read ends the process here, or half a
+  -- text would pass for the reply.
+  vim.wait(20, function() return false end)
+  return text
+end
+
+commands.reply = function(args)
+  local opts, err = parse(args, {
+    ['--session'] = 'value', ['--verdict'] = 'value', ['--file'] = 'list', ['--at'] = 'value', ['--repo'] = 'value',
+  }, 'comment id')
+  if not opts then return bad_usage(err) end
+  for _, option in ipairs({ '--session', '--verdict' }) do
+    if not opts[option] then return bad_usage('reply: needs ' .. option) end
+  end
+  local top
+  top, err = require('agent_review.git').toplevel(opts['--repo'] or '.')
+  if not top then return fail(err) end
+  local session, reply = require('agent_review.session'), require('agent_review.reply')
+  local dir
+  dir, err = session.resolve(top, opts['--session'])
+  if not dir then return fail(err) end
+  local comment
+  comment, err = require('agent_review.batch').find(dir, opts.plain)
+  if not comment then return fail(err) end
+  local text
+  text, err = input()
+  if not text then return fail(err) end
+  -- Nothing else needs session.json.
+  local mode
+  if opts['--at'] then
+    local data
+    data, err = session.load(dir)
+    if not data then return fail(err) end
+    mode = data.mode
+  end
+  local answer
+  answer, err = reply.check(top, mode, comment, {
+    verdict = opts['--verdict'], text = text, files = opts['--file'] or {}, at = opts['--at'],
+  })
+  if not answer then return fail(err) end
+  local ok
+  ok, err = reply.write(dir, answer)
+  if not ok then return fail(err) end
+  say('REPLIED %s %s', answer.comment, answer.verdict)
+  return 0
 end
 
 -- Runs the command in `args` (args[1] is the command) and returns the exit

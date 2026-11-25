@@ -44,13 +44,15 @@ function H.env(extra)
 end
 
 -- Runs `cmd` to its end and returns vim.system's result: code, stdout,
--- stderr. A command still running after 10 seconds is stopped (code 124).
+-- stderr. Its standard input is the text `opts.stdin`, or empty. A command
+-- still running after 10 seconds is stopped (code 124).
 function H.run(cmd, opts)
   opts = opts or {}
   return vim.system(cmd, {
     env = require('agent_review.process_env').exact(opts.env or H.env()),
     clear_env = true,
     cwd = opts.cwd,
+    stdin = opts.stdin,
     text = true,
     timeout = 10000,
   }):wait()

@@ -121,6 +121,28 @@ T['no log of Neovim is left in the repository']['when NVIM_LOG_FILE is'] = funct
   eq(H.ls(top), { '.git' })
 end
 
+T['guard: a plain argument is refused where none is taken'] = function()
+  for _, command in ipairs({ 'start', 'list', 'wait' }) do
+    local res = H.run({ H.tool, command, 'x' }, { cwd = H.tmpdir() })
+    eq({ res.code, res.stdout }, { 1, '' })
+    contains(res.stderr, ("agent-review: %s: unknown argument 'x'\nusage: agent-review"):format(command))
+  end
+end
+
+T['an option given twice is refused, also with the same value'] = function()
+  for command, options in pairs({
+    start = { { '--staged' }, { '--replace' }, { '--base', 'x' }, { '--repo', '.' } }, list = { { '--repo', '.' } },
+    wait = { { '--timeout', '1' }, { '--session', 'x' }, { '--repo', '.' } },
+  }) do
+    for _, option in ipairs(options) do
+      local cmd = vim.list_extend({ H.tool, command }, option)
+      local res = H.run(vim.list_extend(cmd, option), { cwd = H.tmpdir() })
+      eq({ command, res.code, res.stdout }, { command, 1, '' })
+      contains(res.stderr, ('agent-review: %s: %s is given twice\nusage: agent-review'):format(command, option[1]))
+    end
+  end
+end
+
 -- Every Neovim, the tool's included, starts a server socket in
 -- XDG_RUNTIME_DIR. Each test below gives the tool a runtime folder of its own
 -- and checks it is empty after the exit.

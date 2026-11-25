@@ -170,6 +170,7 @@ local INSTRUCTIONS = [[
 - In a reply, say what you did, never what you intend to do. Name each file
   you changed with `--file`, and where the changed code is now with `--at`.
   Leave both out when you changed nothing; repeat `--file` for each file.
+  Paths are from the top folder of the repository, or absolute.
 
 Reply to each comment like this, with the text on standard input:
 
@@ -192,7 +193,8 @@ run:
 
 local STAGING = [[
 - Stage each file you change for these comments with `git add <file>`, and
-  nothing else.
+  nothing else. The lines of `--at` are those of the staged copy; leave it
+  out if you could not stage the file.
 ]]
 
 local function mode_line(session)

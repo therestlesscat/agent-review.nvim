@@ -88,6 +88,7 @@ Mode: working tree. Old side: commit BASE.
 - In a reply, say what you did, never what you intend to do. Name each file
   you changed with `--file`, and where the changed code is now with `--at`.
   Leave both out when you changed nothing; repeat `--file` for each file.
+  Paths are from the top folder of the repository, or absolute.
 
 Reply to each comment like this, with the text on standard input:
 
@@ -181,9 +182,12 @@ T['render']['the staging lines are only in staged sessions'] = function()
     eq({ mode, has(text, [[
   be gone from the files now. That is not `anchor-lost`.
 - Stage each file you change for these comments with `git add <file>`, and
-  nothing else.
+  nothing else. The lines of `--at` are those of the staged copy; leave it
+  out if you could not stage the file.
 - After your changes]]) }, { mode, staged })
     eq({ mode, has(text, 'git add') }, { mode, staged })
+    eq({ mode, has(text, 'staged copy;') }, { mode, staged })
+    eq({ mode, has(text, '  Paths are from the top folder of the repository, or absolute.\n') }, { mode, true })
     eq({ mode, has(text, 'git show :<path>') }, { mode, staged })
   end
 end
