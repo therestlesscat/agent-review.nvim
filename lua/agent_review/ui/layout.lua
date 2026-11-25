@@ -1,0 +1,373 @@
+-- The review tab: the file panel, and the two sides of the open file in
+-- Neovim's own diff mode.
+local config = require('agent_review.config')
+local git = require('agent_review.git')
+local panel = require('agent_review.ui.panel')
+local session = require('agent_review.session')
+local sides = require('agent_review.ui.sides')
+
+local M = {}
+
+local MARKS = vim.api.nvim_create_namespace('agent_review_panel')
+
+-- The reviews that are open in this Neovim, by their tab page. A review is:
+--   top, dir, id       its repository, its folder and the name of that
+--   session            session.json
+--   rows, row          the changed files, and the open one
+--   read_only          why it cannot be written; nil when it can
+--   keys               what is mapped in the panel (rows of config.keys)
+--   panel_buf          the buffer of the panel
+--   panel_win, old_win, new_win
+--   old_buf, new_buf   what the two sides show; old_label, new_label their bars
+--   items              the row of each line of the panel
+--   bufs, olds         its other buffers by name, and the old sides read
+local reviews = {}
+
+-- 'scrollopt' as it was before the first review opened: diff mode changes
+-- that global option, and Neovim does not always put it back.
+local scrollopt
+
+local function say(message) vim.notify('agent-review: ' .. message, vim.log.levels.ERROR) end
+
+-- The review of the current tab, or nil.
+function M.current() return reviews[vim.api.nvim_get_current_tabpage()] end
+
+-- Why the review in `dir` cannot be written; nil when it can.
+local function read_only(dir)
+  local state, err = session.state(dir)
+  if state == 'closed' then return 'replaced by a newer review' end
+  if state == 'finished' then return 'finished' end
+  return not state and err or nil
+end
+
+-- Whether a review that is open has the buffer `buf`.
+local function owned(buf)
+  for _, review in pairs(reviews) do
+    if review.panel_buf == buf or vim.tbl_contains(vim.tbl_values(review.bufs), buf) then return true end
+  end
+  return false
+end
+
+-- A new buffer that is no file, named `name`. Returns nil and the reason when
+-- a review has one of that name: one of another repository that was started
+-- in the same second. Another one is what a restored session left, and goes.
+local function scratch(name)
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_get_name(buf) == name then
+      if owned(buf) then return nil, 'there is a buffer ' .. sides.printable(name) .. ' already' end
+      vim.api.nvim_buf_delete(buf, { force = true })
+    end
+  end
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_name(buf, name)
+  return buf
+end
+
+local function set_lines(buf, lines)
+  vim.bo[buf].modifiable = true
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.bo[buf].modifiable = false
+end
+
+-- The buffer of `side`, which is no file, for the file at `path`: `place` is
+-- 'old', 'staged' or 'new'.
+local function text_buf(review, place, path, side)
+  local name = ('agent-review://%s/%s/%s'):format(review.id, place, path)
+  local buf, err = review.bufs[name], nil
+  if not buf or not vim.api.nvim_buf_is_valid(buf) then
+    buf, err = scratch(name)
+    if not buf then return nil, err end
+    review.bufs[name] = buf
+  end
+  -- :bdelete makes it a file, and :edit empties it.
+  vim.bo[buf].buftype = 'nofile'
+  set_lines(buf, side.lines or {})
+  -- From the path and the lines alone; no modeline is read.
+  local filetype, on_detect = vim.filetype.match({ buf = buf, filename = path })
+  if filetype and vim.bo[buf].filetype ~= filetype then
+    if on_detect then on_detect(buf) end
+    vim.bo[buf].filetype = filetype
+  end
+  return buf
+end
+
+-- The user's own buffer of the file at `path`, read. It is read whatever the
+-- error: one of an autocommand, or a swap file, which Neovim does not ask
+-- about here.
+local function file_buf(path)
+  local buf = vim.fn.bufadd(path)
+  local ok, err = pcall(vim.fn.bufload, buf)
+  if not ok and tostring(err):find('E325:', 1, true) then
+    say(sides.printable(vim.fs.basename(path)) .. ' has a swap file: another Neovim has it open, or left unsaved text')
+  end
+  vim.bo[buf].buflisted = true
+  return buf
+end
+
+-- Runs the diff command `command` in `win`. Turning diff mode off in a tab
+-- takes the sideways scrolling from the diffs in others, so that is kept.
+local function diff(win, command)
+  local before = vim.go.scrollopt
+  vim.api.nvim_win_call(win, function() vim.cmd(command) end)
+  if command ~= 'diffthis' then vim.go.scrollopt = before end
+end
+
+local function set_bar(win, label)
+  vim.wo[win][0].winbar = label:gsub('%%', '%%%%')
+end
+
+-- The rows of config.keys for the windows `where` whose action is in `actions`.
+local function built(where, actions)
+  return vim.tbl_filter(function(key) return actions[key.action] ~= nil end, config.keys(where))
+end
+
+-- What the keys of the panel do.
+local ACTIONS = {
+  open = function(review)
+    local row = review.items[vim.api.nvim_win_get_cursor(0)[1]]
+    if not row then return end
+    local ok, err = M.show(review, row)
+    if not ok then return say(err) end
+    vim.api.nvim_set_current_win(review.new_win)
+  end,
+  close = function(review) M.close(review) end,
+}
+
+-- Maps the keys of the panel, and notes them in `review.keys`.
+local function map_panel(review)
+  review.keys = {}
+  for _, key in ipairs(built('panel', ACTIONS)) do
+    local ok, err = pcall(vim.keymap.set, key.modes, key.lhs, function() ACTIONS[key.action](review) end,
+      { buffer = review.panel_buf, nowait = true, desc = key.desc })
+    if ok then
+      table.insert(review.keys, key)
+    else
+      say(('keys.panel.%s: %s'):format(key.action, sides.printable(tostring(err))))
+    end
+  end
+end
+
+-- Makes the buffer of the panel, with its keys. Returns true, or nil and the
+-- reason.
+local function make_panel(review)
+  local err
+  review.panel_buf, err = scratch(('agent-review://%s/files'):format(review.id))
+  if not review.panel_buf then return nil, err end
+  map_panel(review)
+  return true
+end
+
+-- Puts the panel in its window, if it is not there.
+local function put_panel(review)
+  if vim.api.nvim_win_get_buf(review.panel_win) == review.panel_buf then return end
+  vim.api.nvim_win_set_buf(review.panel_win, review.panel_buf)
+  for name, value in pairs({
+    number = false, relativenumber = false, signcolumn = 'no', foldcolumn = '0', foldenable = false, wrap = false,
+    list = false, spell = false, statuscolumn = '', colorcolumn = '', cursorline = true, winfixwidth = true,
+  }) do
+    vim.wo[review.panel_win][0][name] = value
+  end
+end
+
+-- Writes the panel's lines again.
+local function render(review)
+  local lines, items, open = panel.lines(review)
+  review.items = items
+  set_lines(review.panel_buf, lines)
+  vim.api.nvim_buf_clear_namespace(review.panel_buf, MARKS, 0, -1)
+  if open then
+    vim.api.nvim_buf_set_extmark(review.panel_buf, MARKS, open - 1, 0, { line_hl_group = 'AgentReviewOpenFile' })
+  end
+end
+
+-- Turns diff mode on in both sides.
+local function join(review)
+  diff(review.old_win, 'diffthis')
+  diff(review.new_win, 'diffthis')
+  set_bar(review.old_win, review.old_label)
+  set_bar(review.new_win, review.new_label)
+end
+
+-- Puts `buf` in `win`. An autocommand may report an error although it is
+-- there. Returns true, or nil and the reason.
+local function place(win, buf)
+  local before = vim.api.nvim_win_get_buf(win)
+  local _, err = pcall(vim.api.nvim_win_set_buf, win, buf)
+  if vim.api.nvim_win_get_buf(win) == buf then return true end
+  if not vim.bo[before].modified then return nil, tostring(err) end
+  local name = vim.fs.basename(vim.api.nvim_buf_get_name(before))
+  return nil, sides.printable(name) .. ' has unsaved text; save it first'
+end
+
+-- Puts both sides in their windows, or, when Neovim refuses one, leaves them
+-- as they were.
+local function put(review, old_buf, old_label, new_buf, new_label)
+  -- What leaves a window takes the options it has there along.
+  diff(review.new_win, 'diffoff!')
+  set_bar(review.old_win, '')
+  set_bar(review.new_win, '')
+  local before = vim.api.nvim_win_get_buf(review.new_win)
+  local ok, err = place(review.new_win, new_buf)
+  if ok then
+    ok, err = place(review.old_win, old_buf)
+    if not ok then place(review.new_win, before) end
+  end
+  if ok then
+    review.old_buf, review.old_label, review.new_buf, review.new_label = old_buf, old_label, new_buf, new_label
+  end
+  -- The same file again, when Neovim refused another.
+  if review.old_buf then join(review) end
+  return ok, err
+end
+
+-- Shows no file.
+local function show_nothing(review)
+  local old_buf, err = text_buf(review, 'old', '', {})
+  if not old_buf then return nil, err end
+  local new_buf
+  new_buf, err = text_buf(review, 'new', '', {})
+  if not new_buf then return nil, err end
+  local ok
+  ok, err = put(review, old_buf, 'old', new_buf, 'new')
+  if ok then review.row = nil end
+  render(review)
+  return ok, err
+end
+
+-- Shows `row`. Returns true, or nil and the reason; the file that was open
+-- then stays.
+function M.show(review, row)
+  local shown, note = sides.shown(row)
+  if not shown then return nil, ('%s: %s, not shown'):format(sides.printable(row.path), note) end
+  -- The old side stays the same for a path, but a path can turn into a rename.
+  local key = (row.old_path or '') .. '\0' .. row.path .. '\0' .. row.status
+  local old, new, err
+  old, err = review.olds[key], nil
+  if not old then
+    old, err = sides.old(review.top, review.session, row)
+    if not old then return nil, err end
+    review.olds[key] = old
+  end
+  new, err = sides.new(review.top, review.session, row)
+  if not new then return nil, err end
+
+  local old_buf, new_buf
+  old_buf, err = text_buf(review, 'old', row.old_path or row.path, old)
+  if not old_buf then return nil, err end
+  if new.kind == 'file' then
+    new_buf = file_buf(new.path)
+  else
+    new_buf, err = text_buf(review, review.session.mode == 'staged' and 'staged' or 'new', row.path, new)
+    if not new_buf then return nil, err end
+  end
+  local ok
+  ok, err = put(review, old_buf, old.label, new_buf, new.label)
+  if not ok then return nil, err end
+  review.row = row
+  render(review)
+  return true
+end
+
+-- The first row that can be shown; nil when there is none.
+local function first_shown(rows)
+  for _, row in ipairs(rows) do
+    if sides.shown(row) then return row end
+  end
+end
+
+-- Removes what belonged to `review`, whose tab is closed.
+local function forget(review)
+  reviews[review.tab] = nil
+  for _, buf in pairs(review.bufs) do pcall(vim.api.nvim_buf_delete, buf, { force = true }) end
+  pcall(vim.api.nvim_buf_delete, review.panel_buf, { force = true })
+  if not next(reviews) then
+    vim.go.scrollopt = scrollopt
+  else
+    -- Neovim took the sideways scrolling from the other reviews.
+    vim.opt_global.scrollopt:append('hor')
+  end
+end
+
+-- Closes the tab of `review`. The user's buffers stay, with unsaved text.
+function M.close(review)
+  if reviews[review.tab] ~= review then return end
+  if vim.api.nvim_tabpage_is_valid(review.tab) then
+    -- A file that was never shown elsewhere would take its bar along.
+    set_bar(review.old_win, '')
+    set_bar(review.new_win, '')
+    if #vim.api.nvim_list_tabpages() == 1 then vim.cmd('tabnew') end
+    -- With '!': 'nohidden' would refuse it while there is unsaved text. The
+    -- text stays, in its buffer.
+    vim.cmd(('%dtabclose!'):format(vim.api.nvim_tabpage_get_number(review.tab)))
+  end
+  forget(review)
+end
+
+-- Makes the tab of `review` and its three windows.
+local function make_tab(review)
+  vim.cmd('tabnew')
+  review.tab = vim.api.nvim_get_current_tabpage()
+  local empty = vim.api.nvim_get_current_buf()
+  review.panel_win = vim.api.nvim_get_current_win()
+  vim.cmd('rightbelow vsplit')
+  review.old_win = vim.api.nvim_get_current_win()
+  vim.cmd('rightbelow vsplit')
+  review.new_win = vim.api.nvim_get_current_win()
+  for _, win in ipairs({ review.panel_win, review.old_win, review.new_win }) do
+    -- A floating window that the tab was opened from may have had colours.
+    vim.wo[win].winhighlight = ''
+  end
+  put_panel(review)
+  vim.api.nvim_win_set_width(review.panel_win, config.get('panel_width'))
+  vim.cmd('wincmd =')
+  return empty
+end
+
+-- Opens the review in the folder `dir` of the repository `top` in a tab of
+-- its own, or goes to its tab. Returns true, or nil and the reason.
+function M.open(top, dir)
+  -- Neovim makes no tab and deletes no buffer there.
+  if vim.fn.getcmdwintype() ~= '' then return nil, 'close the command-line window first' end
+  for tab, review in pairs(reviews) do
+    if not vim.api.nvim_tabpage_is_valid(tab) then
+      forget(review)
+    elseif review.dir == dir then
+      vim.api.nvim_set_current_tabpage(tab)
+      return true
+    end
+  end
+  local data, err = session.load(dir)
+  if not data then return nil, err end
+  local rows
+  rows, err = git.changed_files(top, data.mode, data.base_commit)
+  if not rows then return nil, err end
+  local review = {
+    top = top, dir = dir, id = vim.fs.basename(dir), session = data, rows = rows, read_only = read_only(dir),
+    keys = {}, items = {}, bufs = {}, olds = {},
+  }
+  local ok
+  ok, err = make_panel(review)
+  if not ok then return nil, err end
+
+  if not next(reviews) then scrollopt = vim.go.scrollopt end
+  local empty
+  ok, empty = pcall(make_tab, review)
+  if not ok then
+    -- Not all of it may have been made.
+    if review.tab then vim.cmd(('%dtabclose!'):format(vim.api.nvim_tabpage_get_number(review.tab))) end
+    vim.api.nvim_buf_delete(review.panel_buf, { force = true })
+    return nil, tostring(empty)
+  end
+  reviews[review.tab] = review
+  vim.api.nvim_set_hl(0, 'AgentReviewOpenFile', { link = 'Visual', default = true })
+  ok, err = show_nothing(review)
+  local row = first_shown(rows)
+  if ok and row then ok, err = M.show(review, row) end
+  pcall(vim.api.nvim_buf_delete, empty, {})
+  local _, _, line = panel.lines(review)
+  if line then vim.api.nvim_win_set_cursor(review.panel_win, { line, 0 }) end
+  vim.api.nvim_set_current_win(review.new_win)
+  return ok, err
+end
+
+return M

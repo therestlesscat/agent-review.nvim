@@ -287,7 +287,7 @@ function M.newest_open(top)
     if row.state == 'open' then return row.dir end
     err = err or row.error
   end
-  return nil, err or 'no open review session in ' .. top
+  return nil, err or 'no review session to open in ' .. top
 end
 
 -- The mode of the session in `dir` and the number of its comments, or nil

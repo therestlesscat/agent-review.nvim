@@ -1,4 +1,6 @@
 -- The command :AgentReview.
+local git = require('agent_review.git')
+local layout = require('agent_review.ui.layout')
 local session = require('agent_review.session')
 local sides = require('agent_review.ui.sides')
 
@@ -31,6 +33,38 @@ function M.parse(args, bang)
     return nil, 'open takes an id and a repository; a space in its path is written "\\ "'
   end
   return out
+end
+
+-- Opens the review `id` of the repository at `repo`, or the newest open one of
+-- the repository of the current folder. Returns true, or nil and the reason.
+local function open(id, repo)
+  -- Full, so that a ~ is a home folder.
+  local top, err = git.toplevel(repo and vim.fn.fnamemodify(repo, ':p') or vim.fn.getcwd())
+  if not top then return nil, err end
+  local dir
+  if id then dir, err = session.resolve(top, id) else dir, err = session.newest_open(top) end
+  if not dir then return nil, err end
+  return layout.open(top, dir)
+end
+
+local function run(args, bang)
+  local words, err = M.parse(args, bang)
+  if not words then return nil, err end
+  if words.action == 'open' then return open(words.id, words.repo) end
+  local review = layout.current()
+  if not review then return nil, 'no review in this tab' end
+  if words.action == 'refresh' then return nil, 'refresh is not there yet' end
+  layout.close(review)
+  return true
+end
+
+-- Does what :AgentReview was asked for, and says why when it could not: the
+-- first line, as git may have more to say than a message should hold.
+function M.run(args, bang)
+  local called, ok, err = pcall(run, args, bang)
+  if called and ok then return end
+  local message = tostring(called and err or ok):match('^[^\n]*')
+  vim.notify('agent-review: ' .. sides.printable(message), vim.log.levels.ERROR)
 end
 
 return M

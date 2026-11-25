@@ -1,0 +1,729 @@
+-- The review tab (lua/agent_review/ui/layout.lua) and :AgentReview, in a
+-- Neovim of its own.
+local H = dofile('tests/helpers.lua')
+local eq = MiniTest.expect.equality
+
+local child = MiniTest.new_child_neovim()
+
+local T = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      child.restart({ '--cmd', 'set runtimepath^=' .. vim.fn.fnameescape(H.root) })
+      child.lua([[
+        _G.notes = {}
+        vim.notify = function(msg) table.insert(_G.notes, msg) end
+        -- The windows of the review in this tab, by what they are.
+        function _G.wins()
+          local w = vim.api.nvim_tabpage_list_wins(0)
+          return { panel = w[1], old = w[2], new = w[3], count = #w }
+        end
+        function _G.look(name)
+          local win = wins()[name]
+          local buf = vim.api.nvim_win_get_buf(win)
+          return {
+            name = vim.api.nvim_buf_get_name(buf), lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false),
+            diff = vim.wo[win].diff, bar = vim.wo[win].winbar, ft = vim.bo[buf].filetype,
+            modifiable = vim.bo[buf].modifiable, listed = vim.bo[buf].buflisted,
+          }
+        end
+        -- The highlight groups of the diff on each line of a window.
+        function _G.diff_of(name)
+          return vim.api.nvim_win_call(wins()[name], function()
+            local out = {}
+            for n = 1, vim.fn.line('$') do
+              out[n] = vim.fn.synIDattr(vim.fn.diff_hlID(n, 1), 'name')
+            end
+            return out
+          end)
+        end
+        -- Presses the keys in the panel, on the line that has the text.
+        function _G.press(text, keys)
+          vim.api.nvim_set_current_win(wins().panel)
+          vim.fn.cursor(1, 1)
+          vim.fn.search('\\V' .. text, 'cW')
+          vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(keys, true, true, true), 'mx', false)
+        end
+      ]])
+    end,
+    post_once = child.stop,
+  },
+})
+
+local function look(name) return child.lua('return look(...)', { name }) end
+local function diff_of(name) return child.lua('return diff_of(...)', { name }) end
+local function press(text, keys) child.lua('press(...)', { text, keys }) end
+local function notes() return child.lua('local n = _G.notes _G.notes = {} return n') end
+-- The lines of the panel but the foot, which the tests of keys look at.
+local function panel()
+  local lines = look('panel').lines
+  if lines[#lines] == '? help' then lines = vim.list_slice(lines, 1, #lines - 2) end
+  return lines
+end
+local function tabs() return child.fn.tabpagenr('$') end
+
+-- Goes to the review window `name`.
+local function go(name) child.lua('vim.api.nvim_set_current_win(wins()[...])', { name }) end
+
+-- The name of the review window the cursor is in.
+local function where()
+  return child.lua([[
+    for name, win in pairs(wins()) do
+      if win == vim.api.nvim_get_current_win() then return name end
+    end
+  ]])
+end
+
+-- A repository whose files are `before` in its commit and `after` on disk;
+-- false for a file that is gone.
+local function repo(before, after)
+  local top = H.repo()
+  for path, text in pairs(before) do H.write(top .. '/' .. path, text) end
+  H.write(top .. '/.keep', '')
+  H.commit_all(top)
+  for path, text in pairs(after) do
+    if text then H.write(top .. '/' .. path, text) else vim.uv.fs_unlink(top .. '/' .. path) end
+  end
+  return top
+end
+
+-- Creates a session of `top` and returns its id.
+local function session(top, mode, ref)
+  local git = require('agent_review.git')
+  local base = git.base_commit(top, mode or 'worktree', ref)
+  return assert(require('agent_review.session').create(top, {
+    mode = mode or 'worktree', base_ref = ref, base_commit = base, files = {},
+  }))
+end
+
+local function dir_of(top, id) return top .. '/.agent-review/' .. id end
+
+-- A repository with a session, opened in the child; returns both.
+local function opened(before, after, mode)
+  local top = repo(before, after)
+  local id = session(top, mode)
+  child.fn.chdir(top)
+  child.cmd('AgentReview open')
+  eq(notes(), {})
+  return top, id
+end
+
+local TWO = { ['a.lua'] = 'one\ntwo\nthree\n', ['b.lua'] = 'x\n' }
+local TWO_AFTER = { ['a.lua'] = 'one\nTWO\nthree\n', ['b.lua'] = 'y\n' }
+
+-- The options a window of the user must not have from the review.
+local function plain()
+  return child.lua([[
+    local o = vim.wo
+    return { o.diff, o.winbar, o.foldmethod, o.scrollbind, o.cursorbind, o.wrap, o.foldcolumn }
+  ]])
+end
+local PLAIN = { false, '', 'manual', false, false, true, '0' }
+
+-- The number of reviews that are open: each has a panel.
+local function known()
+  return child.lua([[return #vim.tbl_filter(function(buf)
+    return vim.api.nvim_buf_get_name(buf):find('^agent%-review://.*/files$') ~= nil
+  end, vim.api.nvim_list_bufs())]])
+end
+
+-- What is left when the only review is closed: nothing of it.
+local function eq_gone(top)
+  eq({ tabs(), known(), child.o.scrollopt, notes() }, { 1, 0, 'ver,jump', {} })
+  for _, name in ipairs(child.lua('return vim.tbl_map(vim.api.nvim_buf_get_name, vim.api.nvim_list_bufs())')) do
+    eq({ name, vim.startswith(name, 'agent-review://') }, { name, false })
+  end
+  eq(child.lua([[return vim.tbl_filter(function(event)
+    return (event.group_name or ''):find('agent_review', 1, true) ~= nil
+  end, vim.api.nvim_get_autocmds({ event = { 'WinClosed', 'BufEnter' } }))]]), {})
+  -- What went wrong after the command, if anything.
+  eq(child.v.errmsg, '')
+  child.cmd('edit ' .. top .. '/a.lua')
+  eq({ child.wo.diff, child.wo.winbar }, { false, '' })
+end
+
+
+T['open shows the panel and the two sides of the first file'] = function()
+  local top, id = opened(TWO, TWO_AFTER)
+  eq({ tabs(), child.lua_get('wins().count'), where() }, { 2, 3, 'new' })
+  local base = H.git(top, 'rev-parse', 'HEAD'):sub(1, 7)
+  local prefix = 'agent-review://' .. id .. '/'
+  eq(look('panel'), {
+    name = prefix .. 'files', diff = false, bar = '', ft = '', modifiable = false, listed = false,
+    lines = { 'Working tree · 2 files', '', 'M a.lua', 'M b.lua' },
+  })
+  eq(look('old'), {
+    name = prefix .. 'old/a.lua', diff = true, bar = 'old · HEAD ' .. base, ft = 'lua', modifiable = false,
+    listed = false, lines = { 'one', 'two', 'three' },
+  })
+  eq(look('new'), {
+    name = top .. '/a.lua', diff = true, bar = 'new · working tree', ft = 'lua', modifiable = true,
+    listed = true, lines = { 'one', 'TWO', 'three' },
+  })
+  eq({ diff_of('old'), diff_of('new') }, { { '', 'DiffText', '' }, { '', 'DiffText', '' } })
+  eq(child.lua('return vim.api.nvim_win_get_width(wins().panel)'), 32)
+end
+
+T['the panel has the width that was set, and keeps it'] = function()
+  child.lua('require("agent-review").setup({ panel_width = 20 })')
+  child.o.equalalways = false
+  opened(TWO, TWO_AFTER)
+  eq(child.lua('return vim.api.nvim_win_get_width(wins().panel)'), 20)
+  eq(child.lua('return vim.api.nvim_win_get_cursor(wins().panel)[1]'), 3)
+  local old, new = unpack(child.lua('local w = wins() return { vim.api.nvim_win_get_width(w.old), vim.api.nvim_win_get_width(w.new) }'))
+  eq(math.abs(old - new) <= 1, true)
+end
+
+T['the open file is marked in the panel'] = function()
+  opened(TWO, TWO_AFTER)
+  local function marked()
+    return child.lua([[
+      local buf = vim.api.nvim_win_get_buf(wins().panel)
+      local out = {}
+      for _, ns in pairs(vim.api.nvim_get_namespaces()) do
+        for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {})) do
+          table.insert(out, vim.api.nvim_buf_get_lines(buf, mark[2], mark[2] + 1, false)[1] or 'no line')
+        end
+      end
+      return out
+    ]])
+  end
+  eq(marked(), { 'M a.lua' })
+  press('b.lua', '<CR>')
+  eq(marked(), { 'M b.lua' })
+end
+
+T['the sides scroll together'] = function()
+  local lines = {}
+  for n = 1, 200 do lines[n] = 'line ' .. n end
+  local before = table.concat(lines, '\n') .. '\n'
+  opened({ ['a.txt'] = before }, { ['a.txt'] = 'new first\n' .. before:gsub('line 100\n', 'changed\n') })
+  child.cmd('set nofoldenable')
+  child.lua('vim.api.nvim_win_call(wins().old, function() vim.cmd("setlocal nofoldenable") end)')
+  child.type_keys('100', '<C-e>')
+  local function tops() return child.lua('local w = wins() return { vim.fn.line("w0", w.old), vim.fn.line("w0", w.new) }') end
+  eq(tops(), { 100, 101 })
+end
+
+T['guard: the sides are level for a file that was left half way down'] = function()
+  local lines = {}
+  for n = 1, 200 do lines[n] = 'line ' .. n end
+  local before = table.concat(lines, '\n') .. '\n'
+  child.o.diffopt = 'internal,filler,closeoff,context:9999'
+  opened({ ['a.txt'] = before, ['b.txt'] = 'x\n' }, { ['a.txt'] = 'new first\n' .. before, ['b.txt'] = 'y\n' })
+  child.cmd('normal! 150Gzt')
+  press('b.txt', '<CR>')
+  press('a.txt', '<CR>')
+  child.cmd('redraw')
+  local tops = child.lua('local w = wins() return { vim.fn.line("w0", w.old), vim.fn.line("w0", w.new) }')
+  eq({ tops[2] - tops[1], tops[2] > 100, child.fn.line('.') }, { 1, true, 150 })
+end
+
+T['guard: the sides are level for a file that was left half way down before the review'] = function()
+  local lines = {}
+  for n = 1, 200 do lines[n] = 'line ' .. n end
+  local before = table.concat(lines, '\n') .. '\n'
+  child.o.diffopt = 'internal,filler,closeoff,context:9999'
+  local top = repo({ ['a.txt'] = before }, { ['a.txt'] = 'new first\n' .. before })
+  session(top)
+  child.fn.chdir(top)
+  child.cmd('edit a.txt | normal! 150Gzt')
+  child.cmd('enew')
+  child.cmd('AgentReview open')
+  child.cmd('redraw')
+  local tops = child.lua('local w = wins() return { vim.fn.line("w0", w.old), vim.fn.line("w0", w.new) }')
+  eq({ tops[2] - tops[1], tops[2] > 100, child.fn.line('.') }, { 1, true, 150 })
+end
+
+T['the old side cannot be changed'] = function()
+  opened(TWO, TWO_AFTER)
+  child.lua('vim.api.nvim_set_current_win(wins().old)')
+  eq(pcall(child.cmd, 'normal! x'), false)
+  eq(look('old').lines[1], 'one')
+end
+
+T['an added file has an empty left side, a deleted one an empty right side'] = function()
+  local top = opened({ ['gone.lua'] = 'was\n' }, { ['gone.lua'] = false, ['new.lua'] = 'is\n' })
+  press('gone.lua', '<CR>')
+  eq({ look('old').lines, look('new').lines, look('new').bar }, { { 'was' }, { '' }, 'new · deleted' })
+  eq({ look('new').modifiable, look('new').diff, look('old').diff }, { false, true, true })
+  eq(pcall(child.cmd, 'write'), false)
+  eq(vim.uv.fs_stat(top .. '/gone.lua'), nil)
+  press('new.lua', '<CR>')
+  eq({ look('old').lines, look('old').bar, look('new').lines }, { { '' }, 'old · no such file', { 'is' } })
+  eq({ look('old').modifiable, look('old').diff }, { false, true })
+end
+
+T['the fifth file opened shows only its own change'] = function()
+  local before, after = {}, {}
+  for n = 1, 6 do
+    before[n .. '.txt'] = ('a%d\nold\nc%d\n'):format(n, n)
+    after[n .. '.txt'] = ('a%d\nNEW\nc%d\n'):format(n, n)
+  end
+  opened(before, after)
+  for n = 1, 6 do
+    press(n .. '.txt', '<CR>')
+    eq({ n, diff_of('new'), diff_of('old') }, { n, { '', 'DiffText', '' }, { '', 'DiffText', '' } })
+  end
+  eq(notes(), {})
+end
+
+T['a percent sign in a name is text in the bar'] = function()
+  local top = repo({ ['o%{1+1}.txt'] = 'kept\n' }, {})
+  H.git(top, 'mv', 'o%{1+1}.txt', 'new.txt')
+  H.git(top, 'branch', 'ma%{2+2}in')
+  session(top, 'branch', 'ma%{2+2}in')
+  child.fn.chdir(top)
+  child.cmd('AgentReview open')
+  local shown = child.lua([[
+    local win = wins().old
+    return vim.api.nvim_eval_statusline(vim.wo[win].winbar, { winid = win, maxwidth = 200 }).str
+  ]])
+  local base = H.git(top, 'rev-parse', 'HEAD'):sub(1, 7)
+  eq(shown, 'old · ma%{2+2}in, merge-base ' .. base .. ' · o%{1+1}.txt')
+end
+
+T['a file with odd characters in its name opens'] = function()
+  local name = "a b%#*[x]'|\tq.txt"
+  local top = opened({ [name] = 'one\n' }, { [name] = 'two\n' })
+  eq({ look('new').name, look('new').lines, look('old').lines }, { top .. '/' .. name, { 'two' }, { 'one' } })
+end
+
+T['a CRLF file shows only its changed line'] = function()
+  opened({ ['a.txt'] = 'one\r\ntwo\r\n' }, { ['a.txt'] = 'one\r\nTWO\r\n' })
+  eq({ look('old').lines, diff_of('new') }, { { 'one', 'two' }, { '', 'DiffText' } })
+end
+
+T['<CR> opens a file and goes to its new side'] = function()
+  local top = opened(TWO, TWO_AFTER)
+  press('b.lua', '<CR>')
+  eq({ look('new').name, look('old').lines, where() }, { top .. '/b.lua', { 'x' }, 'new' })
+end
+
+T['<CR> on a file that is not shown says so, and on an empty line does nothing'] = function()
+  local top = opened(TWO, { ['a.lua'] = 'ONE\n', ['lo\ngo.png'] = 'x\0' })
+  press('go.png', '<CR>')
+  eq({ notes(), where(), look('new').name }, { { 'agent-review: lo^Jgo.png: binary, not shown' }, 'panel', top .. '/a.lua' })
+  child.fn.cursor(2, 1)
+  child.type_keys('<CR>')
+  eq({ notes(), where(), look('new').name }, { {}, 'panel', top .. '/a.lua' })
+end
+
+T['only files that are not shown leave two empty sides'] = function()
+  opened({}, { ['logo.png'] = 'x\0' })
+  eq({ look('old').lines, look('new').lines, look('new').modifiable }, { { '' }, { '' }, false })
+  eq(panel(), { 'Working tree · 1 file', '', 'Not shown', 'A logo.png  binary' })
+end
+
+T['a file that cannot be shown says why, and the last one stays'] = function()
+  local top = opened(TWO, TWO_AFTER)
+  vim.uv.fs_unlink(top .. '/b.lua')
+  eq(vim.system({ 'mkfifo', top .. '/b.lua' }):wait().code, 0)
+  press('b.lua', '<CR>')
+  eq(notes(), { 'agent-review: ' .. top .. '/b.lua is not a regular file' })
+  eq({ look('new').name, look('old').lines, where() }, { top .. '/a.lua', { 'one', 'two', 'three' }, 'panel' })
+  eq({ look('new').diff, look('old').diff }, { true, true })
+end
+
+T['with nohidden, unsaved text keeps its file and says so'] = function()
+  local top = opened(TWO, TWO_AFTER)
+  child.o.hidden = false
+  child.lua('vim.api.nvim_buf_set_lines(vim.api.nvim_win_get_buf(wins().new), 0, 1, false, { "unsaved" })')
+  press('b.lua', '<CR>')
+  eq(notes(), { 'agent-review: a.lua has unsaved text; save it first' })
+  eq({ look('new').name, look('old').lines[1], where() }, { top .. '/a.lua', 'one', 'panel' })
+  eq({ look('new').diff, look('old').diff, diff_of('new') },
+    { true, true, { 'DiffText', 'DiffText', '' } })
+end
+
+T['a review whose state cannot be told is read-only and says why'] = function()
+  local top = repo(TWO, TWO_AFTER)
+  local id = session(top)
+  H.write(dir_of(top, id) .. '/events.jsonl', 'nonsense\n')
+  child.fn.chdir(top)
+  child.cmd('AgentReview open ' .. id)
+  eq(panel()[2], ('Read-only: %s/events.jsonl is damaged: line 1 is not an event'):format(dir_of(top, id)))
+end
+
+T['the old side is asked of git once'] = function()
+  local top = opened(TWO, TWO_AFTER)
+  press('b.lua', '<CR>')
+  vim.uv.fs_rename(top .. '/.git', top .. '/.gone')
+  press('a.lua', '<CR>')
+  eq({ notes(), look('old').lines }, { {}, { 'one', 'two', 'three' } })
+end
+
+T['a buffer of the review that was wiped out is made again'] = function()
+  opened(TWO, TWO_AFTER)
+  local name = look('old').name
+  press('b.lua', '<CR>')
+  child.cmd('bwipeout ' .. name)
+  press('a.lua', '<CR>')
+  eq({ look('old').name, look('old').lines }, { name, { 'one', 'two', 'three' } })
+end
+
+T['the filetype of the old side is worked out as for a file'] = function()
+  -- By its first line, and by the user's own rules.
+  child.lua([[vim.filetype.add({ extension = { zz = function()
+    return 'zed', function(buf) vim.b[buf].zed = 1 end
+  end } })]])
+  opened({ ['run'] = '#!/bin/bash\nold\n', ['x.zz'] = 'old\n' }, { ['run'] = '#!/bin/bash\nnew\n', ['x.zz'] = 'new\n' })
+  eq({ look('old').ft, look('new').ft }, { 'sh', 'sh' })
+  press('x.zz', '<CR>')
+  eq({ look('old').ft, child.lua('return vim.b[vim.api.nvim_win_get_buf(wins().old)].zed') }, { 'zed', 1 })
+end
+
+T['a modeline in the old side is not read'] = function()
+  opened({ ['a.txt'] = '# vim: ft=lua sw=7 :\n' }, { ['a.txt'] = 'x\n' })
+  eq({ look('old').ft, child.lua('return vim.bo[vim.api.nvim_win_get_buf(wins().old)].shiftwidth') }, { 'text', 8 })
+end
+
+T['a review with the id of one that is open says so'] = function()
+  local top, id = opened(TWO, TWO_AFTER)
+  local other = repo(TWO, TWO_AFTER)
+  vim.uv.fs_rename(dir_of(other, session(other)), dir_of(other, id))
+  child.cmd('AgentReview open ' .. other)
+  eq({ notes(), tabs() }, { { 'agent-review: there is a buffer agent-review://' .. id .. '/files already' }, 2 })
+  eq({ look('new').name, panel()[1] }, { top .. '/a.lua', 'Working tree · 2 files' })
+end
+
+T['buffers that a restored session left are no obstacle'] = function()
+  local top = repo(TWO, TWO_AFTER)
+  local id = session(top)
+  child.fn.chdir(top)
+  for _, name in ipairs({ 'files', 'old/a.lua' }) do
+    child.lua('vim.fn.bufload(vim.fn.bufadd(...))', { 'agent-review://' .. id .. '/' .. name })
+  end
+  child.cmd('AgentReview open')
+  eq({ notes(), look('old').lines, panel()[1] }, { {}, { 'one', 'two', 'three' }, 'Working tree · 2 files' })
+end
+
+T['a review whose tab went away unnoticed can be opened again'] = function()
+  opened(TWO, TWO_AFTER)
+  child.cmd('noautocmd tabclose')
+  child.cmd('AgentReview open')
+  eq({ notes(), tabs(), look('new').diff }, { {}, 2, true })
+end
+
+T['a buffer of the review that was deleted by its number is no file when it is shown again'] = function()
+  opened(TWO, TWO_AFTER)
+  local buf = child.fn.bufnr(look('old').name)
+  press('b.lua', '<CR>')
+  child.cmd('bdelete ' .. buf)
+  press('a.lua', '<CR>')
+  eq({ look('old').lines, child.lua('return vim.bo[vim.api.nvim_win_get_buf(wins().old)].buftype') },
+    { { 'one', 'two', 'three' }, 'nofile' })
+  eq(pcall(child.cmd, 'wall'), true)
+end
+
+T['a split on a file that was shown before does not join the diff'] = function()
+  opened(TWO, TWO_AFTER)
+  press('b.lua', '<CR>')
+  child.cmd('botright split a.lua')
+  eq(plain(), PLAIN)
+  eq({ diff_of('new'), diff_of('old') }, { { 'DiffText' }, { 'DiffText' } })
+end
+
+T['a split of a diff window stays in the diff until the next file is opened'] = function()
+  opened(TWO, TWO_AFTER)
+  child.cmd('split')
+  local win = child.api.nvim_get_current_win()
+  eq(child.wo.diff, true)
+  press('b.lua', '<CR>')
+  eq(child.lua('return vim.wo[...].diff', { win }), false)
+  eq(diff_of('old'), { 'DiffText' })
+end
+
+T['an old side that cannot change leaves both sides as they were'] = function()
+  local top = opened(TWO, TWO_AFTER)
+  go('old')
+  child.cmd('edit other.txt')
+  child.api.nvim_buf_set_lines(0, 0, -1, false, { 'unsaved' })
+  child.o.hidden = false
+  press('b.lua', '<CR>')
+  eq({ notes(), look('new').name, look('old').lines },
+    { { 'agent-review: other.txt has unsaved text; save it first' }, top .. '/a.lua', { 'unsaved' } })
+end
+
+T['a file with a swap file says so'] = function()
+  local top = repo(TWO, TWO_AFTER)
+  session(top)
+  local swaps = H.tmpdir()
+  -- Left by a Neovim that was killed.
+  local dead = vim.system({ vim.v.progpath, '--clean', '--headless', '--cmd', 'set directory=' .. swaps,
+    '-c', 'edit ' .. top .. '/a.lua', '-c', 'call setline(1, "lost") | preserve | call writefile([], "' .. swaps .. '/ready")' },
+    { env = { NVIM_LOG_FILE = '/dev/null' } })
+  eq(vim.wait(5000, function() return vim.uv.fs_stat(swaps .. '/ready') ~= nil end, 20), true)
+  dead:kill('sigkill')
+  dead:wait()
+  child.fn.chdir(top)
+  child.o.directory = swaps
+  child.o.swapfile = true
+  child.o.updatecount = 200
+  child.cmd('AgentReview open')
+  eq({ notes(), look('new').lines }, {
+    { 'agent-review: a.lua has a swap file: another Neovim has it open, or left unsaved text' }, { 'one', 'TWO', 'three' },
+  })
+end
+
+T['the mark of the open file has a colour, which is the user\'s own if there is one'] = function()
+  opened(TWO, TWO_AFTER)
+  eq(child.api.nvim_get_hl(0, { name = 'AgentReviewOpenFile' }).link, 'Visual')
+  child.cmd('AgentReview close')
+  child.cmd('highlight! link AgentReviewOpenFile Error')
+  child.cmd('AgentReview open')
+  eq(child.api.nvim_get_hl(0, { name = 'AgentReviewOpenFile' }).link, 'Error')
+end
+
+T['the options of the panel stay with it'] = function()
+  child.o.number = true
+  opened(TWO, TWO_AFTER)
+  go('panel')
+  eq({ child.wo.wrap, child.wo.winfixwidth }, { false, true })
+  child.cmd('enew')
+  eq({ child.wo.number, child.wo.wrap, child.wo.cursorline }, { true, true, false })
+end
+
+T['an error while a file is read does not keep it from showing'] = function()
+  local top = repo(TWO, TWO_AFTER)
+  session(top)
+  child.fn.chdir(top)
+  child.cmd('autocmd BufReadPost * throw "oops"')
+  child.cmd('AgentReview open')
+  eq({ notes(), look('new').lines, look('new').diff }, { {}, { 'one', 'TWO', 'three' }, true })
+end
+
+T['an error of an autocommand when a file comes into its window does not keep it from showing'] = MiniTest.new_set({
+  parametrize = { { 'BufEnter' }, { 'BufWinEnter' } },
+})
+T['an error of an autocommand when a file comes into its window does not keep it from showing']['on'] = function(event)
+  local top = opened(TWO, TWO_AFTER)
+  child.cmd('autocmd ' .. event .. ' *.lua throw "oops"')
+  press('b.lua', '<CR>')
+  eq({ look('new').name, look('old').lines, look('new').diff, look('old').diff, notes() },
+    { top .. '/b.lua', { 'x' }, true, true, {} })
+end
+
+T['a side that may not change its buffer says so'] = MiniTest.new_set({ parametrize = { { 'old' }, { 'new' } } })
+T['a side that may not change its buffer says so']['in'] = function(name)
+  local top = opened(TWO, TWO_AFTER)
+  child.lua('vim.wo[wins()[...]].winfixbuf = true', { name })
+  press('b.lua', '<CR>')
+  local said = notes()
+  eq({ #said, said[1]:find('winfixbuf', 1, true) ~= nil }, { 1, true })
+  eq({ look('new').name, look('old').lines[1], look('new').diff }, { top .. '/a.lua', 'one', true })
+end
+
+T['where no tab can be made, nothing is left'] = function()
+  local top = repo(TWO, TWO_AFTER)
+  session(top)
+  child.fn.chdir(top)
+  -- In the command-line window.
+  child.type_keys('q:')
+  child.cmd('AgentReview open')
+  eq({ notes(), tabs() }, { { 'agent-review: close the command-line window first' }, 1 })
+  child.cmd('quit')
+  -- No room for three windows.
+  child.o.winwidth = 30
+  child.o.winminwidth = 30
+  child.cmd('AgentReview open')
+  eq({ #notes(), tabs() }, { 1, 1 })
+  child.o.winminwidth = 1
+  child.cmd('AgentReview open')
+  eq({ notes(), child.lua_get('wins().count') }, { {}, 3 })
+end
+
+T['a failure opens no tab'] = function()
+  local top = repo(TWO, TWO_AFTER)
+  local id = session(top)
+  child.fn.chdir(top)
+  -- A commit that is not there.
+  local file = dir_of(top, id) .. '/session.json'
+  local data = vim.json.decode(H.read(file))
+  data.base_commit = ('0'):rep(40)
+  H.write(file, vim.json.encode(data))
+  child.cmd('AgentReview open')
+  local said = notes()
+  eq({ #said, vim.startswith(said[1], 'agent-review: fatal: '), tabs() }, { 1, true, 1 })
+  H.write(file, 'nonsense')
+  child.cmd('AgentReview open')
+  eq({ notes(), tabs() }, { { 'agent-review: ' .. file .. ' is damaged: not a JSON object with a version' }, 1 })
+  eq(#child.api.nvim_list_bufs(), 1)
+end
+
+T['open finds the newest open review, or the one that is named'] = function()
+  local top = repo(TWO, TWO_AFTER)
+  local first, second = session(top), session(top)
+  H.write(top .. '/sub/x', '')
+  child.fn.chdir(top .. '/sub')
+  child.cmd('AgentReview open')
+  eq(look('panel').name, 'agent-review://' .. second .. '/files')
+  child.cmd('AgentReview open ' .. first)
+  eq({ look('panel').name, tabs() }, { 'agent-review://' .. first .. '/files', 3 })
+end
+
+T['open finds a repository that is named'] = function()
+  local top = repo(TWO, TWO_AFTER)
+  local id = session(top)
+  local spaced = H.tmpdir() .. '/a b'
+  vim.uv.fs_symlink(top, spaced)
+  child.fn.chdir(H.tmpdir())
+  child.cmd('AgentReview open ' .. spaced:gsub(' ', '\\ '))
+  eq({ look('panel').name, look('new').lines[2], notes() }, { 'agent-review://' .. id .. '/files', 'TWO', {} })
+  child.cmd('AgentReview close')
+  child.lua('vim.env.HOME = ...', { vim.fs.dirname(spaced) })
+  child.cmd([[AgentReview open ]] .. id .. [[ ~/a\ b]])
+  eq({ look('panel').name, notes() }, { 'agent-review://' .. id .. '/files', {} })
+end
+
+T['open says what it did not find'] = function()
+  local top = repo(TWO, TWO_AFTER)
+  child.fn.chdir(top)
+  child.cmd('AgentReview open')
+  child.cmd('AgentReview open 20200101-000000')
+  local outside = H.tmpdir()
+  child.fn.chdir(outside)
+  child.cmd('AgentReview open')
+  local said = notes()
+  eq({ said[1], said[2], #said }, {
+    'agent-review: no review session to open in ' .. top,
+    "agent-review: no review session '20200101-000000' in " .. top, 3,
+  })
+  eq(said[3]:find('git cannot use ' .. outside, 1, true) ~= nil, true)
+  eq(tabs(), 1)
+end
+
+T['opening a review twice goes to its tab'] = function()
+  local top, id = opened(TWO, TWO_AFTER)
+  child.cmd('tabfirst')
+  child.cmd('AgentReview open')
+  eq({ tabs(), child.fn.tabpagenr() }, { 2, 2 })
+  child.cmd('tabfirst')
+  child.cmd('AgentReview open ' .. id .. ' ' .. top)
+  eq({ tabs(), child.fn.tabpagenr(), notes() }, { 2, 2, {} })
+end
+
+T['two reviews, closed in either order, leave scrollopt as it was'] = MiniTest.new_set({
+  parametrize = { { 'ver,jump', 1 }, { 'ver,jump', 2 }, { 'ver,jump,hor', 1 }, { 'ver,hor', 2 } },
+})
+T['two reviews, closed in either order, leave scrollopt as it was']['with'] = function(value, first)
+  local top = repo(TWO, TWO_AFTER)
+  local ids = { session(top), session(top) }
+  child.fn.chdir(top)
+  child.o.scrollopt = value
+  for _, id in ipairs(ids) do child.cmd('AgentReview open ' .. id) end
+  eq(child.o.scrollopt:find('hor', 1, true) ~= nil, true)
+  child.cmd('AgentReview open ' .. ids[first])
+  child.cmd('AgentReview close')
+  child.cmd('AgentReview open ' .. ids[3 - first])
+  child.cmd('AgentReview close')
+  eq({ child.o.scrollopt, tabs() }, { value, 1 })
+  -- And again, with another value.
+  child.o.scrollopt = 'jump'
+  child.cmd('AgentReview open')
+  child.cmd('AgentReview close')
+  eq(child.o.scrollopt, 'jump')
+end
+
+T['closing the first of two leaves sideways scrolling to the other'] = function()
+  local top = repo(TWO, TWO_AFTER)
+  local ids = { session(top), session(top) }
+  child.fn.chdir(top)
+  for _, id in ipairs(ids) do child.cmd('AgentReview open ' .. id) end
+  child.cmd('AgentReview close')
+  eq({ tabs(), child.o.scrollopt }, { 2, 'ver,jump,hor' })
+end
+
+T['closing keeps the unsaved text of the open file, with nohidden too'] = function()
+  local top = opened(TWO, TWO_AFTER)
+  child.o.hidden = false
+  child.api.nvim_buf_set_lines(0, 0, 1, false, { 'unsaved' })
+  child.cmd('AgentReview close')
+  eq({ notes(), tabs() }, { {}, 1 })
+  local buf = child.fn.bufnr(top .. '/a.lua')
+  eq({ child.api.nvim_buf_get_lines(buf, 0, 1, false), child.api.nvim_get_option_value('modified', { buf = buf }) },
+    { { 'unsaved' }, true })
+end
+
+T['closing leaves what the user had'] = function()
+  local top = repo(TWO, TWO_AFTER)
+  session(top)
+  child.fn.chdir(top)
+  child.cmd('edit a.lua | setlocal nowrap foldcolumn=1')
+  local before = child.lua('return vim.tbl_map(vim.api.nvim_buf_get_name, vim.api.nvim_list_bufs())')
+  child.cmd('AgentReview open')
+  child.lua('vim.api.nvim_buf_set_lines(vim.api.nvim_win_get_buf(wins().new), 0, 1, false, { "unsaved" })')
+  press('b.lua', '<CR>')
+  child.o.hidden = false
+  press('b.lua', 'q')
+  eq({ tabs(), notes() }, { 1, {} })
+  local after = child.lua('return vim.tbl_map(vim.api.nvim_buf_get_name, vim.api.nvim_list_bufs())')
+  eq(after, vim.list_extend(before, { top .. '/b.lua' }))
+  eq(child.api.nvim_buf_get_lines(0, 0, 1, false), { 'unsaved' })
+  eq({ child.bo.modified, child.wo.wrap, child.wo.foldcolumn, child.wo.diff, child.wo.winbar },
+    { true, false, '1', false, '' })
+end
+
+T['a file that was first seen in the review opens as any other'] = function()
+  local top = opened(TWO, TWO_AFTER)
+  press('b.lua', '<CR>')
+  child.cmd('AgentReview close')
+  for _, path in ipairs({ 'a.lua', 'b.lua' }) do
+    child.cmd('edit ' .. top .. '/' .. path)
+    eq({ path, child.wo.diff, child.wo.winbar, child.wo.foldmethod, child.wo.scrollbind, child.wo.cursorbind,
+      child.wo.wrap, child.wo.foldcolumn }, { path, false, '', 'manual', false, false, true, '0' })
+    eq(child.fn.diff_hlID(2, 1), 0)
+  end
+end
+
+T['closing the only tab leaves an empty one'] = function()
+  opened(TWO, TWO_AFTER)
+  child.cmd('tabonly')
+  child.cmd('AgentReview close')
+  eq({ tabs(), child.fn.winnr('$'), child.fn.bufname(), notes() }, { 1, 1, '', {} })
+end
+
+T['opening from a floating window takes none of its colours'] = function()
+  local top = repo(TWO, TWO_AFTER)
+  session(top)
+  child.fn.chdir(top)
+  child.lua([[
+    local win = vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), true,
+      { relative = 'editor', row = 1, col = 1, width = 20, height = 5, style = 'minimal' })
+    vim.wo[win].winhighlight = 'Normal:Error'
+  ]])
+  child.cmd('AgentReview open')
+  eq(child.lua([[
+    local w = wins()
+    return { vim.wo[w.panel].winhighlight, vim.wo[w.old].winhighlight, vim.wo[w.new].winhighlight }
+  ]]), { '', '', '' })
+  eq(child.lua('return vim.wo[wins().new].number'), child.go.number)
+end
+
+T['a key of the panel works on the line of the window it is pressed in'] = function()
+  local top = opened(TWO, TWO_AFTER)
+  go('panel')
+  child.cmd('split | call search("b.lua")')
+  child.type_keys('<CR>')
+  eq(child.api.nvim_buf_get_name(0), top .. '/b.lua')
+end
+
+T['only keys whose action is built are mapped'] = function()
+  opened(TWO, TWO_AFTER)
+  eq(child.lua([[
+    local out = {}
+    for _, map in ipairs(vim.api.nvim_buf_get_keymap(vim.api.nvim_win_get_buf(wins().panel), 'n')) do
+      table.insert(out, map.lhs)
+    end
+    table.sort(out)
+    return out
+  ]]), { '<CR>', 'q' })
+  -- The start of another mapping does not hold one back.
+  child.cmd('nnoremap qq x')
+  eq(child.lua([[return vim.api.nvim_win_call(wins().panel, function()
+    return vim.fn.maparg('q', 'n', false, true).nowait
+  end)]]), 1)
+  -- And on no other buffer.
+  eq(child.lua('return #vim.api.nvim_buf_get_keymap(vim.api.nvim_win_get_buf(wins().old), "n")'), 0)
+end
+
+return T

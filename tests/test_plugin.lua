@@ -1,4 +1,4 @@
--- The plugin's skeleton: the :AgentReview command, before sessions exist.
+-- The command :AgentReview, before there is a review.
 local H = dofile('tests/helpers.lua')
 local eq = MiniTest.expect.equality
 
@@ -24,14 +24,25 @@ T[':AgentReview exists'] = function()
   eq(child.fn.exists(':AgentReview'), 2)
 end
 
-T[':AgentReview says when there is no session'] = function()
+T[':AgentReview says what it can be asked for'] = function()
   start()
   child.cmd('AgentReview')
-  child.cmd('AgentReview open')
-  local warn = child.lua_get('vim.log.levels.WARN')
+  child.cmd('AgentReview opne')
+  local err = child.lua_get('vim.log.levels.ERROR')
+  local usage = 'use :AgentReview open [id] [repository], :AgentReview close or :AgentReview refresh'
   eq(child.lua_get('_G.notes'), {
-    { 'agent-review: no review session to open', warn },
-    { 'agent-review: no review session to open', warn },
+    { 'agent-review: ' .. usage, err },
+    { "agent-review: there is no 'opne': " .. usage, err },
+  })
+end
+
+T[':AgentReview open says when there is no session'] = function()
+  start()
+  local top = H.repo()
+  child.fn.chdir(top)
+  child.cmd('AgentReview open')
+  eq(child.lua_get('_G.notes'), {
+    { 'agent-review: no review session to open in ' .. top, child.lua_get('vim.log.levels.ERROR') },
   })
 end
 

@@ -814,7 +814,7 @@ end
 
 T['newest_open passes over sessions that are over'] = function()
   local top = changed_repo()
-  eq({ S().newest_open(top) }, { nil, 'no open review session in ' .. top })
+  eq({ S().newest_open(top) }, { nil, 'no review session to open in ' .. top })
   local open = start(top)
   local function over(id, file, text)
     vim.fn.mkdir(dir_of(top, id), 'p')
