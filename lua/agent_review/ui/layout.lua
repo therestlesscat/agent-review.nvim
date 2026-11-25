@@ -2,6 +2,7 @@
 -- Neovim's own diff mode.
 local config = require('agent_review.config')
 local git = require('agent_review.git')
+local keys = require('agent_review.ui.keys')
 local panel = require('agent_review.ui.panel')
 local session = require('agent_review.session')
 local sides = require('agent_review.ui.sides')
@@ -121,6 +122,36 @@ local function built(where, actions)
   return vim.tbl_filter(function(key) return actions[key.action] ~= nil end, config.keys(where))
 end
 
+-- Shows the file `by` rows on from the open one, among those that can be
+-- shown. The cursor stays on its side.
+local function step(review, by)
+  if not review then return end
+  local rows = vim.tbl_filter(function(row) return (sides.shown(row)) end, review.rows)
+  local at = 0
+  for n, row in ipairs(rows) do
+    if review.row and row.path == review.row.path then at = n end
+  end
+  local row = rows[at + by]
+  if not row then return say(('this is the %s file'):format(by > 0 and 'last' or 'first')) end
+  local ok, err = M.show(review, row)
+  if not ok then say(err) end
+end
+
+-- What the keys of the diff windows do, in the review of the current tab.
+local DIFF_ACTIONS = {
+  next_file = function() step(M.current(), 1) end,
+  prev_file = function() step(M.current(), -1) end,
+}
+
+-- Puts the keys of the diff windows where the cursor is now, or takes them off.
+local function sync_keys()
+  local review, win = M.current(), vim.api.nvim_get_current_win()
+  local buf = vim.api.nvim_get_current_buf()
+  local there = review and (win == review.old_win and buf == review.old_buf
+    or win == review.new_win and buf == review.new_buf)
+  if there then keys.attach(buf, 'diff', DIFF_ACTIONS) else keys.detach() end
+end
+
 -- What the keys of the panel do.
 local ACTIONS = {
   open = function(review)
@@ -135,6 +166,12 @@ local ACTIONS = {
     if not ok then say(err) end
   end,
   close = function(review) M.close(review) end,
+  help = function(review)
+    keys.help(vim.api.nvim_get_current_win(), {
+      { title = 'File panel', keys = review.keys },
+      { title = 'Old and new side', keys = built('diff', DIFF_ACTIONS) },
+    })
+  end,
 }
 
 -- Maps the keys of the panel, and notes them in `review.keys`.
@@ -342,6 +379,7 @@ end
 local function forget(review)
   reviews[review.tab] = nil
   vim.api.nvim_del_augroup_by_id(review.group)
+  sync_keys()
   for _, buf in pairs(review.bufs) do pcall(vim.api.nvim_buf_delete, buf, { force = true }) end
   pcall(vim.api.nvim_buf_delete, review.panel_buf, { force = true })
   if not next(reviews) then
@@ -379,8 +417,15 @@ local function watch(review)
   vim.api.nvim_create_autocmd('BufEnter', { group = review.group, callback = function()
     tidy('BufEnter')
     check_sides(review)
+    -- Later: it may be a window that Neovim looks into for a moment, as
+    -- when a side is put in from the panel.
+    vim.schedule(sync_keys)
   end })
-  vim.api.nvim_create_autocmd('WinEnter', { group = review.group, callback = function() tidy('WinEnter') end })
+  vim.api.nvim_create_autocmd('WinEnter', { group = review.group, callback = function()
+    tidy('WinEnter')
+    sync_keys()
+  end })
+  vim.api.nvim_create_autocmd('WinLeave', { group = review.group, callback = keys.detach })
 end
 
 -- Makes the tab of `review` and its three windows.
