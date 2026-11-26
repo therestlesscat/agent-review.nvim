@@ -234,6 +234,16 @@ T['panel_width is a whole number of 10 or more'] = function()
   end
 end
 
+T['float_max_height is a whole number of 3 or more'] = function()
+  eq({ setup('{}'), get('float_max_height') }, { {}, 12 })
+  eq({ setup('{ float_max_height = 3 }'), get('float_max_height') }, { {}, 3 })
+  for _, value in ipairs({ '2', '4.5', '"8"', 'true', '1/0', '0/0' }) do
+    eq({ value, setup('{ float_max_height = ' .. value .. ' }') },
+      { value, { 'agent-review: float_max_height must be a whole number of 3 or more' } })
+    eq(get('float_max_height'), 12)
+  end
+end
+
 T['a table given to setup can change afterwards'] = function()
   child.lua([[
     local list = { 'Z' }

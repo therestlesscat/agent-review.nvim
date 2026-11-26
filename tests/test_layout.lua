@@ -466,7 +466,7 @@ T['the filetype of the old side is worked out as for a file'] = function()
   child.lua([[vim.filetype.add({ extension = { zz = function()
     return 'zed', function(buf) vim.b[buf].zed = 1 end
   end } })]])
-  opened({ ['run'] = '#!/bin/bash\nold\n', ['x.zz'] = 'old\n' }, { ['run'] = '#!/bin/bash\nnew\n', ['x.zz'] = 'new\n' })
+  opened({ ['launch'] = '#!/bin/bash\nold\n', ['x.zz'] = 'old\n' }, { ['launch'] = '#!/bin/bash\nnew\n', ['x.zz'] = 'new\n' })
   eq({ look('old').ft, look('new').ft }, { 'sh', 'sh' })
   press('x.zz', '<CR>')
   eq({ look('old').ft, child.lua('return vim.b[vim.api.nvim_win_get_buf(wins().old)].zed') }, { 'zed', 1 })

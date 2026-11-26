@@ -37,6 +37,11 @@ local OTHERS = {
     ok = function(n) return type(n) == 'number' and n >= 10 and n < math.huge and n == math.floor(n) end,
     must = 'a whole number of 10 or more',
   },
+  float_max_height = {
+    default = 12,
+    ok = function(n) return type(n) == 'number' and n >= 3 and n < math.huge and n == math.floor(n) end,
+    must = 'a whole number of 3 or more',
+  },
 }
 
 -- What was set: the keys of an action by its name, such as diff.send, and the
