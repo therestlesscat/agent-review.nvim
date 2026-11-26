@@ -54,7 +54,8 @@ independently.
 - **Neovim** - <https://github.com/neovim/neovim> (Apache-2.0, parts under
   the Vim license). Learned from its source of `vim.system`: which releases
   turn the environment given with `clear_env` into the form a process needs,
-  which `lua/agent_review/process_env.lua` goes by.
+  which `lua/agent_review/process_env.lua` goes by, and that the `timeout`
+  option of `vim.system` sends TERM, while `SystemObj:wait(ms)` sends KILL.
 - **mini.test** - <https://github.com/nvim-mini/mini.test> (MIT), part of
   mini.nvim. The test framework of this project; it is fetched by
   `tests/run` and is not part of the plugin. Learned from its documentation:

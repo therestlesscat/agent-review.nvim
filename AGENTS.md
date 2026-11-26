@@ -211,7 +211,9 @@ below).
   tokens; build reviews 1 to 6 minutes and 62 to 135 k; short re-reviews 40
   to 130 s and 63 to 85 k. A build review that ran a command which waits took
   13 minutes, so such a review is split, by the size of its runs and not of
-  its diff. For other work, the model measured on an earlier project:
+  its diff. Commit 7, on 2026-11-25: a plan review took 7 minutes and 165 k;
+  build reviews of 1,000 to 2,300 lines of diff took 9 to 17 minutes and 139
+  to 188 k each. For other work, the model measured on an earlier project:
   - about 76 s to start;
   - 3.7 s per turn;
   - 6.5 s per 1,000 tokens it writes, thinking included.
@@ -254,7 +256,15 @@ below).
     for, not from the plan. Over about 600, the ask says so and why.
   - Tests are about 70 % of a part (950 of 1,311 lines in 4d and 4e, 414 of
     599 in 6a), and a plan's estimate has been low: 420 became 642, 550
-    became 669, 430 became 599. A part is cut with that in mind.
+    became 669, 430 became 599. Commit 7, planned at 550 lines, landed as
+    4,384 in ten commits; its part 7d became 1,166 against 600 (729 of them
+    tests), and 7f 669 against 350. A part is cut with that in mind.
+  - A group of parts that is reviewed together is cut into commits from
+    trees. Each part's state is built in a copy and the suite run on it on
+    all five Neovims; its tree is written with a temporary index
+    (`GIT_INDEX_FILE`), and each is committed with `git read-tree <tree>` and
+    `git commit`, so the hooks run. The Windows drive shows every file as
+    executable: each file's mode is taken from the base commit.
   - A change that only moves or renames, without changing what anything
     does, is a commit of its own.
   - A round found while building (a review's fixes, a redesign) is planned
@@ -310,6 +320,22 @@ below).
   delete a folder that also held the user's own comments.
 - **A `vim.system` call with `clear_env` takes its `env` from
   `process_env.exact()`.** A plain table works only from Neovim 0.11.3.
+- **A `vim.system` call that may wait on another process is ended with
+  `SystemObj:wait(ms)`, not the `timeout` option.** The option sends TERM,
+  which a Neovim that never answers ignores; `wait(ms)` sends KILL
+  (`lua/vim/_system.lua`, 0.10 and 0.11).
+- **A window-local option set in a review window follows its buffer** into
+  the user's next window, also after the review closes: Neovim gives a buffer
+  the options it last had. They are taken off (`diffoff`, an empty bar)
+  before a buffer leaves a review window.
+- **The repository is never tidied with git commands that rewrite the work
+  tree or the index** (`stash`, `checkout --`, `reset`): the file that was
+  made is deleted. One `git stash`, run to drop a test file, held the whole
+  staged group, which came back identical only by luck.
+- **In a mini.test `pre_case` hook, `H.tmpdir()` and `H.repo()` are removed
+  when the hook ends** (`MiniTest.finally` runs then). They are made in the
+  case; `tests/test_keys.lua` and `tests/test_lock.lua` wrap each case for
+  it.
 - **In Lua, `ok, err = a and f()` keeps one value and drops the error.** Call
   `f()` by itself.
 - **Leave nothing running.** Kill any server, watcher, headless Neovim or
