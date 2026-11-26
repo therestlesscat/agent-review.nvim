@@ -913,6 +913,43 @@ function M.refresh(review)
   return true
 end
 
+-- Fills the quickfix list with every thread of `review`, in order of file
+-- and line, lost ones at their last place on record. A thread on the new side
+-- jumps to its lines; one on the old side, or in a staged review, names its
+-- path and line instead: the old version, and the index, are files only
+-- while the review shows them. Returns true.
+function M.comments(review)
+  local list = {}
+  for _, t in ipairs(review.threads) do
+    local at = review.places[t.id]
+    table.insert(list, { thread = t, at = at or t.first, lost = not at })
+  end
+  local function number(id) return tonumber(id:sub(2)) end
+  table.sort(list, function(a, b)
+    if a.at.path ~= b.at.path then return a.at.path < b.at.path end
+    if a.at.line ~= b.at.line then return a.at.line < b.at.line end
+    return number(a.thread.id) < number(b.thread.id)
+  end)
+  local items = {}
+  for _, entry in ipairs(list) do
+    local t, at = entry.thread, entry.at
+    local text = ('%s %s · %s%s: %s'):format(t.id, t.first.kind, t.state, entry.lost and ' · lost' or '',
+      vim.split(t.first.body, '\n')[1])
+    if at.side == 'new' and review.session.mode ~= 'staged' then
+      table.insert(items, {
+        filename = review.top .. '/' .. at.path, lnum = at.line, end_lnum = at.line_end, text = sides.printable(text),
+      })
+    else
+      local where = at.side == 'old' and 'old side' or 'staged'
+      table.insert(items, { text = sides.printable(('%s:%d · %s · %s'):format(at.path, at.line, where, text)) })
+    end
+  end
+  vim.fn.setqflist({}, ' ', { title = 'agent-review: comments', items = items })
+  vim.notify(('agent-review: %d %s in the quickfix list'):format(#items, #items == 1 and 'comment' or 'comments'),
+    vim.log.levels.INFO)
+  return true
+end
+
 -- Gives up the lock of `review`. The lock file stays, for `status`.
 local function release(review)
   if review.token then files.release_lock(lock_path(review), review.token) end

@@ -23,16 +23,18 @@ T['open! takes the review over, written either way'] = function()
   eq(parse({ 'open', ID }, true), { { action = 'open', id = ID, force = true } })
   eq(parse({ 'open!', ID }), { { action = 'open', id = ID, force = true } })
   eq(parse({ 'open!' }, true), { { action = 'open', force = true } })
-  eq(parse({ 'close!' }), { nil, "there is no 'close!': " .. 'use :AgentReview open [id] [repository], :AgentReview close or :AgentReview refresh' })
+  eq(parse({ 'close!' }), { nil, "there is no 'close!': " .. 'use :AgentReview open [id] [repository], :AgentReview close, :AgentReview refresh or :AgentReview comments' })
 end
 
 T['close and refresh'] = function()
   eq(parse({ 'close' }, false), { { action = 'close', force = false } })
   eq(parse({ 'refresh' }), { { action = 'refresh', force = false } })
+  eq(parse({ 'comments' }), { { action = 'comments', force = false } })
+  eq(parse({ 'comments', 'x' }), { nil, 'comments takes no more words' })
 end
 
 T['anything else is refused'] = function()
-  local usage = 'use :AgentReview open [id] [repository], :AgentReview close or :AgentReview refresh'
+  local usage = 'use :AgentReview open [id] [repository], :AgentReview close, :AgentReview refresh or :AgentReview comments'
   eq(parse({}), { nil, usage })
   eq(parse({}, true), { nil, usage })
   eq(parse({ 'opne' }), { nil, "there is no 'opne': " .. usage })
