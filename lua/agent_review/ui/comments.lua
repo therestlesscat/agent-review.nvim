@@ -1,9 +1,15 @@
 -- The comment window: a floating window under the lines of a diff window, in
 -- which a change request or a question is written. One is open at a time.
+local anchor = require('agent_review.anchor')
 local config = require('agent_review.config')
+local marks = require('agent_review.ui.marks')
 local sides = require('agent_review.ui.sides')
 
 local M = {}
+
+-- The lines a comment is written on are marked in this namespace, which no
+-- draw of the threads clears, so that the comment is saved where they are.
+local NS = vim.api.nvim_create_namespace('agent_review_comment')
 
 local KINDS = { change = 'change request', question = 'question' }
 local OTHER = { change = 'question', question = 'change' }
@@ -65,18 +71,74 @@ end
 local function close(state)
   state.done = true
   if open == state then open = nil end
+  -- Saved by <C-s> in insert mode: the diff window is not typed in.
+  if vim.api.nvim_get_current_win() == state.win then vim.cmd('stopinsert') end
   if vim.api.nvim_win_is_valid(state.win) then pcall(vim.api.nvim_win_close, state.win, true) end
+  pcall(vim.api.nvim_buf_del_extmark, state.target, NS, state.mark)
   -- Deleted, not cleared: the next window makes the group again, with another
   -- id, so a close put off from this one cannot take its autocommands.
   pcall(vim.api.nvim_del_augroup_by_id, state.group)
 end
 
+-- Where the lines of the comment of `state` are now, in the side's buffer:
+-- `line`, `line_end`, `anchor` and `fingerprint`; nil when they are gone. A
+-- buffer read again from disk keeps the mark on old line numbers, so then the
+-- lines are found by the text they had when the window opened.
+local function where(state)
+  if not vim.api.nvim_buf_is_valid(state.target) then return nil end
+  local lines = vim.api.nvim_buf_get_lines(state.target, 0, -1, false)
+  local first, last
+  if not state.reloaded then first, last = marks.lines(state.target, NS, { at = state.mark }) end
+  if not first then
+    local found = anchor.place(state.opened, nil, function() return lines end)
+    if not found then return nil end
+    first, last = found.line or state.opened.line, found.line_end or state.opened.line_end
+  end
+  return anchor.capture(lines, first, last)
+end
+
+-- Saves the comment of `state` as a draft, through `opts.save`, and closes
+-- the window, later: :wq still has its :q to run, which would close the diff
+-- window under it otherwise. An empty text saves nothing. When the save
+-- cannot be made the window stays, and when it was `leaving`, its text is
+-- put in the unnamed register. Returns true when nothing is left to do.
+local function save(state, leaving)
+  if state.done then return true end
+  local lines = vim.api.nvim_buf_get_lines(state.buf, 0, -1, false)
+  while #lines > 0 and not lines[#lines]:find('%S') do table.remove(lines) end
+  local body = table.concat(lines, '\n')
+  local ok
+  if not body:find('%S') then
+    ok = true
+  elseif leaving and state.failed == body then
+    -- The :q of :wq, after its :w failed: told once is enough. A leave
+    -- later tries again, as the cause may be gone.
+  else
+    local place = where(state)
+    if not place then
+      say('the lines of this comment are gone; it was not saved')
+    else
+      ok = state.opts.save(state, vim.tbl_extend('force', place, { kind = state.kind, body = body }))
+    end
+    if not ok then
+      state.failed = body
+      vim.schedule(function() state.failed = nil end)
+    end
+  end
+  if ok then
+    state.done = true
+    vim.schedule(function() close(state) end)
+    return true
+  end
+  if leaving then
+    vim.fn.setreg('"', body)
+    say('the text of the comment is in the unnamed register')
+  end
+end
+
 -- What the keys of the window do.
 local ACTIONS = {
-  save = function(state)
-    if state.opts.save then return state.opts.save(state) end
-    say('saving a comment is not built yet')
-  end,
+  save = function(state) save(state, false) end,
   toggle_kind = function(state)
     state.kind = OTHER[state.kind]
     vim.api.nvim_win_set_config(state.win, {
@@ -92,10 +154,11 @@ local ACTIONS = {
 
 -- Opens the comment window in `buf`, the review's buffer for it, under lines
 -- `first` to `last` of the diff window `win`, which shows the `side` ('old'
--- or 'new'). `kind` is 'change' or 'question'; `text`, a list of lines, is
--- there to edit; `edit` names the draft edited, `reply_to` the comment a
--- follow-up answers. `save(state)` is called by :w and the save key. Returns
--- the state of the window: its `win`, `buf` and `kind`.
+-- or 'new') of `path`. `kind` is 'change' or 'question'; `text`, a list of
+-- lines, is there to edit; `edit` names the draft edited, `reply_to` the
+-- comment a follow-up answers. `save(state, comment)` writes the comment, its
+-- kind, body and place, and returns true, or nil after saying why not.
+-- Returns the state of the window: its `win`, `buf` and `kind`.
 function M.input(opts)
   if open then close(open) end
   local buf = opts.buf
@@ -110,9 +173,15 @@ function M.input(opts)
   if not set then error(err, 0) end
   vim.bo[buf].modified = false
   if vim.bo[buf].filetype ~= 'markdown' then vim.bo[buf].filetype = 'markdown' end
+  local target = vim.api.nvim_win_get_buf(opts.win)
   local state = {
     buf = buf, opts = opts, kind = opts.kind, max = config.get('float_max_height'),
-    start = vim.api.nvim_buf_get_lines(buf, 0, -1, false),
+    start = vim.api.nvim_buf_get_lines(buf, 0, -1, false), target = target,
+    -- From the start of the first line to the start of the line after the
+    -- last, as the marks of threads are.
+    mark = vim.api.nvim_buf_set_extmark(target, NS, opts.first - 1, 0, { end_row = opts.last, end_col = 0 }),
+    opened = vim.tbl_extend('force', anchor.capture(vim.api.nvim_buf_get_lines(target, 0, -1, false), opts.first, opts.last),
+      { path = opts.path, side = opts.side }),
   }
   state.win = vim.api.nvim_open_win(buf, true, {
     relative = 'win', win = opts.win, bufpos = { opts.last - 1, 0 }, row = 1, col = 0,
@@ -131,12 +200,18 @@ function M.input(opts)
     fit(state)
   end })
   vim.api.nvim_create_autocmd('BufWriteCmd', { group = state.group, buffer = buf, callback = function()
-    vim.bo[buf].modified = false
-    ACTIONS.save(state)
+    save(state, false)
   end })
-  -- Leaving closes it; later than the event, as Neovim is still switching.
+  -- Leaving saves, and closes it: later than the event, as Neovim is still
+  -- switching. A save or a cancel marks the window done first, as closing it
+  -- leaves it too.
   vim.api.nvim_create_autocmd('WinLeave', { group = state.group, buffer = buf, callback = function()
-    if not state.done then vim.schedule(function() close(state) end) end
+    save(state, true)
+    state.done = true
+    vim.schedule(function() close(state) end)
+  end })
+  vim.api.nvim_create_autocmd('BufReadPost', { group = state.group, buffer = target, callback = function()
+    state.reloaded = true
   end })
   for _, map in ipairs(mapped[buf] or {}) do pcall(vim.api.nvim_buf_del_keymap, buf, map[1], map[2]) end
   mapped[buf] = {}
@@ -157,5 +232,14 @@ end
 
 -- The window open now, or nil.
 function M.current() return open end
+
+-- Saves the text of the window open, as Neovim leaves: :qa closes it without
+-- leaving it.
+function M.leave()
+  if open and not open.done then
+    save(open, true)
+    open.done = true
+  end
+end
 
 return M

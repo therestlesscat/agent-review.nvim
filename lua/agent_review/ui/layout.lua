@@ -409,44 +409,8 @@ local function step_mark(by)
   say(by > 0 and 'no comment below' or 'no comment above')
 end
 
--- The review's buffer for the comment window. Returns nil and the reason when
--- it cannot be made.
-local function comment_buf(review)
-  local name = ('agent-review://%s/comment'):format(review.id)
-  local buf = review.bufs[name]
-  if buf and vim.api.nvim_buf_is_valid(buf) then return buf end
-  local err
-  buf, err = scratch(name)
-  if not buf then return nil, err end
-  review.bufs[name] = buf
-  return buf
-end
-
--- Opens the comment window for a comment of `kind` on the line under the
--- cursor, or on the lines selected, in the side of the review it is in.
-local function write_comment(kind)
-  local review = M.current()
-  if not review then return end
-  -- Entering a floating window ends visual mode, and only then sets '< and
-  -- '>: the lines are read first.
-  local first, last = vim.fn.line('v'), vim.fn.line('.')
-  if first > last then first, last = last, first end
-  if vim.fn.mode():find('^[vV\22]') then
-    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes('<Esc>', true, false, true), 'nx', false)
-  end
-  local win = vim.api.nvim_get_current_win()
-  local side = win == review.old_win and 'old' or 'new'
-  local row = review.row
-  if not row then return say('no file is shown') end
-  if review.empty[side] then return say('there is nothing to comment on: ' .. review.empty[side]) end
-  if review.read_only then return say(('this review is %s; it takes no comments'):format(review.read_only)) end
-  local buf, err = comment_buf(review)
-  if not buf then return say(err) end
-  comments.input({
-    buf = buf, win = win, side = side, first = first, last = last, kind = kind,
-    path = side == 'old' and (row.old_path or row.path) or row.path,
-  })
-end
+-- Opens the comment window: below, as it saves through draw.
+local write_comment
 
 -- What the keys of the diff windows do, in the review of the current tab.
 local DIFF_ACTIONS = {
@@ -664,6 +628,63 @@ local function draw(review)
   end
 end
 
+-- Adds `comment`, a draft, to `review`, and draws it. Returns true, or nil
+-- after saying why not.
+local function save_comment(review, comment)
+  if review.read_only then
+    say(('this review is %s; nothing was written'):format(review.read_only))
+    return nil
+  end
+  local ok = store_write(review, function() return store.add(review.dir, comment) end)
+  -- reread: `place` here is the one that puts a buffer in a window.
+  if ok then reread(review) end
+  draw(review)
+  render(review)
+  return ok
+end
+
+-- The review's buffer for the comment window. Returns nil and the reason when
+-- it cannot be made.
+local function comment_buf(review)
+  local name = ('agent-review://%s/comment'):format(review.id)
+  local buf = review.bufs[name]
+  if buf and vim.api.nvim_buf_is_valid(buf) then return buf end
+  local err
+  buf, err = scratch(name)
+  if not buf then return nil, err end
+  review.bufs[name] = buf
+  return buf
+end
+
+-- Opens the comment window for a comment of `kind` on the line under the
+-- cursor, or on the lines selected, in the side of the review it is in.
+write_comment = function(kind)
+  local review = M.current()
+  if not review then return end
+  -- Entering a floating window ends visual mode, and only then sets '< and
+  -- '>: the lines are read first.
+  local first, last = vim.fn.line('v'), vim.fn.line('.')
+  if first > last then first, last = last, first end
+  if vim.fn.mode():find('^[vV\22]') then
+    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes('<Esc>', true, false, true), 'nx', false)
+  end
+  local win = vim.api.nvim_get_current_win()
+  local side = win == review.old_win and 'old' or 'new'
+  local row = review.row
+  if not row then return say('no file is shown') end
+  if review.empty[side] then return say('there is nothing to comment on: ' .. review.empty[side]) end
+  if review.read_only then return say(('this review is %s; it takes no comments'):format(review.read_only)) end
+  local buf, err = comment_buf(review)
+  if not buf then return say(err) end
+  local path = side == 'old' and (row.old_path or row.path) or row.path
+  comments.input({
+    buf = buf, win = win, side = side, first = first, last = last, kind = kind, path = path,
+    save = function(_, comment)
+      return save_comment(review, vim.tbl_extend('force', comment, { side = side, path = path }))
+    end,
+  })
+end
+
 -- Shows no file.
 local function show_nothing(review)
   local old_buf, err = text_buf(review, 'old', '', {})
@@ -807,6 +828,8 @@ end
 vim.api.nvim_create_autocmd('VimLeavePre', {
   group = vim.api.nvim_create_augroup('agent_review_leave', {}),
   callback = function()
+    -- First: the save needs the lock.
+    comments.leave()
     for _, review in pairs(reviews) do release(review) end
   end,
 })
