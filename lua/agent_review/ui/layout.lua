@@ -4,6 +4,7 @@ local config = require('agent_review.config')
 local files = require('agent_review.files')
 local git = require('agent_review.git')
 local keys = require('agent_review.ui.keys')
+local marks = require('agent_review.ui.marks')
 local panel = require('agent_review.ui.panel')
 local reply = require('agent_review.reply')
 local session = require('agent_review.session')
@@ -33,6 +34,10 @@ local MARKS = vim.api.nvim_create_namespace('agent_review_panel')
 --   places             where each thread is now, by its id (threads.place)
 --   counts             the threads counted, for the panel (threads.counts)
 --   known              whether comments.json held comments when last read
+--   ns                 the namespace of its marks
+--   marks              by buffer, the marks drawn there: the `side` and `path`
+--                      it shows, and the marks of each thread by its id (`ids`)
+--   new_own            whether the new side is the user's own file
 local reviews = {}
 
 -- 'scrollopt' as it was before the first review opened: diff mode changes
@@ -215,9 +220,33 @@ local function store_write(review, write)
   return true
 end
 
+-- Whether the place `at` of a thread leaves it where its mark in the new side
+-- of `path` is: lost, or in that file. A reply can move a thread to another.
+local function stays(at, path) return not at or (at.side == 'new' and at.path == path) end
+
+-- Reads the places of the threads in the user's buffers with unsaved text
+-- from their marks, which follow what is typed. A mark that does not look
+-- whole keeps the place found by its text, and so does a thread that a reply
+-- moved to another file.
+local function from_marks(review)
+  for buf, record in pairs(review.marks) do
+    if record.side == 'new' and vim.api.nvim_buf_is_valid(buf) and vim.bo[buf].modified then
+      for id, mark in pairs(record.ids) do
+        local first, last = marks.lines(buf, review.ns, mark)
+        if first and stays(review.places[id], record.path) then
+          review.places[id] = { side = 'new', path = record.path, line = first, line_end = last }
+        end
+      end
+    end
+  end
+  review.counts = threads.counts(review.threads, review.places)
+end
+
 -- Places each thread of `review` in its file as it is now, and writes where
 -- they moved, but for those in a buffer with unsaved text: those are written
--- when the file is saved.
+-- when the file is saved. A thread with a mark in unsaved text that its text
+-- no longer finds keeps its place: the mark follows what is typed, and one
+-- that broke is found by its text when the file is saved.
 local function place(review)
   -- A loaded buffer may be older than its file: the reviewer had it open
   -- while the agent changed it.
@@ -230,8 +259,17 @@ local function place(review)
       if buf and not vim.bo[buf].modified then pcall(vim.cmd, 'checktime ' .. buf) end
     end
   end
+  local held = {}
+  for buf, record in pairs(review.marks) do
+    if record.side == 'new' and vim.api.nvim_buf_is_valid(buf) and vim.bo[buf].modified then
+      for id in pairs(record.ids) do held[id] = review.places[id] end
+    end
+  end
   local unsaved, moves = {}, nil
   review.places, moves = threads.place(review.threads, reader(review, unsaved))
+  for id, at in pairs(held) do
+    if review.places[id] == false then review.places[id] = at end
+  end
   -- Only a thread placed in the user's unsaved text waits for the save; one
   -- placed in the staged copy, or where a link leads, does not.
   for id, fields in pairs(moves) do
@@ -345,10 +383,34 @@ local function step(review, by)
   if not ok then say(err) end
 end
 
+-- Moves the cursor to the mark `by` marks on from it, in the side of the
+-- review of this tab that it is in.
+local function step_mark(by)
+  local review = M.current()
+  local buf = vim.api.nvim_get_current_buf()
+  local record = review and review.marks[buf]
+  local rows = {}
+  for _, entry in pairs(record and record.ids or {}) do
+    -- Not a thread whose lines were deleted: 0.12 hides its marks.
+    local first = marks.lines(buf, review.ns, entry)
+    if first then table.insert(rows, first) end
+  end
+  table.sort(rows, by > 0 and function(a, b) return a < b end or function(a, b) return a > b end)
+  local line = vim.api.nvim_win_get_cursor(0)[1]
+  for _, row in ipairs(rows) do
+    if (by > 0 and row > line) or (by < 0 and row < line) then
+      return vim.api.nvim_win_set_cursor(0, { row, 0 })
+    end
+  end
+  say(by > 0 and 'no comment below' or 'no comment above')
+end
+
 -- What the keys of the diff windows do, in the review of the current tab.
 local DIFF_ACTIONS = {
   next_file = function() step(M.current(), 1) end,
   prev_file = function() step(M.current(), -1) end,
+  next_comment = function() step_mark(1) end,
+  prev_comment = function() step_mark(-1) end,
 }
 
 -- Puts the keys of the diff windows where the cursor is now, or takes them off.
@@ -503,6 +565,43 @@ local function tidy(event)
   set_bar(win, '')
 end
 
+-- The threads of `review` placed on `side` of `path`, as marks.draw takes
+-- them.
+local function items_on(review, side, path)
+  local items = {}
+  for _, thread in ipairs(review.threads) do
+    local place = review.places[thread.id]
+    if place and place.side == side and place.path == path then
+      table.insert(items, {
+        id = thread.id, kind = thread.first.kind, state = thread.state, line = place.line, line_end = place.line_end,
+      })
+    end
+  end
+  return items
+end
+
+-- Draws the marks of `review` in `buf`, which shows `side` of `path`. In the
+-- user's own file (`own`) with unsaved text, a mark stays where edits moved it.
+local function draw_buf(review, buf, side, path, own)
+  if not (buf and vim.api.nvim_buf_is_valid(buf)) then return end
+  local record = review.marks[buf]
+  if not record or record.side ~= side or record.path ~= path then
+    marks.clear(buf, review.ns)
+    record = { side = side, path = path, ids = {} }
+    review.marks[buf] = record
+  end
+  marks.draw(buf, review.ns, items_on(review, side, path), record.ids, own and vim.bo[buf].modified)
+end
+
+-- Draws the marks of the file shown.
+local function draw(review)
+  local row = review.row
+  if not row then return end
+  from_marks(review)
+  draw_buf(review, review.old_buf, 'old', row.old_path or row.path, false)
+  draw_buf(review, review.new_buf, 'new', row.path, review.new_own)
+end
+
 -- Shows no file.
 local function show_nothing(review)
   local old_buf, err = text_buf(review, 'old', '', {})
@@ -547,6 +646,8 @@ function M.show(review, row)
   ok, err = put(review, old_buf, old.label, new_buf, new.label)
   if not ok then return nil, err end
   review.row = row
+  review.new_own = new.kind == 'file'
+  draw(review)
   render(review)
   return true
 end
@@ -597,6 +698,7 @@ local function forget(review)
   review.timer:close()
   vim.api.nvim_del_augroup_by_id(review.group)
   sync_keys()
+  for buf in pairs(review.marks) do marks.clear(buf, review.ns) end
   for _, buf in pairs(review.bufs) do pcall(vim.api.nvim_buf_delete, buf, { force = true }) end
   pcall(vim.api.nvim_buf_delete, review.panel_buf, { force = true })
   if not next(reviews) then
@@ -628,7 +730,10 @@ function M.check()
     local changed, news = look(review)
     if news then say('this review is ' .. news) end
     -- It can write again: what it placed while it could not is written now.
-    if changed and not review.read_only then reread(review) end
+    if changed and not review.read_only then
+      reread(review)
+      draw(review)
+    end
     if changed then render(review) end
     if review.token then files.renew_lock(lock_path(review)) end
   end
@@ -701,7 +806,10 @@ function M.open(top, dir, force)
       -- From a tab that is read-only, as its panel says, open tries again.
       if not review.token then
         claim(review, force)
-        if not review.read_only then reread(review) end
+        if not review.read_only then
+          reread(review)
+          draw(review)
+        end
         render(review)
       end
       return true
@@ -714,7 +822,8 @@ function M.open(top, dir, force)
   if not rows then return nil, err end
   local review = {
     top = top, dir = dir, id = vim.fs.basename(dir), session = data, rows = rows,
-    keys = {}, items = {}, bufs = {}, olds = {}, threads = {}, places = {},
+    keys = {}, items = {}, bufs = {}, olds = {}, threads = {}, places = {}, marks = {},
+    ns = marks.namespace(dir),
   }
   local ok
   ok, err = make_panel(review)
@@ -730,6 +839,8 @@ function M.open(top, dir, force)
     return nil, tostring(empty)
   end
   reviews[review.tab] = review
+  marks.scope(review.ns, { review.old_win, review.new_win })
+  marks.colours()
   claim(review, force)
   reread(review)
   review.timer = vim.uv.new_timer()

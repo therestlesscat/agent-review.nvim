@@ -64,7 +64,7 @@ local function name_in(name)
   return child.lua('return vim.fs.basename(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(wins()[...])))', { name })
 end
 
-local DIFF = { 'n ,[', 'n ,]' }
+local DIFF = { 'n ,[', 'n ,]', 'n ,n', 'n ,p' }
 
 T['the keys are in the diff window the cursor is in, and nowhere else'] = function()
   open()
@@ -201,7 +201,7 @@ T['a setup while a key is mapped leaves neither key behind'] = function()
   child.cmd('edit')
   eq(mapped('new'), DIFF)
   go('old')
-  eq({ mapped('new'), mapped('old') }, { {}, { 'n Z' } })
+  eq({ mapped('new'), mapped('old') }, { {}, { 'n ,n', 'n ,p', 'n Z' } })
   go('panel')
   eq({ mapped('new'), mapped('old') }, { {}, {} })
 end
@@ -210,13 +210,13 @@ T['a change of the local leader while a key is mapped leaves neither key behind'
   open()
   child.g.maplocalleader = ';'
   go('old')
-  eq({ mapped('new'), mapped('old') }, { {}, { 'n ;[', 'n ;]' } })
+  eq({ mapped('new'), mapped('old') }, { {}, { 'n ;[', 'n ;]', 'n ;n', 'n ;p' } })
 end
 
 T['a list of keys maps each, and a key that cannot be mapped is told of once'] = function()
   setup('{ keys = { diff = { next_file = { "Z", ("x"):rep(80), "Y" } } } }')
   open()
-  eq(mapped('new'), { 'n ,[', 'n Y', 'n Z' })
+  eq(mapped('new'), { 'n ,[', 'n ,n', 'n ,p', 'n Y', 'n Z' })
   local said = notes()
   eq({ #said, vim.startswith(said[1], 'agent-review: keys.diff.next_file: ') }, { 1, true })
   go('old')
@@ -261,7 +261,7 @@ T['guard: the mapping of the user in another mode stays while the key is mapped'
   child.lua([[vim.keymap.set('x', 'K', 'y', { buffer = true })]])
   setup('{ keys = { diff = { next_file = "K" } } }')
   open()
-  eq(mapped('new'), { 'n ,[', 'n K', 'x K' })
+  eq(mapped('new'), { 'n ,[', 'n ,n', 'n ,p', 'n K', 'x K' })
   go('panel')
   eq(mapped('new'), { 'x K' })
 end
@@ -283,7 +283,7 @@ T['a file that is wiped out unseen while it has the keys'] = function()
   open()
   child.cmd('noautocmd edit other.txt | noautocmd bwipeout! a.txt')
   go('old')
-  eq({ mapped('old'), child.v.errmsg, notes() }, { { 'n ,[', 'n K' }, '', {} })
+  eq({ mapped('old'), child.v.errmsg, notes() }, { { 'n ,[', 'n ,n', 'n ,p', 'n K' }, '', {} })
 end
 
 T['a mapping of the user in visual mode comes back, and one buffer has the keys'] = function()
@@ -430,6 +430,8 @@ T['? lists the keys that are mapped'] = function()
     '  ?     Show these keys',
     '',
     'Old and new side',
+    '  ,n    Next comment in this file',
+    '  ,p    Previous comment in this file',
     '  ,]    Next file',
     '  ,[    Previous file',
   }, true, false })
@@ -450,6 +452,8 @@ T['? shows the keys as they are, and leaves out an action with none'] = function
     '  ?     Show these keys',
     '',
     'Old and new side',
+    '  ,n    Next comment in this file',
+    '  ,p    Previous comment in this file',
     '  ,]    Next file',
     '  <F2>  Previous file',
   })
@@ -462,7 +466,7 @@ T['q, ? and leaving close the help window']['with'] = function(keys)
   open()
   go('panel')
   child.type_keys('?')
-  eq(#help()[1], 9)
+  eq(#help()[1], 11)
   child.type_keys(keys)
   child.lua('vim.wait(20)')
   eq({ help(), child.fn.tabpagenr('$'), child.v.errmsg }, { {}, 2, '' })
@@ -477,7 +481,7 @@ T['the help window fits a small screen'] = function()
   child.o.lines = 8
   child.o.columns = 40
   child.type_keys('?')
-  eq({ #help()[1], child.v.errmsg }, { 9, '' })
+  eq({ #help()[1], child.v.errmsg }, { 11, '' })
   eq({ child.api.nvim_win_get_height(0), child.api.nvim_win_get_width(0) }, { 3, 36 })
 end
 
