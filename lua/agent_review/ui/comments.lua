@@ -114,7 +114,8 @@ local function save(state, leaving)
     -- The :q of :wq, after its :w failed: told once is enough. A leave
     -- later tries again, as the cause may be gone.
   else
-    local place = where(state)
+    -- An edit changes the kind and the text only: its place is the thread's.
+    local place = where(state) or (state.opts.edit and {})
     if not place then
       say('the lines of this comment are gone; it was not saved')
     else
@@ -226,7 +227,13 @@ function M.input(opts)
     end
   end
   fit(state)
-  vim.cmd('startinsert')
+  if opts.text and #opts.text > 0 then
+    -- An edit goes on after its text.
+    vim.api.nvim_win_set_cursor(state.win, { #opts.text, 0 })
+    vim.cmd('startinsert!')
+  else
+    vim.cmd('startinsert')
+  end
   return state
 end
 

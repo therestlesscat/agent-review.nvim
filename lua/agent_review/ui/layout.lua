@@ -12,6 +12,7 @@ local reply = require('agent_review.reply')
 local session = require('agent_review.session')
 local sides = require('agent_review.ui.sides')
 local store = require('agent_review.store')
+local thread = require('agent_review.ui.thread')
 local threads = require('agent_review.ui.threads')
 
 local M = {}
@@ -193,6 +194,9 @@ local function load_threads(review)
     say(('the replies to %s cannot be read: %s'):format(table.concat(unread, ', '), why))
   end
   review.threads = threads.build(data.comments, replies)
+  -- For the thread window: the reply to each comment, and those unread.
+  review.replies, review.unread = replies, {}
+  for _, id in ipairs(unread) do review.unread[id] = true end
 end
 
 -- Writes the comments of `review` by calling `write`, a function of store:
@@ -409,13 +413,15 @@ local function step_mark(by)
   say(by > 0 and 'no comment below' or 'no comment above')
 end
 
--- Opens the comment window: below, as it saves through draw.
-local write_comment
+-- Open the comment window and the thread window: below, as they save
+-- through draw.
+local write_comment, show_thread
 
 -- What the keys of the diff windows do, in the review of the current tab.
 local DIFF_ACTIONS = {
   change = function() write_comment('change') end,
   question = function() write_comment('question') end,
+  thread = function() show_thread() end,
   next_file = function() step(M.current(), 1) end,
   prev_file = function() step(M.current(), -1) end,
   next_comment = function() step_mark(1) end,
@@ -643,10 +649,10 @@ local function save_comment(review, comment)
   return ok
 end
 
--- The review's buffer for the comment window. Returns nil and the reason when
--- it cannot be made.
-local function comment_buf(review)
-  local name = ('agent-review://%s/comment'):format(review.id)
+-- The review's buffer for the comment window, or for the thread window
+-- (`what`). Returns nil and the reason when it cannot be made.
+local function float_buf(review, what)
+  local name = ('agent-review://%s/%s'):format(review.id, what)
   local buf = review.bufs[name]
   if buf and vim.api.nvim_buf_is_valid(buf) then return buf end
   local err
@@ -674,7 +680,7 @@ write_comment = function(kind)
   if not row then return say('no file is shown') end
   if review.empty[side] then return say('there is nothing to comment on: ' .. review.empty[side]) end
   if review.read_only then return say(('this review is %s; it takes no comments'):format(review.read_only)) end
-  local buf, err = comment_buf(review)
+  local buf, err = float_buf(review, 'comment')
   if not buf then return say(err) end
   local path = side == 'old' and (row.old_path or row.path) or row.path
   comments.input({
@@ -682,6 +688,143 @@ write_comment = function(kind)
     save = function(_, comment)
       return save_comment(review, vim.tbl_extend('force', comment, { side = side, path = path }))
     end,
+  })
+end
+
+-- Changes `fields` (kind and text) of the draft `id` of `review`, or removes
+-- it when `fields` is nil, and draws again. Returns true, or nil after saying
+-- why not.
+local function change_draft(review, id, fields)
+  if review.read_only then
+    say(('this review is %s; nothing was written'):format(review.read_only))
+    return nil
+  end
+  local ok = store_write(review, function()
+    if fields then return store.update(review.dir, id, fields) end
+    return store.remove(review.dir, id)
+  end)
+  if ok then reread(review) end
+  draw(review)
+  render(review)
+  return ok
+end
+
+-- The threads of `review` whose place takes in line `line` of `side` of `path`.
+local function threads_at(review, side, path, line)
+  return vim.tbl_filter(function(t)
+    local at = review.places[t.id]
+    return at and at.side == side and at.path == path and at.line <= line and line <= at.line_end
+  end, review.threads)
+end
+
+-- The thread of `state`, the thread window, that the comment `id` is in, or
+-- the only one; nil after saying why not.
+local function thread_of(state, id)
+  for _, t in ipairs(state.list) do
+    for _, c in ipairs(t.comments) do
+      if c.id == id then return t end
+    end
+  end
+  if #state.list == 1 then return state.list[1] end
+  say('put the cursor on a comment of the thread first')
+end
+
+-- The draft that `e` and `d` work on: the comment `id` the cursor is in, or
+-- the thread's only draft. Nil after saying why not.
+local function draft_of(state, id, verb)
+  local t = thread_of(state, id)
+  if not t then return nil end
+  for _, c in ipairs(t.comments) do
+    if c.id == id then
+      if c.state == 'draft' then return c end
+      return say(verb == 'edit' and ('%s was sent; write a follow-up with r'):format(c.id)
+        or ('%s was sent; it cannot be deleted'):format(c.id))
+    end
+  end
+  local drafts = vim.tbl_filter(function(c) return c.state == 'draft' end, t.comments)
+  if #drafts == 1 then return drafts[1] end
+  say(#drafts == 0 and 'this thread has no draft' or 'put the cursor on the draft first')
+end
+
+-- Opens the thread window under the cursor's line, with the threads there.
+show_thread = function()
+  local review = M.current()
+  if not review then return end
+  if not review.row then return say('no file is shown') end
+  local win = vim.api.nvim_get_current_win()
+  local side = win == review.old_win and 'old' or 'new'
+  local row = review.row
+  local path = side == 'old' and (row.old_path or row.path) or row.path
+  local line = vim.api.nvim_win_get_cursor(win)[1]
+  local list = threads_at(review, side, path, line)
+  if #list == 0 then return say('no comment on this line') end
+  local buf, err = float_buf(review, 'thread')
+  if not buf then return say(err) end
+  local function refused()
+    if review.read_only then
+      say(('this review is %s; it takes no comments'):format(review.read_only))
+      return true
+    end
+  end
+  -- Opens the comment window on the place of the thread `t`.
+  local function input(t, opts)
+    local at = review.places[t.id]
+    local cbuf, cerr = float_buf(review, 'comment')
+    if not cbuf then return say(cerr) end
+    vim.api.nvim_set_current_win(win)
+    comments.input(vim.tbl_extend('force', {
+      buf = cbuf, win = win, side = at.side, path = at.path, first = at.line, last = at.line_end,
+    }, opts))
+  end
+  -- Under the last of their lines.
+  local below = line
+  for _, t in ipairs(list) do below = math.max(below, review.places[t.id].line_end) end
+  -- The title of the threads `shown`: their ids, the side, and their lines,
+  -- or the cursor's line when there are more.
+  local function title(shown)
+    local ids = table.concat(vim.tbl_map(function(t) return t.id end, shown), ', ')
+    local at = review.places[shown[1].id]
+    local lines = at.line == at.line_end and ('line %d'):format(at.line) or ('lines %d–%d'):format(at.line, at.line_end)
+    if #shown > 1 then lines = ('line %d'):format(line) end
+    return (' %s · %s side · %s '):format(ids, side, lines)
+  end
+  thread.open({
+    buf = buf, win = win, line = below, list = list, read_only = review.read_only ~= nil,
+    replies = review.replies or {}, unread = review.unread or {}, title = title,
+    actions = {
+      reply = function(_, id)
+        if refused() then return end
+        local t = thread_of(thread.current(), id)
+        if not t then return end
+        if t.first.state == 'draft' then return say(('%s is a draft; edit it with e'):format(t.first.id)) end
+        input(t, {
+          kind = t.first.kind, reply_to = t.first.id,
+          save = function(_, comment)
+            local at_now = review.places[t.id]
+            return save_comment(review, vim.tbl_extend('force', comment, {
+              side = at_now and at_now.side or side, path = at_now and at_now.path or path, in_reply_to = t.first.id,
+            }))
+          end,
+        })
+      end,
+      edit = function(_, id)
+        if refused() then return end
+        local c = draft_of(thread.current(), id, 'edit')
+        if not c then return end
+        input(thread_of(thread.current(), c.id), {
+          kind = c.kind, edit = c.id, text = vim.split(c.body, '\n'),
+          save = function(_, comment) return change_draft(review, c.id, { kind = comment.kind, body = comment.body }) end,
+        })
+      end,
+      delete = function(state, id)
+        if refused() then return end
+        local c = draft_of(state, id, 'delete')
+        if not c then return end
+        if vim.fn.confirm(('Delete %s?'):format(c.id), '&Yes\n&No', 2) ~= 1 then return end
+        if not change_draft(review, c.id, nil) then return end
+        thread.fill(state, threads_at(review, side, path, line))
+      end,
+    },
   })
 end
 
