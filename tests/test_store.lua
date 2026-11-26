@@ -207,6 +207,30 @@ T['update: of a sent comment only the place changes'] = function()
   eq({ S().update(dir, 'C1', place) }, { true })
 end
 
+T['move: the places of many comments, sent and draft, in one write'] = function()
+  local dir = dir_with({ stored(), stored({ id = 'C2', state = 'draft', batch = vim.NIL, sent = vim.NIL }), stored({ id = 'C3' }) }, 4)
+  local place = {
+    path = 'c.lua', side = 'new', line = 9, line_end = 10, fingerprint = 'sha256:11',
+    anchor = { before = {}, lines = { '9', '10' }, after = {}, block = 4, alone = 2 },
+  }
+  eq({ S().move(dir, { C1 = place, C2 = { line = 7, line_end = 7 } }) }, { true })
+  eq(read_json(dir).comments, {
+    stored(place), stored({ id = 'C2', state = 'draft', batch = vim.NIL, sent = vim.NIL, line = 7, line_end = 7 }),
+    stored({ id = 'C3' }),
+  })
+  eq({ S().move(dir, {}) }, { true })
+end
+
+T['move: all or none'] = function()
+  local dir = dir_with({ stored(), stored({ id = 'C2' }) }, 3)
+  refused('no comment C9', 'move', dir, { C1 = { line = 7, line_end = 7 }, C9 = { line = 1, line_end = 1 } })
+  for _, field in ipairs({ 'body', 'kind', 'state', 'id', 'batch', 'in_reply_to' }) do
+    refused('a comment cannot be moved by ' .. field, 'move', dir, { C1 = { line = 7, line_end = 7 }, C2 = { [field] = 'x' } })
+  end
+  refused('the lines of the comment are not 1 <= line <= line_end', 'move', dir,
+    { C1 = { line = 7, line_end = 7 }, C2 = { line = 5, line_end = 4 } })
+end
+
 T['remove: drafts only'] = function()
   local dir = dir_with({ stored() }, 2)
   refused('C1 was sent already', 'remove', dir, 'C1')

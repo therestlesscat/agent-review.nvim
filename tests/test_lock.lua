@@ -38,8 +38,9 @@ local function write_lock(data) H.write(dir .. '/nvim.lock', vim.json.encode(vim
 local function read_only(child)
   return child.lua('local r = require("agent_review.ui.layout").current() return r and r.read_only or vim.NIL')
 end
-local function second_line(child)
-  return child.lua('return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(vim.api.nvim_tabpage_list_wins(0)[1]), 1, 2, false)[1]')
+-- The line of the panel that says why the review is read-only.
+local function reason_line(child)
+  return child.lua('return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(vim.api.nvim_tabpage_list_wins(0)[1]), 2, 3, false)[1]')
 end
 local function notes(child) return child.lua('local n = _G.notes _G.notes = {} return n') end
 local function check(child) child.lua('require("agent_review.ui.layout").check()') end
@@ -58,7 +59,7 @@ T['the first Neovim takes the lock, with its process and its address'] = functio
   local data = lock()
   eq({ data.version, data.pid, data.address, #data.token, data.released },
     { 1, a.fn.getpid(), a.v.servername, 32, nil })
-  eq({ read_only(a), second_line(a), owns(a) }, { vim.NIL, '', true })
+  eq({ read_only(a), reason_line(a), owns(a) }, { vim.NIL, '', true })
 end
 
 T['a second Neovim is read-only and names the process'] = function()
@@ -66,7 +67,7 @@ T['a second Neovim is read-only and names the process'] = function()
   local before = H.read(dir .. '/nvim.lock')
   b.cmd('AgentReview open')
   local why = ('open in another Neovim (process %d)'):format(a.fn.getpid())
-  eq({ read_only(b), second_line(b), owns(b), H.read(dir .. '/nvim.lock') }, { why, 'Read-only: ' .. why, false, before })
+  eq({ read_only(b), reason_line(b), owns(b), H.read(dir .. '/nvim.lock') }, { why, 'Read-only: ' .. why, false, before })
 end
 
 T['a lock that is free is taken'] = MiniTest.new_set({
@@ -107,7 +108,7 @@ T['open! takes the lock, and the first Neovim turns read-only when it looks'] = 
   eq({ read_only(a), owns(a) }, { vim.NIL, false })
   check(a)
   local why = ('taken over by another Neovim (process %d)'):format(b.fn.getpid())
-  eq({ read_only(a), second_line(a), notes(a) }, { why, 'Read-only: ' .. why, { 'agent-review: this review is ' .. why } })
+  eq({ read_only(a), reason_line(a), notes(a) }, { why, 'Read-only: ' .. why, { 'agent-review: this review is ' .. why } })
   check(a)
   eq(notes(a), {})
   -- Its release changes nothing now.
@@ -121,7 +122,7 @@ T['open and open! in a tab that is read-only try again'] = function()
   b.cmd('AgentReview open')
   eq(read_only(b) ~= vim.NIL, true)
   b.cmd('AgentReview open!')
-  eq({ read_only(b), second_line(b), b.fn.tabpagenr('$'), lock().pid }, { vim.NIL, '', 2, b.fn.getpid() })
+  eq({ read_only(b), reason_line(b), b.fn.tabpagenr('$'), lock().pid }, { vim.NIL, '', 2, b.fn.getpid() })
   check(a)
   a.cmd('AgentReview close')
   -- Released by b now? No: b has it. a lost it, so a plain open in a is read-only.
@@ -191,7 +192,7 @@ T['a state that could not be read once is forgotten when it can be read again'] 
   eq(read_only(a), dir .. '/events.jsonl is damaged: line 1 is not an event')
   vim.uv.fs_unlink(dir .. '/events.jsonl')
   check(a)
-  eq({ read_only(a), second_line(a), owns(a) }, { vim.NIL, '', true })
+  eq({ read_only(a), reason_line(a), owns(a) }, { vim.NIL, '', true })
 end
 
 T['the lock is read once when it is looked at'] = function()

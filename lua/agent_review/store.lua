@@ -191,6 +191,26 @@ function M.update(dir, id, fields)
   return save(dir, data)
 end
 
+-- Moves many comments in one write: `moves` holds, by comment id, the fields
+-- that say where it is. All of them are written, or none. Returns true, or
+-- nil and the reason.
+function M.move(dir, moves)
+  local data, err = M.load(dir)
+  if not data then return nil, err end
+  for id, fields in pairs(moves) do
+    local comment, n = find(data, id)
+    if not comment then return nil, n end
+    for field in pairs(fields) do
+      if not PLACE[field] then return nil, 'a comment cannot be moved by ' .. field end
+    end
+    local changed = vim.tbl_extend('force', comment, fields)
+    local reason = wrong(changed)
+    if reason then return nil, reason end
+    data.comments[n] = changed
+  end
+  return save(dir, data)
+end
+
 -- Removes the draft `id`; its id is not used again. Returns true, or nil and
 -- the reason.
 function M.remove(dir, id)

@@ -5,8 +5,11 @@ local files = require('agent_review.files')
 local git = require('agent_review.git')
 local keys = require('agent_review.ui.keys')
 local panel = require('agent_review.ui.panel')
+local reply = require('agent_review.reply')
 local session = require('agent_review.session')
 local sides = require('agent_review.ui.sides')
+local store = require('agent_review.store')
+local threads = require('agent_review.ui.threads')
 
 local M = {}
 
@@ -25,6 +28,11 @@ local MARKS = vim.api.nvim_create_namespace('agent_review_panel')
 --   old_buf, new_buf   what the two sides show; old_label, new_label their bars
 --   items              the row of each line of the panel
 --   bufs, olds         its other buffers by name, and the old sides read
+--   threads            its comments as threads (threads.build), read again
+--                      after each write of comments.json
+--   places             where each thread is now, by its id (threads.place)
+--   counts             the threads counted, for the panel (threads.counts)
+--   known              whether comments.json held comments when last read
 local reviews = {}
 
 -- 'scrollopt' as it was before the first review opened: diff mode changes
@@ -105,6 +113,140 @@ local function look(review)
     review.read_only = err or held(owner) or review.read_only
   end
   return review.read_only ~= before, could and review.read_only or nil
+end
+
+-- The loaded buffer of the file at the full path `full`, or nil.
+local function loaded_buf(full)
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_is_loaded(buf) and vim.api.nvim_buf_get_name(buf) == full then return buf end
+  end
+end
+
+-- The lines of the new side of the file at `path` in `review`, as the review
+-- would show them, or nil when it has none: the user's buffer when it is
+-- loaded, the file on disk, the staged copy, where a link leads. A file no
+-- longer in the list is read the same way. A path read from a buffer with
+-- unsaved text is put in `unsaved`, when given.
+local function new_lines(review, path, unsaved)
+  -- Not through a folder that is a link out of the repository.
+  if not reply.from_top(review.top, path, '') then return nil end
+  local row
+  for _, each in ipairs(review.rows) do
+    if each.path == path then row = each end
+  end
+  local side = sides.new(review.top, review.session, row or { path = path, status = 'modified' })
+  if not side or side.kind == 'empty' then return nil end
+  if side.kind == 'text' then return side.lines end
+  local buf = loaded_buf(side.path)
+  if buf then
+    if unsaved and vim.bo[buf].modified then unsaved[path] = true end
+    return vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  end
+  return (git.disk_lines(review.top, path))
+end
+
+-- A reader of the new sides of `review` for one placing, as threads.place
+-- takes it: each file is read once, however many threads it has.
+local function reader(review, unsaved)
+  local read = {}
+  return function(path)
+    if read[path] == nil then read[path] = new_lines(review, path, unsaved) or false end
+    return read[path] or nil
+  end
+end
+
+-- Reads the comments of `review` and the replies to them into
+-- `review.threads`. What cannot be read is said; comments that cannot be read
+-- count as none, and so does a reply.
+local function load_threads(review)
+  -- Missing for a moment, as on a Windows drive while another Neovim replaces
+  -- it: the threads read before stand, and a write waits for the file.
+  if review.known and not vim.uv.fs_stat(review.dir .. '/comments.json') then return end
+  local data, err = store.load(review.dir)
+  if data then
+    review.known = #data.comments > 0
+  else
+    say(err)
+    data = { comments = {} }
+  end
+  local replies, unread, why = {}, {}, nil
+  for _, comment in ipairs(data.comments) do
+    if comment.state == 'sent' then
+      local answer, reason = reply.load(review.dir, comment.id)
+      replies[comment.id] = answer
+      if reason then
+        table.insert(unread, comment.id)
+        why = why or reason
+      end
+    end
+  end
+  if #unread > 0 then
+    say(('the replies to %s cannot be read: %s'):format(table.concat(unread, ', '), why))
+  end
+  review.threads = threads.build(data.comments, replies)
+end
+
+-- Writes the comments of `review` by calling `write`, a function of store:
+-- not over a comments.json that is missing while it held comments, and only
+-- while this Neovim has the review's lock, asked just before the write. Then
+-- reads them again. Returns true, or nil after saying why not.
+local function store_write(review, write)
+  if review.read_only then return nil end
+  -- On a Windows drive the file is missing for a moment while another Neovim
+  -- replaces it; a write then would put a list of one comment over all.
+  local path = review.dir .. '/comments.json'
+  if review.known and not vim.uv.fs_stat(path)
+    and not vim.wait(500, function() return vim.uv.fs_stat(path) ~= nil end, 50) then
+    say(path .. ' is missing; nothing was written')
+    return nil
+  end
+  -- After the wait: another Neovim may have taken the review over in it.
+  if not M.owns(review) then
+    local _, news = look(review)
+    say('this review is ' .. (news or review.read_only or 'read-only') .. '; nothing was written')
+    return nil
+  end
+  local ok, err = write()
+  if not ok then
+    say(err)
+    return nil
+  end
+  load_threads(review)
+  return true
+end
+
+-- Places each thread of `review` in its file as it is now, and writes where
+-- they moved, but for those in a buffer with unsaved text: those are written
+-- when the file is saved.
+local function place(review)
+  -- A loaded buffer may be older than its file: the reviewer had it open
+  -- while the agent changed it.
+  local checked = {}
+  for _, thread in ipairs(review.threads) do
+    local path = thread.first.side == 'new' and thread.first.path
+    if path and not checked[path] then
+      checked[path] = true
+      local buf = loaded_buf(review.top .. '/' .. path)
+      if buf and not vim.bo[buf].modified then pcall(vim.cmd, 'checktime ' .. buf) end
+    end
+  end
+  local unsaved, moves = {}, nil
+  review.places, moves = threads.place(review.threads, reader(review, unsaved))
+  -- Only a thread placed in the user's unsaved text waits for the save; one
+  -- placed in the staged copy, or where a link leads, does not.
+  for id, fields in pairs(moves) do
+    if unsaved[fields.path] then moves[id] = nil end
+  end
+  if next(moves) and not review.read_only then
+    store_write(review, function() return store.move(review.dir, moves) end)
+  end
+  review.counts = threads.counts(review.threads, review.places)
+end
+
+-- Reads the comments of `review` again and places them.
+local function reread(review)
+  load_threads(review)
+  place(review)
 end
 
 -- Whether a review that is open has the buffer `buf`.
@@ -424,6 +566,7 @@ function M.refresh(review)
   if not rows then return nil, err end
   review.rows = rows
   look(review)
+  reread(review)
   local row = first_shown(rows)
   for _, now in ipairs(rows) do
     if review.row and now.path == review.row.path and sides.shown(now) then row = now end
@@ -484,6 +627,8 @@ function M.check()
   for _, review in pairs(reviews) do
     local changed, news = look(review)
     if news then say('this review is ' .. news) end
+    -- It can write again: what it placed while it could not is written now.
+    if changed and not review.read_only then reread(review) end
     if changed then render(review) end
     if review.token then files.renew_lock(lock_path(review)) end
   end
@@ -556,6 +701,7 @@ function M.open(top, dir, force)
       -- From a tab that is read-only, as its panel says, open tries again.
       if not review.token then
         claim(review, force)
+        if not review.read_only then reread(review) end
         render(review)
       end
       return true
@@ -568,7 +714,7 @@ function M.open(top, dir, force)
   if not rows then return nil, err end
   local review = {
     top = top, dir = dir, id = vim.fs.basename(dir), session = data, rows = rows,
-    keys = {}, items = {}, bufs = {}, olds = {},
+    keys = {}, items = {}, bufs = {}, olds = {}, threads = {}, places = {},
   }
   local ok
   ok, err = make_panel(review)
@@ -585,6 +731,7 @@ function M.open(top, dir, force)
   end
   reviews[review.tab] = review
   claim(review, force)
+  reread(review)
   review.timer = vim.uv.new_timer()
   review.timer:start(30000, 30000, vim.schedule_wrap(M.check))
   vim.api.nvim_set_hl(0, 'AgentReviewOpenFile', { link = 'Visual', default = true })

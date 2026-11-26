@@ -35,7 +35,7 @@ end
 -- link that is itself meant. Nothing needs to be there. Returns nil and what
 -- to say for a path that leads out of the repository (`outside`) or does not
 -- say where it leads.
-local function from_top(top, path, outside)
+function M.from_top(top, path, outside)
   local unclear = ': give the path from the top of the repository'
   local function parts_of(text)
     return vim.tbl_filter(function(part) return part ~= '' and part ~= '.' end, vim.split(text, '/', { plain = true }))
@@ -78,7 +78,7 @@ local function location(top, mode, at)
     return bad(': it is <path>:<line> or <path>:<first>-<last>, and the lines count from 1')
   end
   local err
-  path, err = from_top(top, path, 'leave it out')
+  path, err = M.from_top(top, path, 'leave it out')
   if not path then return bad(err) end
 
   local lines
@@ -110,7 +110,7 @@ function M.check(top, mode, comment, given)
   local reply = { comment = comment.id, verdict = given.verdict, body = body, files = {} }
   for i, path in ipairs(given.files) do
     local err
-    reply.files[i], err = from_top(top, path, 'name it in the text instead')
+    reply.files[i], err = M.from_top(top, path, 'name it in the text instead')
     if err then return nil, ('--file %s%s'):format(path, err) end
   end
   if given.at then

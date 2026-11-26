@@ -149,7 +149,7 @@ T['open shows the panel and the two sides of the first file'] = function()
   local prefix = 'agent-review://' .. id .. '/'
   eq(look('panel'), {
     name = prefix .. 'files', diff = false, bar = '', ft = '', modifiable = false, listed = false,
-    lines = { 'Working tree · 2 files', '', 'M a.lua', 'M b.lua', '', '? help' },
+    lines = { 'Working tree · 2 files', '', '', 'M a.lua', 'M b.lua', '', '? help' },
   })
   eq(look('old'), {
     name = prefix .. 'old/a.lua', diff = true, bar = 'old · HEAD ' .. base, ft = 'lua', modifiable = false,
@@ -168,7 +168,7 @@ T['the panel has the width that was set, and keeps it'] = function()
   child.o.equalalways = false
   opened(TWO, TWO_AFTER)
   eq(child.lua('return vim.api.nvim_win_get_width(wins().panel)'), 20)
-  eq(child.lua('return vim.api.nvim_win_get_cursor(wins().panel)[1]'), 3)
+  eq(child.lua('return vim.api.nvim_win_get_cursor(wins().panel)[1]'), 4)
   local old, new = unpack(child.lua('local w = wins() return { vim.api.nvim_win_get_width(w.old), vim.api.nvim_win_get_width(w.new) }'))
   eq(math.abs(old - new) <= 1, true)
 end
@@ -326,7 +326,7 @@ end
 T['only files that are not shown leave two empty sides'] = function()
   opened({}, { ['logo.png'] = 'x\0' })
   eq({ look('old').lines, look('new').lines, look('new').modifiable }, { { '' }, { '' }, false })
-  eq(panel(), { 'Working tree · 1 file', '', 'Not shown', 'A logo.png  binary' })
+  eq(panel(), { 'Working tree · 1 file', '', '', 'Not shown', 'A logo.png  binary' })
 end
 
 T['a file that cannot be shown says why, and the last one stays'] = function()
@@ -355,7 +355,7 @@ T['refresh shows what was added, and keeps the open file'] = function()
   press('b.lua', '<CR>')
   H.write(top .. '/aa.lua', 'new\n')
   press('b.lua', 'R')
-  eq(panel(), { 'Working tree · 3 files', '', 'M a.lua', 'A aa.lua', 'M b.lua' })
+  eq(panel(), { 'Working tree · 3 files', '', '', 'M a.lua', 'A aa.lua', 'M b.lua' })
   eq({ look('new').name, where() }, { top .. '/b.lua', 'panel' })
 end
 
@@ -371,10 +371,10 @@ T['refresh opens another file when the open one is as before'] = function()
   local top = opened(TWO, TWO_AFTER)
   H.write(top .. '/a.lua', TWO['a.lua'])
   child.cmd('AgentReview refresh')
-  eq({ panel(), look('new').name }, { { 'Working tree · 1 file', '', 'M b.lua' }, top .. '/b.lua' })
+  eq({ panel(), look('new').name }, { { 'Working tree · 1 file', '', '', 'M b.lua' }, top .. '/b.lua' })
   H.write(top .. '/b.lua', TWO['b.lua'])
   child.cmd('AgentReview refresh')
-  eq(panel(), { 'Working tree · 0 files', '', 'No changes' })
+  eq(panel(), { 'Working tree · 0 files', '', '', 'No changes' })
   eq({ look('new').lines, look('old').lines, look('new').modifiable, look('new').bar }, { { '' }, { '' }, false, 'new' })
   -- And back.
   H.write(top .. '/b.lua', 'z\n')
@@ -388,7 +388,7 @@ T['refresh tells a rename from what the file was before'] = function()
   eq(look('old').lines, { '' })
   H.git(top, 'add', '-A')
   child.cmd('AgentReview refresh')
-  eq(panel()[3], 'R a.txt → b.txt')
+  eq(panel()[4], 'R a.txt → b.txt')
   eq({ look('old').lines, vim.endswith(look('old').bar, ' · a.txt') }, { { 'kept', 'here' }, true })
   eq(vim.endswith(look('old').name, '/old/a.txt'), true)
 end
@@ -411,20 +411,20 @@ T['a refresh that git refuses keeps what is shown'] = function()
   eq({ said[1]:find('\n', 1, true), said[1]:find('^J', 1, true) }, {})
   press('b.lua', 'R')
   eq(#notes(), 1)
-  eq({ #panel(), look('new').lines[2] }, { 4, 'TWO' })
+  eq({ #panel(), look('new').lines[2] }, { 5, 'TWO' })
 end
 
 T['a finished and a replaced review are read-only, and refresh notices'] = function()
   local top, id = opened(TWO, TWO_AFTER)
   H.write(dir_of(top, id) .. '/events.jsonl', '{"type":"finish","seq":1}\n')
   child.cmd('AgentReview refresh')
-  eq(panel()[2], 'Read-only: finished')
+  eq(panel()[3], 'Read-only: finished')
   H.write(dir_of(top, id) .. '/closed', '{}')
   child.cmd('AgentReview refresh')
-  eq(panel()[2], 'Read-only: replaced by a newer review')
+  eq(panel()[3], 'Read-only: replaced by a newer review')
   child.cmd('AgentReview close')
   child.cmd('AgentReview open ' .. id)
-  eq({ panel()[2], look('new').modifiable }, { 'Read-only: replaced by a newer review', true })
+  eq({ panel()[3], look('new').modifiable }, { 'Read-only: replaced by a newer review', true })
 end
 
 T['a review whose state cannot be told is read-only and says why'] = function()
@@ -433,7 +433,7 @@ T['a review whose state cannot be told is read-only and says why'] = function()
   H.write(dir_of(top, id) .. '/events.jsonl', 'nonsense\n')
   child.fn.chdir(top)
   child.cmd('AgentReview open ' .. id)
-  eq(panel()[2], ('Read-only: %s/events.jsonl is damaged: line 1 is not an event'):format(dir_of(top, id)))
+  eq(panel()[3], ('Read-only: %s/events.jsonl is damaged: line 1 is not an event'):format(dir_of(top, id)))
 end
 
 T['the old side is asked of git once'] = function()
