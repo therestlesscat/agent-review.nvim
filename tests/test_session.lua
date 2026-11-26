@@ -75,7 +75,7 @@ T['start creates the session and says how to open it'] = function()
     'SESSION ' .. id,
     'MODE worktree',
     'FILES 4',
-    "OPEN nvim -c 'AgentReview open " .. id .. "'",
+    "OPEN nvim -c 'AgentReview open " .. id .. ' ' .. top .. "'",
     'NEXT agent-review wait --session ' .. id,
   })
   eq(H.ls(top .. '/.agent-review'), { '.gitignore', id })

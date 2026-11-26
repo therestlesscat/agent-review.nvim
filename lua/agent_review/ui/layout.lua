@@ -33,6 +33,13 @@ local scrollopt
 
 local function say(message) vim.notify('agent-review: ' .. message, vim.log.levels.ERROR) end
 
+-- The review in the folder `dir` that is open, or nil.
+function M.find(dir)
+  for tab, review in pairs(reviews) do
+    if review.dir == dir and vim.api.nvim_tabpage_is_valid(tab) then return review end
+  end
+end
+
 -- The review of the current tab, or nil.
 function M.current() return reviews[vim.api.nvim_get_current_tabpage()] end
 

@@ -61,6 +61,28 @@ local function run(args, bang)
   return true
 end
 
+-- Opens the review `id` of the repository `top` in a tab of its own, for an
+-- agent that runs in a terminal of this Neovim, and leaves the cursor where it
+-- was: the user may be typing. Returns 'OPENED', or why not. Nothing is opened
+-- while text is being typed in a file or on the command line.
+function M.remote(id, top)
+  local mode = vim.api.nvim_get_mode().mode
+  if mode ~= 'n' and mode ~= 'nt' and mode ~= 't' then return 'busy: mode ' .. mode end
+  -- Going back to the tab takes the cursor back to its window.
+  local tab = vim.api.nvim_get_current_tabpage()
+  local ok, opened, err = pcall(open, id, top)
+  if not ok then err = opened end
+  local review = layout.find(session.resolve(top, id) or '')
+  if vim.api.nvim_tabpage_is_valid(tab) then vim.api.nvim_set_current_tabpage(tab) end
+  if err then
+    vim.notify('agent-review: ' .. sides.printable(tostring(err):match('^[^\n]*')), vim.log.levels.ERROR)
+  end
+  if not review then return 'not opened' end
+  vim.notify(('agent-review: the review is ready in tab %d (:AgentReview open goes there)')
+    :format(vim.api.nvim_tabpage_get_number(review.tab)), vim.log.levels.INFO)
+  return 'OPENED'
+end
+
 -- Does what :AgentReview was asked for, and says why when it could not: the
 -- first line, as git may have more to say than a message should hold.
 function M.run(args, bang)

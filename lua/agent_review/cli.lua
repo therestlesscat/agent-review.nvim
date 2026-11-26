@@ -84,6 +84,32 @@ end
 
 local commands = {}
 
+-- The command that opens the review `id` of the repository `top` in Neovim,
+-- from any folder. A space, a tab and a backslash in a word of a command take a
+-- backslash; a line break cannot be in one, so such a repository is left out.
+local function open_command(id, top)
+  local words = 'AgentReview open ' .. id
+  if not top:find('[\r\n]') then words = words .. ' ' .. top:gsub('[ \t\\]', '\\%0') end
+  return 'nvim -c ' .. require('agent_review.batch').quoted(words)
+end
+
+-- Asks the Neovim at `address`, the one the agent runs in, to open the review
+-- `id` of the repository `top`, within 5 seconds. Returns true when it did.
+local function open_in(address, id, top)
+  local function literal(text) return "'" .. text:gsub("'", "''") .. "'" end
+  local nvim = vim.env.AGENT_REVIEW_NVIM
+  if nvim == nil or nvim == '' then nvim = vim.v.progpath end
+  local ok, job = pcall(vim.system, {
+    nvim, '--clean', '--headless', '--server', address, '--remote-expr',
+    ("v:lua.require'agent_review.command'.remote(%s, %s)"):format(literal(id), literal(top)),
+  }, { text = true })
+  if not ok then return false end
+  -- A Neovim that never answers ignores the TERM of the option timeout; this
+  -- one ends it with KILL.
+  local res = job:wait(5000)
+  return res.code == 0 and res.stdout == 'OPENED'
+end
+
 commands.start = function(args)
   local opts, err = parse(args, {
     ['--staged'] = 'flag', ['--base'] = 'value', ['--replace'] = 'flag', ['--repo'] = 'value',
@@ -149,7 +175,12 @@ commands.start = function(args)
     say('MODE %s', mode)
   end
   say('FILES %d', #rows)
-  say("OPEN nvim -c 'AgentReview open %s'", id)
+  local nvim = vim.env.NVIM
+  if nvim and nvim ~= '' and open_in(nvim, id, top) then
+    say('OPENED')
+  else
+    say('OPEN %s', open_command(id, top))
+  end
   -- From another folder, the command would not find the session.
   local repo = opts['--repo'] and ' --repo ' .. require('agent_review.batch').quoted(top) or ''
   say('NEXT agent-review wait --session %s%s', id, repo)
