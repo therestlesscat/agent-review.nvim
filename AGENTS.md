@@ -193,7 +193,9 @@ below).
 - **A reviewer's claim is run before it is acted on, or offered to the owner
   as an option.**
 - **A reviewer that runs tests gets a copy with `deps/` already in it,** so
-  it needs no network.
+  it needs no network. A copy links it (`ln -s <repo>/deps deps`): one that
+  skips `.git` also drops `deps/mini.test/.git`, and `tests/run` then tries
+  to fetch mini.test again, fails, and runs no test.
 - **Two or more reviewers are the default where that is faster.** A review
   is split when one agent would take over about 7 minutes and the parts read
   mostly different things, in about equal shares. A split can be by area, by
@@ -213,7 +215,10 @@ below).
   13 minutes, so such a review is split, by the size of its runs and not of
   its diff. Commit 7, on 2026-11-25: a plan review took 7 minutes and 165 k;
   build reviews of 1,000 to 2,300 lines of diff took 9 to 17 minutes and 139
-  to 188 k each. For other work, the model measured on an earlier project:
+  to 188 k each. Commit 8, on 2026-11-25 and 26: build reviews of 700 to
+  1,040 changed lines took 5 to 7 minutes and 106 to 121 k each; short
+  re-reviews 35 s to 9 minutes and 51 to 98 k. For other work, the model
+  measured on an earlier project:
   - about 76 s to start;
   - 3.7 s per turn;
   - 6.5 s per 1,000 tokens it writes, thinking included.
@@ -227,8 +232,8 @@ below).
   - each one's projected token cost, taken from past runs of the kind.
 
   Start them on the owner's yes, which covers that step alone.
-- **Agents running at once each get a folder of their own** under the
-  scratchpad, so one agent's files never break another's runs.
+- **Agents running at once each get a folder of their own** under
+  `work/trees/`, so one agent's files never break another's runs.
 - **A reviewer's brief says: every command under a time limit, and stop only
   processes you started, by process id.** One ran `pkill -f` on a pattern
   after its own command hung.
@@ -265,6 +270,11 @@ below).
     (`GIT_INDEX_FILE`), and each is committed with `git read-tree <tree>` and
     `git commit`, so the hooks run. The Windows drive shows every file as
     executable: each file's mode is taken from the base commit.
+  - Those trees, and the break scripts, go in `work/trees/`, which is
+    git-ignored, not in the scratchpad: a reboot clears `/tmp`, and on
+    2026-11-26 took the trees of two parts. A part's tree can also be made
+    from the finished code, by a script that takes the later parts out; its
+    suite passing on all five Neovims shows the cut is whole.
   - A change that only moves or renames, without changing what anything
     does, is a commit of its own.
   - A round found while building (a review's fixes, a redesign) is planned
@@ -338,6 +348,18 @@ below).
   it.
 - **In Lua, `ok, err = a and f()` keeps one value and drops the error.** Call
   `f()` by itself.
+- **A suite run is judged by the exit code of `tests/run`.** Each test file
+  prints its own `Fails (0)` line, so grepping for those hid a test file that
+  failed to load.
+- **A child Neovim answers requests while it waits in `vim.wait`,** so a test
+  can read its state halfway through a command that waits. Such a test waits
+  for the command's effect, such as a message, not for a fixed time.
+  `vim.system():wait()` also waits through `vim.wait`, so a test that wraps
+  `vim.wait` filters for its own call.
+- **To run keys with nothing scheduled running between them, a test uses a
+  macro (`@q`).** `nvim_input` hands the keys over in turn, and callbacks put
+  off with `vim.schedule` run between them, so a bug that needs them to wait
+  does not show.
 - **Leave nothing running.** Kill any server, watcher, headless Neovim or
   background job you start, in the turn you use it.
 
