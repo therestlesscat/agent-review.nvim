@@ -1,6 +1,7 @@
 -- The review tab: the file panel, and the two sides of the open file in
 -- Neovim's own diff mode.
 local config = require('agent_review.config')
+local files = require('agent_review.files')
 local git = require('agent_review.git')
 local keys = require('agent_review.ui.keys')
 local panel = require('agent_review.ui.panel')
@@ -16,6 +17,8 @@ local MARKS = vim.api.nvim_create_namespace('agent_review_panel')
 --   session            session.json
 --   rows, row          the changed files, and the open one
 --   read_only          why it cannot be written; nil when it can
+--   token, timer       the token of its lock while it has it; the timer that
+--                      looks at the lock and the session once a minute
 --   keys               what is mapped in the panel (rows of config.keys)
 --   panel_buf          the buffer of the panel
 --   panel_win, old_win, new_win
@@ -33,12 +36,68 @@ local function say(message) vim.notify('agent-review: ' .. message, vim.log.leve
 -- The review of the current tab, or nil.
 function M.current() return reviews[vim.api.nvim_get_current_tabpage()] end
 
--- Why the review in `dir` cannot be written; nil when it can.
-local function read_only(dir)
+-- Why the review in `dir` cannot be written by its state; nil when it can.
+local function over(dir)
   local state, err = session.state(dir)
   if state == 'closed' then return 'replaced by a newer review' end
   if state == 'finished' then return 'finished' end
   return not state and err or nil
+end
+
+local function lock_path(review) return review.dir .. '/nvim.lock' end
+
+-- Whether `review` still has its lock, and who has it as lock_owner says, or
+-- why that cannot be told. A lock that is missing for a moment, as on a
+-- Windows drive while another replaces it, still counts as its own.
+function M.owns(review)
+  local owner, err = files.lock_owner(lock_path(review))
+  if err then return false, nil, err end
+  return review.token ~= nil and (not owner or owner.token == review.token), owner
+end
+
+-- Why another Neovim that has the lock keeps `review` from being written; nil
+-- when none does.
+local function held(owner)
+  if owner and not owner.released and owner.alive and owner.pid ~= vim.uv.os_getpid() then
+    return ('open in another Neovim (process %d)'):format(owner.pid)
+  end
+end
+
+-- Takes the lock of `review`, which does not have it, if it is free, or
+-- whatever holds it when `force` is set, and says in `review.read_only` why it cannot be written, if so.
+local function claim(review, force)
+  review.read_only = over(review.dir)
+  if review.read_only then return end
+  review.token = nil
+  local _, owner, err = M.owns(review)
+  if not force then
+    review.read_only = err or held(owner)
+    if review.read_only then return end
+  end
+  local address = vim.v.servername ~= '' and vim.v.servername or nil
+  review.token, err = files.take_lock(lock_path(review), address)
+  review.read_only = err
+end
+
+-- Looks again whether `review` can be written: whether it is over, and who
+-- has its lock. It takes no lock. Returns whether that changed, and why the
+-- review turned read-only when it newly did: news to tell.
+local function look(review)
+  local before, could = review.read_only, review.read_only == nil
+  local why = over(review.dir)
+  local mine, owner, err = M.owns(review)
+  if why then
+    review.read_only = why
+  elseif mine then
+    review.read_only = nil
+  elseif review.token then
+    review.read_only = err or ('taken over by another Neovim%s'):format(owner and (' (process %d)'):format(owner.pid) or '')
+    review.token = nil
+  else
+    -- Who keeps it out may have changed; one that left keeps the reason.
+    review.read_only = err or held(owner) or review.read_only
+  end
+  return review.read_only ~= before, could and review.read_only or nil
 end
 
 -- Whether a review that is open has the buffer `buf`.
@@ -357,7 +416,7 @@ function M.refresh(review)
   local rows, err = git.changed_files(review.top, review.session.mode, review.session.base_commit)
   if not rows then return nil, err end
   review.rows = rows
-  review.read_only = read_only(review.dir)
+  look(review)
   local row = first_shown(rows)
   for _, now in ipairs(rows) do
     if review.row and now.path == review.row.path and sides.shown(now) then row = now end
@@ -375,9 +434,17 @@ function M.refresh(review)
   return true
 end
 
+-- Gives up the lock of `review`. The lock file stays, for `status`.
+local function release(review)
+  if review.token then files.release_lock(lock_path(review), review.token) end
+  review.token = nil
+end
+
 -- Removes what belonged to `review`, whose tab is closed.
 local function forget(review)
   reviews[review.tab] = nil
+  release(review)
+  review.timer:close()
   vim.api.nvim_del_augroup_by_id(review.group)
   sync_keys()
   for _, buf in pairs(review.bufs) do pcall(vim.api.nvim_buf_delete, buf, { force = true }) end
@@ -401,6 +468,27 @@ function M.close(review)
   end
   forget(review)
 end
+
+-- Looks at the lock and the session of every review, says what changed, and
+-- renews the time of the locks that are still held. A timer does it every 30
+-- seconds: a lock is renewed when it is a minute old, so `status` never sees
+-- one much older while its Neovim runs.
+function M.check()
+  for _, review in pairs(reviews) do
+    local changed, news = look(review)
+    if news then say('this review is ' .. news) end
+    if changed then render(review) end
+    if review.token then files.renew_lock(lock_path(review)) end
+  end
+end
+
+-- Leaving Neovim gives up every lock.
+vim.api.nvim_create_autocmd('VimLeavePre', {
+  group = vim.api.nvim_create_augroup('agent_review_leave', {}),
+  callback = function()
+    for _, review in pairs(reviews) do release(review) end
+  end,
+})
 
 -- Watches the windows of `review`.
 local function watch(review)
@@ -450,7 +538,7 @@ end
 
 -- Opens the review in the folder `dir` of the repository `top` in a tab of
 -- its own, or goes to its tab. Returns true, or nil and the reason.
-function M.open(top, dir)
+function M.open(top, dir, force)
   -- Neovim makes no tab and deletes no buffer there.
   if vim.fn.getcmdwintype() ~= '' then return nil, 'close the command-line window first' end
   for tab, review in pairs(reviews) do
@@ -458,6 +546,11 @@ function M.open(top, dir)
       forget(review)
     elseif review.dir == dir then
       vim.api.nvim_set_current_tabpage(tab)
+      -- From a tab that is read-only, as its panel says, open tries again.
+      if not review.token then
+        claim(review, force)
+        render(review)
+      end
       return true
     end
   end
@@ -467,7 +560,7 @@ function M.open(top, dir)
   rows, err = git.changed_files(top, data.mode, data.base_commit)
   if not rows then return nil, err end
   local review = {
-    top = top, dir = dir, id = vim.fs.basename(dir), session = data, rows = rows, read_only = read_only(dir),
+    top = top, dir = dir, id = vim.fs.basename(dir), session = data, rows = rows,
     keys = {}, items = {}, bufs = {}, olds = {},
   }
   local ok
@@ -484,6 +577,9 @@ function M.open(top, dir)
     return nil, tostring(empty)
   end
   reviews[review.tab] = review
+  claim(review, force)
+  review.timer = vim.uv.new_timer()
+  review.timer:start(30000, 30000, vim.schedule_wrap(M.check))
   vim.api.nvim_set_hl(0, 'AgentReviewOpenFile', { link = 'Visual', default = true })
   watch(review)
   ok, err = show_nothing(review)

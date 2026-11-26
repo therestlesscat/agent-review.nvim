@@ -7,10 +7,6 @@ local files = require('agent_review.files')
 
 local M = {}
 
--- The time of the lock tells how long ago a wait was there; it is renewed
--- when it is this old.
-local RENEW_SECONDS = 60
-
 local function exists(path)
   local stat, err, name = vim.uv.fs_lstat(path)
   if stat then return true end
@@ -70,13 +66,6 @@ local function look(dir, wait)
   wait.lines = count
 end
 
--- Renews the time of the lock at `path`. A failure only makes the wait look
--- longer gone than it is.
-local function renew(path)
-  local stat, now = vim.uv.fs_lstat(path), os.time()
-  if stat and now - stat.mtime.sec >= RENEW_SECONDS then vim.uv.fs_utime(path, now, now) end
-end
-
 -- Looks once a second, for `timeout` seconds, until something is due or
 -- `stopped` says to stop. Returns as run does.
 local function watch(dir, timeout, stopped)
@@ -93,7 +82,8 @@ local function watch(dir, timeout, stopped)
     if lines or err then return lines, err end
     local left = math.ceil((ends - vim.uv.hrtime()) / 1e6)
     if left <= 0 then return { 'EVENT none' } end
-    renew(wait.lock)
+    -- Its time tells how long ago a wait was there.
+    files.renew_lock(wait.lock)
     -- Not a sleep: that would hold a signal back until it is over.
     vim.wait(math.min(left, 1000), stopped, 1000)
     if stopped() then return nil, nil, 130 end

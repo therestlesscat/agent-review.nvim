@@ -399,4 +399,78 @@ T['take_lock']['a failure is an error'] = function()
   eq(vim.uv.fs_lstat(path), nil)
 end
 
+T['take_lock']['writes the address when there is one'] = function()
+  local path = H.tmpdir() .. '/nvim.lock'
+  local token = F().take_lock(path, '/run/nvim.sock')
+  eq(vim.json.decode(H.read(path)), { version = 1, pid = vim.uv.os_getpid(), token = token, address = '/run/nvim.sock' })
+  token = F().take_lock(path)
+  eq(vim.json.decode(H.read(path)), { version = 1, pid = vim.uv.os_getpid(), token = token })
+end
+
+T['release_lock'] = MiniTest.new_set()
+
+T['release_lock']['marks a lock that has the token released, and keeps the rest'] = function()
+  local path = H.tmpdir() .. '/nvim.lock'
+  local token = F().take_lock(path, '/a')
+  eq(F().release_lock(path, token), true)
+  eq(vim.json.decode(H.read(path)),
+    { version = 1, pid = vim.uv.os_getpid(), token = token, address = '/a', released = true })
+  eq(F().lock_owner(path).released, true)
+end
+
+T['release_lock']['leaves a lock with another token, and no lock, as they are'] = function()
+  local path = H.tmpdir() .. '/nvim.lock'
+  local mine = F().take_lock(path)
+  local theirs = F().take_lock(path)
+  local before = H.read(path)
+  eq(F().release_lock(path, mine), true)
+  eq(H.read(path), before)
+  vim.uv.fs_unlink(path)
+  eq(F().release_lock(path, theirs), true)
+  eq(vim.uv.fs_lstat(path), nil)
+end
+
+T['release_lock']['a lock that cannot be read is an error'] = function()
+  local path = H.tmpdir() .. '/nvim.lock'
+  H.write(path, 'nonsense')
+  eq({ F().release_lock(path, 'x') }, { nil, path .. ' is damaged: not a JSON object with a version' })
+end
+
+T['lock_owner']['released is true, false or not there, and anything else is an error'] = function()
+  local path = H.tmpdir() .. '/nvim.lock'
+  local base = { version = 1, pid = vim.uv.os_getpid() }
+  for _, value in ipairs({ true, false }) do
+    H.write(path, vim.json.encode(vim.tbl_extend('force', base, { released = value })))
+    eq(F().lock_owner(path).released, value)
+  end
+  H.write(path, vim.json.encode(base))
+  eq(F().lock_owner(path).released, nil)
+  for _, value in ipairs({ 1, 'yes', {} }) do
+    H.write(path, vim.json.encode(vim.tbl_extend('force', base, { released = value })))
+    eq({ F().lock_owner(path) }, { nil, path .. ' is damaged: released is not true or false' })
+  end
+end
+
+T['renew_lock'] = MiniTest.new_set()
+
+T['renew_lock']['renews a lock that is a minute old, and no other'] = function()
+  local path = H.tmpdir() .. '/nvim.lock'
+  F().take_lock(path)
+  local function age(seconds)
+    local at = os.time() - seconds
+    assert(vim.uv.fs_utime(path, at, at))
+    return at
+  end
+  local function time() return vim.uv.fs_lstat(path).mtime.sec end
+  local old = age(59)
+  F().renew_lock(path)
+  eq(time(), old)
+  age(60)
+  F().renew_lock(path)
+  eq(os.time() - time() < 5, true)
+  vim.uv.fs_unlink(path)
+  F().renew_lock(path)
+  eq(vim.uv.fs_lstat(path), nil)
+end
+
 return T

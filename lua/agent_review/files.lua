@@ -160,19 +160,44 @@ end
 
 -- Takes the lock file at `path`, whoever has it, and returns its token, which
 -- tells its holder from any other: a process id can be the same in two
--- sandboxes. Returns nil and the reason when it cannot be written.
-function M.take_lock(path)
+-- sandboxes. `address`, when given, is the server address of a Neovim.
+-- Returns nil and the reason when it cannot be written.
+function M.take_lock(path, address)
   local token, err = M.random_hex(16)
   if not token then return nil, err end
   local ok
-  ok, err = M.write_atomic(path, vim.json.encode({ version = 1, pid = vim.uv.os_getpid(), token = token }) .. '\n')
+  ok, err = M.write_atomic(path, vim.json.encode({
+    version = 1, pid = vim.uv.os_getpid(), token = token, address = address,
+  }) .. '\n')
   if not ok then return nil, err end
   return token
 end
 
+-- Marks the lock file at `path` as given up, if it still has `token`: the
+-- file stays, as its time tells when its holder was last there. Returns true,
+-- also when there is no lock or another holder has it, or nil and the reason.
+function M.release_lock(path, token)
+  local lock, err = M.read_json(path, 1)
+  if err then return nil, err end
+  if not lock then return true end
+  if lock.token ~= token then return true end
+  lock.released = true
+  return M.write_atomic(path, vim.json.encode(lock) .. '\n')
+end
+
+-- How old the time of a lock may be before it is renewed.
+local RENEW_SECONDS = 60
+
+-- Renews the time of the lock at `path` when it is a minute old. A failure
+-- only makes its holder look longer gone than it is.
+function M.renew_lock(path)
+  local stat, now = vim.uv.fs_lstat(path), os.time()
+  if stat and now - stat.mtime.sec >= RENEW_SECONDS then vim.uv.fs_utime(path, now, now) end
+end
+
 -- Who holds the lock file at `path`: its `pid`, its server `address` and its
--- `token` if it has them, whether that process is `alive`, and the `time` the
--- file was last written or renewed. Returns nil when there is no lock, and nil
+-- `token` if it has them, whether it was `released`, whether that process is
+-- `alive`, and the `time` the file was last written or renewed. Returns nil when there is no lock, and nil
 -- and the reason when it cannot be read.
 function M.lock_owner(path)
   local lock, err = M.read_json(path, 1)
@@ -189,9 +214,15 @@ function M.lock_owner(path)
   if lock.token ~= nil and type(lock.token) ~= 'string' then
     return nil, path .. ' is damaged: the token is not text'
   end
+  if lock.released ~= nil and type(lock.released) ~= 'boolean' then
+    return nil, path .. ' is damaged: released is not true or false'
+  end
   local stat = vim.uv.fs_stat(path)
   if not stat then return nil end -- removed since it was read
-  return { pid = pid, address = lock.address, token = lock.token, alive = alive(pid), time = stat.mtime.sec }
+  return {
+    pid = pid, address = lock.address, token = lock.token, released = lock.released, alive = alive(pid),
+    time = stat.mtime.sec,
+  }
 end
 
 return M

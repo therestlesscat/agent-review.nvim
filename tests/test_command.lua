@@ -19,8 +19,11 @@ T['open takes an id, a repository, both or neither'] = function()
   eq(parse({ 'open', ID .. '-x' }), { { action = 'open', repo = ID .. '-x', force = false } })
 end
 
-T['open! takes the review over'] = function()
+T['open! takes the review over, written either way'] = function()
   eq(parse({ 'open', ID }, true), { { action = 'open', id = ID, force = true } })
+  eq(parse({ 'open!', ID }), { { action = 'open', id = ID, force = true } })
+  eq(parse({ 'open!' }, true), { { action = 'open', force = true } })
+  eq(parse({ 'close!' }), { nil, "there is no 'close!': " .. 'use :AgentReview open [id] [repository], :AgentReview close or :AgentReview refresh' })
 end
 
 T['close and refresh'] = function()
