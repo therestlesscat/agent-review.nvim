@@ -1,5 +1,6 @@
 -- The review tab: the file panel, and the two sides of the open file in
 -- Neovim's own diff mode.
+local anchor = require('agent_review.anchor')
 local config = require('agent_review.config')
 local files = require('agent_review.files')
 local git = require('agent_review.git')
@@ -593,13 +594,30 @@ local function draw_buf(review, buf, side, path, own)
   marks.draw(buf, review.ns, items_on(review, side, path), record.ids, own and vim.bo[buf].modified)
 end
 
--- Draws the marks of the file shown.
+-- The user's buffer `buf` of the new side of a file, and the path of that
+-- file, when `review` has marks in it; nil otherwise.
+local function marked_file(review, buf)
+  local record = review.marks[buf]
+  if record and record.side == 'new' and vim.api.nvim_buf_is_valid(buf)
+    and vim.api.nvim_buf_get_name(buf) == review.top .. '/' .. record.path then
+    return record.path
+  end
+end
+
+-- Draws the marks of the file shown, and of the user's files not shown.
 local function draw(review)
-  local row = review.row
-  if not row then return end
   from_marks(review)
-  draw_buf(review, review.old_buf, 'old', row.old_path or row.path, false)
-  draw_buf(review, review.new_buf, 'new', row.path, review.new_own)
+  local row = review.row
+  if row then
+    draw_buf(review, review.old_buf, 'old', row.old_path or row.path, false)
+    draw_buf(review, review.new_buf, 'new', row.path, review.new_own)
+  end
+  -- And the user's files with marks that are not shown now: their threads
+  -- may have moved too, and a save trusts the marks.
+  for buf in pairs(review.marks) do
+    local path = marked_file(review, buf)
+    if path then draw_buf(review, buf, 'new', path, true) end
+  end
 end
 
 -- Shows no file.
@@ -747,6 +765,77 @@ vim.api.nvim_create_autocmd('VimLeavePre', {
   end,
 })
 
+-- Draws the marks of `buf`, the user's own file at `path`, whether it is shown
+-- or not, and the panel's counts.
+local function redraw_file(review, buf, path)
+  draw_buf(review, buf, 'new', path, true)
+  review.counts = threads.counts(review.threads, review.places)
+  render(review)
+end
+
+-- Writes where the threads with marks in `buf` are now, after the file was
+-- saved as `written`. A mark that looks whole gives the lines; one that does
+-- not, after an undo or a line typed again, is placed by its text instead,
+-- and is lost when that finds nothing. Only the file of the buffer, saved
+-- whole, counts: `:w other.txt` leaves unsaved text, and `:saveas` makes the
+-- buffer another file.
+local function saved(review, buf, written)
+  local path = marked_file(review, buf)
+  if not path or vim.bo[buf].modified then return end
+  if vim.fn.fnamemodify(written, ':p') ~= vim.api.nvim_buf_get_name(buf) then return end
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  local by_id = {}
+  for _, thread in ipairs(review.threads) do by_id[thread.id] = thread end
+  local moves = {}
+  for id, mark in pairs(review.marks[buf].ids) do
+    local thread = by_id[id]
+    if thread then
+      local first, last = marks.lines(buf, review.ns, mark)
+      local fields
+      if first then
+        fields = anchor.capture(lines, first, last)
+        fields.path, fields.side = path, 'new'
+      else
+        fields = anchor.place(thread.first, nil, function(at) return at == path and lines or nil end)
+        if fields and next(fields) == nil then
+          fields = { path = thread.first.path, side = thread.first.side, line = thread.first.line, line_end = thread.first.line_end }
+        end
+      end
+      if fields then
+        review.places[id] = { side = fields.side, path = fields.path, line = fields.line, line_end = fields.line_end }
+        if fields.anchor then
+          for _, c in ipairs(thread.comments) do moves[c.id] = fields end
+        end
+      else
+        review.places[id] = false
+      end
+    end
+  end
+  if next(moves) and not review.read_only then
+    store_write(review, function() return store.move(review.dir, moves) end)
+  end
+  redraw_file(review, buf, path)
+end
+
+-- Places again the threads of `buf`, a file of the review that was read
+-- again from disk: a reload leaves marks on the line numbers they had, and a
+-- save after it would trust them.
+local function reloaded(review, buf)
+  local path = marked_file(review, buf)
+  if not path then return end
+  local list = vim.tbl_filter(function(thread)
+    local place = review.places[thread.id]
+    return (place and place.side == 'new' and place.path == path)
+      or (thread.first.side == 'new' and thread.first.path == path)
+  end, review.threads)
+  local places, moves = threads.place(list, reader(review))
+  for id, place in pairs(places) do review.places[id] = place end
+  if next(moves) and not review.read_only then
+    store_write(review, function() return store.move(review.dir, moves) end)
+  end
+  redraw_file(review, buf, path)
+end
+
 -- Watches the windows of `review`.
 local function watch(review)
   review.group = vim.api.nvim_create_augroup('agent_review_' .. review.tab, {})
@@ -771,6 +860,14 @@ local function watch(review)
     sync_keys()
   end })
   vim.api.nvim_create_autocmd('WinLeave', { group = review.group, callback = keys.detach })
+  vim.api.nvim_create_autocmd('BufWritePost', { group = review.group, callback = function(event)
+    saved(review, event.buf, event.file)
+  end })
+  -- FileChangedShellPost is not watched as well: a reload by :checktime
+  -- fires BufReadPost first, and would place everything twice.
+  vim.api.nvim_create_autocmd('BufReadPost', { group = review.group, callback = function(event)
+    reloaded(review, event.buf)
+  end })
 end
 
 -- Makes the tab of `review` and its three windows.
