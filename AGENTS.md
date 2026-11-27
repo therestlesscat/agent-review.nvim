@@ -83,6 +83,13 @@ A proposed item says how it passed each.
   macro (`@q`).** `nvim_input` hands the keys over in turn, and callbacks put
   off with `vim.schedule` run between them, so a bug that needs them to wait
   does not show.
+- **Two reviews of different repositories opened in one test case can
+  clash.** A review's buffer names hold its session id
+  (`agent-review://<id>/files`), which is its start time to the second, and
+  two repositories number their sessions apart. A second review started in
+  the same second is refused ("there is a buffer ... already", `scratch` in
+  `ui/layout.lua`). The test then passes or fails by the clock: such cases go
+  in separate test cases, not behind a sleep.
 - **Leave nothing running.** Kill any server, watcher, headless Neovim or
   background job you start, in the turn you use it.
 
