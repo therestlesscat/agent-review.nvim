@@ -423,6 +423,18 @@ function M.staged_lines(top, path)
   return lines(out)
 end
 
+-- The full path of the index file of the repository `top`: in a linked
+-- worktree it is not .git/index. git gives it from the folder it ran in, the
+-- top folder (`--path-format=absolute` needs git 2.31). Returns nil and
+-- git's message when it fails.
+function M.index_path(top)
+  local out, err = git(top, { 'rev-parse', '--git-path', 'index' })
+  if not out then return nil, err end
+  local path = out:gsub('\n$', '')
+  if path:sub(1, 1) ~= '/' then path = top .. '/' .. path end
+  return path
+end
+
 -- The lines of the file `path` on disk, the new side in the other modes. Only
 -- a regular file is read, and no link in its place; the folders before it may
 -- be links or '..', so the caller checks the path. Returns nil and the reason

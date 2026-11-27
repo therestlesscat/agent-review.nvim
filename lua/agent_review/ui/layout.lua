@@ -50,6 +50,8 @@ local MARKS = vim.api.nvim_create_namespace('agent_review_panel')
 --                      changes it, so a reply another read took in first is
 --                      still new to the next look
 --   looks, looking     how many looks ran, and whether one is at work
+--   index, index_at    in a staged review, the path of git's index, and its
+--                      signature when last looked at
 local reviews = {}
 
 -- 'scrollopt' as it was before the first review opened: diff mode changes
@@ -1107,6 +1109,42 @@ local function reloaded(review, buf)
   redraw_file(review, buf, path)
 end
 
+-- Asks git again for the changed files of `review`, as after a reply or a
+-- change of the index. The file shown stays shown: with the same status, as
+-- it is, its staged copy read again in a staged review; with another one,
+-- shown afresh; gone from the list, or no longer one that can be shown, as
+-- it was. Unlike a refresh, it never shows another file.
+local function update_rows(review)
+  local rows, err = git.changed_files(review.top, review.session.mode, review.session.base_commit)
+  if not rows then
+    vim.notify('agent-review: ' .. sides.printable(err), vim.log.levels.WARN)
+    return
+  end
+  review.rows = rows
+  local shown = review.row
+  local now
+  for _, row in ipairs(rows) do
+    if shown and row.path == shown.path then now = row end
+  end
+  if now and sides.shown(now) then
+    if now.status ~= shown.status or now.old_path ~= shown.old_path then
+      local ok, why = M.show(review, now)
+      if not ok then vim.notify('agent-review: ' .. sides.printable(why), vim.log.levels.WARN) end
+    else
+      review.row = now
+      if review.session.mode == 'staged' and vim.api.nvim_buf_is_valid(review.new_buf) then
+        local new = sides.new(review.top, review.session, now)
+        if new and new.kind == 'text'
+          and not vim.deep_equal(new.lines, vim.api.nvim_buf_get_lines(review.new_buf, 0, -1, false)) then
+          text_buf(review, 'staged', now.path, new)
+          diff(review.new_win, 'diffupdate')
+        end
+      end
+    end
+  end
+  render(review)
+end
+
 -- Fills an open thread window of `review` again: the same threads, by id,
 -- that are still placed on the side and file it was opened on, with the
 -- replies as read now. By id, so that a thread a reload moved off the line
@@ -1128,8 +1166,9 @@ end
 
 -- What a look does when the folder of replies changed: reads the comments
 -- and replies again, and draws them when a reply is new or changed since the
--- last look read them.
-local function replies_changed(review)
+-- last look read them. The file list is asked for again, unless the look
+-- did that for the index already (`rows_done`).
+local function replies_changed(review, rows_done)
   load_threads(review)
   local read, new = review.replies or {}, false
   for id, answer in pairs(read) do
@@ -1167,24 +1206,41 @@ local function replies_changed(review)
   if #told > 0 then vim.notify('agent-review: ' .. sides.printable(table.concat(told, '; ')), vim.log.levels.WARN) end
   -- Before placing: its writes read the replies again.
   review.seen = read
+  if not rows_done then update_rows(review) end
   place(review, true)
   draw(review)
   render(review)
   refill_thread(review)
 end
 
--- One look of the timer at `review`: whether the folder of replies changed
--- since the last, and if so the work on it. Not while the review's tab is
+-- What a look does when the index of a staged review changed: the file list
+-- and the staged copy of the file shown, and the threads placed on them.
+local function index_changed(review)
+  update_rows(review)
+  place(review, true)
+  draw(review)
+  render(review)
+  refill_thread(review)
+end
+
+-- One look of the timer at `review`: whether the folder of replies, or the
+-- index of a staged review, changed since the last, and if so the work on it. Not while the review's tab is
 -- closed, the command-line window is open (Neovim changes no window then),
 -- or another look is at work; the next look tries again.
 local function poll(review)
   if reviews[review.tab] ~= review or review.looking or vim.fn.getcmdwintype() ~= '' then return end
   review.looks = review.looks + 1
   local now = watch.signature(review.dir .. '/replies')
-  if vim.deep_equal(now, review.replies_at) then return end
-  review.replies_at = now
+  local index = review.index and watch.signature(review.index)
+  local replies_new = not vim.deep_equal(now, review.replies_at)
+  local index_new = review.index ~= nil and not vim.deep_equal(index, review.index_at)
+  if not (replies_new or index_new) then return end
+  review.replies_at, review.index_at = now, index
   review.looking = true
-  local ok, err = pcall(replies_changed, review)
+  local ok, err = pcall(function()
+    if index_new then index_changed(review) end
+    if replies_new then replies_changed(review, index_new) end
+  end)
   review.looking = false
   if not ok then vim.notify('agent-review: ' .. sides.printable(tostring(err)), vim.log.levels.WARN) end
 end
@@ -1267,6 +1323,11 @@ function M.open(top, dir, force)
   end
   local data, err = session.load(dir)
   if not data then return nil, err end
+  -- Before the file list is asked, and the comments and replies read: a file
+  -- staged, or a reply that lands, in between is new to the first look.
+  local replies_at = watch.signature(dir .. '/replies')
+  local index = data.mode == 'staged' and git.index_path(top) or nil
+  local index_at = index and watch.signature(index)
   local rows
   rows, err = git.changed_files(top, data.mode, data.base_commit)
   if not rows then return nil, err end
@@ -1292,9 +1353,7 @@ function M.open(top, dir, force)
   marks.scope(review.ns, { review.old_win, review.new_win })
   marks.colours()
   claim(review, force)
-  -- Before the replies are read: one that lands in between is new to the
-  -- first look.
-  review.replies_at = watch.signature(dir .. '/replies')
+  review.replies_at, review.index, review.index_at = replies_at, index, index_at
   reread(review)
   review.seen = review.replies or {}
   review.looks = 0

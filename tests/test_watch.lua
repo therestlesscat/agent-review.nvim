@@ -308,4 +308,145 @@ T['a reply whose --at names another loaded file: that file is reloaded, and the 
     { lines, { side = 'new', path = 'b.lua', line = 2, line_end = 2 } })
 end
 
+T['a reply naming a new file: the panel lists it, and the file shown stays'] = function()
+  local top, dir = setup()
+  open(top)
+  H.write(top .. '/d.lua', 'd = 1\n')
+  answer(dir, 'C1', 'fixed', 'Added d.lua.', { 'd.lua' })
+  wait_for('vim.tbl_contains(panel(), "A d.lua")')
+  eq(child.lua_get('review().row.path'), 'a.lua')
+end
+
+-- A repository whose a.lua is committed as FILE, and changed and staged, and
+-- a staged session; returns its top folder.
+local function staged_setup(top)
+  top = top or H.repo()
+  H.write(top .. '/a.lua', FILE)
+  H.commit_all(top)
+  H.write(top .. '/a.lua', FILE .. '-- end\n')
+  H.git(top, 'add', 'a.lua')
+  local git = require('agent_review.git')
+  assert(require('agent_review.session').create(top, {
+    mode = 'staged', base_commit = git.base_commit(top, 'staged'), files = {},
+  }))
+  return top
+end
+
+local function new_side() return child.lua('return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(wins().new), 0, -1, false)') end
+
+T['in a staged review, git add of a changed file: the new side shows the new staged copy'] = function()
+  local top = staged_setup()
+  open(top)
+  eq(new_side(), vim.split(FILE .. '-- end\n', '\n', { trimempty = true }))
+  H.write(top .. '/a.lua', MOVED)
+  H.git(top, 'add', 'a.lua')
+  wait_for('vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(wins().new), 0, -1, false)[1] == "-- one"')
+  eq(new_side(), vim.split(MOVED, '\n', { trimempty = true }))
+  -- The diff was drawn again: the two lines added show as added.
+  eq(child.lua('return vim.api.nvim_win_call(wins().new, function() return vim.fn.synIDattr(vim.fn.diff_hlID(1, 1), "name") end)'), 'DiffAdd')
+end
+
+T['in a staged review, a newly staged file appears in the panel; the file shown stays'] = function()
+  local top = staged_setup()
+  open(top)
+  H.write(top .. '/e.lua', 'e = 1\n')
+  H.git(top, 'add', 'e.lua')
+  wait_for('vim.tbl_contains(panel(), "A e.lua")')
+  eq(child.lua_get('review().row.path'), 'a.lua')
+end
+
+T['in a staged review, the file shown, unstaged, leaves the panel and stays shown'] = function()
+  local top = staged_setup()
+  open(top)
+  H.git(top, 'reset', '-q', 'a.lua')
+  wait_for('not vim.tbl_contains(panel(), "M a.lua")')
+  eq({ child.lua_get('review().row.path'), new_side()[5] }, { 'a.lua', '-- end' })
+end
+
+T['in a linked worktree, its index is found and watched; a relative path is joined to the top folder'] = function()
+  local main = H.repo()
+  H.write(main .. '/x', 'x\n')
+  H.commit_all(main)
+  local tree = vim.uv.fs_realpath(H.tmpdir()) .. '/wt'
+  H.git(main, 'worktree', 'add', '-q', '-b', 'side', tree)
+  local git = require('agent_review.git')
+  eq(git.index_path(main), main .. '/.git/index')
+  eq(git.index_path(tree), main .. '/.git/worktrees/wt/index')
+  staged_setup(tree)
+  open(tree)
+  H.write(tree .. '/a.lua', MOVED)
+  H.git(tree, 'add', 'a.lua')
+  wait_for('vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(wins().new), 0, -1, false)[1] == "-- one"')
+end
+
+T['in a staged review, a thread is placed against the new staged copy'] = function()
+  local top = staged_setup()
+  local dir = vim.fs.dirname(vim.fn.glob(top .. '/.agent-review/*/session.json'))
+  local at = anchor.capture(vim.split(FILE .. '-- end\n', '\n', { trimempty = true }), 2, 2)
+  assert(store.add(dir, {
+    kind = 'change', body = 'Why?', side = 'new', path = 'a.lua',
+    line = at.line, line_end = at.line_end, anchor = at.anchor, fingerprint = at.fingerprint,
+  }))
+  assert(store.mark_sent(dir, { 'C1' }, 1))
+  open(top)
+  H.write(top .. '/a.lua', MOVED)
+  H.git(top, 'add', 'a.lua')
+  wait_for('review().places.C1.line == 4')
+  eq(notes_drawn(), { { 4, 'C1 change · waiting', 'AgentReviewWaiting' } })
+end
+
+T['in a staged review, the file shown deleted and staged is shown afresh as deleted'] = function()
+  local top = staged_setup()
+  open(top)
+  H.git(top, 'rm', '-q', '-f', 'a.lua')
+  wait_for('review().row.status == "deleted"')
+  eq({ child.lua_get('vim.wo[wins().new].winbar'), notes() }, { 'new · deleted', {} })
+end
+
+T['in a staged review, the file shown turned binary stays as it was'] = function()
+  local top = staged_setup()
+  open(top)
+  H.write(top .. '/a.lua', 'x\0y\n')
+  H.git(top, 'add', 'a.lua')
+  wait_for('vim.tbl_contains(panel(), "M a.lua  binary")')
+  eq({ new_side()[5], notes() }, { '-- end', {} })
+end
+
+T['a file staged while the review opens is listed at the first look'] = function()
+  local top = staged_setup()
+  H.write(top .. '/e.lua', 'e = 1\n')
+  -- Staged just after the review asked git for its files.
+  child.lua([[
+    local git = require('agent_review.git')
+    local changed = git.changed_files
+    local once = false
+    git.changed_files = function(top, ...)
+      local rows, err = changed(top, ...)
+      if not once then
+        once = true
+        vim.system({ 'git', '-C', top, 'add', 'e.lua' }):wait()
+      end
+      return rows, err
+    end
+  ]])
+  open(top)
+  eq(vim.tbl_contains(panel(), 'A e.lua'), false)
+  wait_for('vim.tbl_contains(panel(), "A e.lua")')
+end
+
+T['guard: a working-tree review does not watch the index'] = function()
+  local top = setup()
+  open(top)
+  child.lua([[
+    local git = require('agent_review.git')
+    local changed = git.changed_files
+    _G.asked = 0
+    git.changed_files = function(...) _G.asked = _G.asked + 1 return changed(...) end
+    _G.from = review().looks
+  ]])
+  H.git(top, 'add', 'a.lua')
+  wait_for('review().looks >= _G.from + 3')
+  eq(child.lua_get('_G.asked'), 0)
+end
+
 return T
