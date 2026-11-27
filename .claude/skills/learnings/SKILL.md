@@ -1,6 +1,6 @@
 ---
 name: learnings
-description: Before /clear - propose what this session learned for AGENTS.md, the README's References and memory, and write it on the owner's explicit yes
+description: Before /clear - propose what this session learned for WORKFLOW.md, AGENTS.md, the README's References and memory, and write it on the owner's explicit yes
 ---
 
 # Save this session's learnings
@@ -8,8 +8,8 @@ description: Before /clear - propose what this session learned for AGENTS.md, th
 The owner runs this before `/clear`. Nothing is written until the owner says
 yes.
 
-Follow the root `AGENTS.md`, section "Learnings, before `/clear`", step by
-step. That section is the procedure for both agents (Claude Code and Codex),
+Follow `WORKFLOW.md`, rule 9.3 (step 9, "After the last commit"), step by
+step. That rule is the procedure for both agents (Claude Code and Codex),
 so it is not repeated here, and the two cannot drift apart.
 
 Also check, in the gather step:

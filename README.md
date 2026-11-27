@@ -44,6 +44,12 @@ independently.
   git with options (no pager, no color, no external diff or textconv,
   unquoted paths) so that the user's git configuration cannot change the
   output the tool parses.
+- **sd-webui-forge-model-manager** -
+  <https://github.com/therestlesscat/sd-webui-forge-model-manager> (MIT). The
+  same owner's model manager for SD WebUI Forge. Its `WORKFLOW.md`, the loop
+  its changes go through from an issue to a commit, is the source of this
+  repository's `WORKFLOW.md`: its steps, numbered rules and most of their
+  wording, adapted to a Neovim plugin.
 - **git** - <https://git-scm.com/docs> (GPL-2.0). Its documentation of the
   `diff --raw`, `diff --numstat` and `ls-files` output formats, which
   `lua/agent_review/git.lua` parses; its test for a binary file, a NUL byte
