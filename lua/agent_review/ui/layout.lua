@@ -14,6 +14,7 @@ local sides = require('agent_review.ui.sides')
 local store = require('agent_review.store')
 local thread = require('agent_review.ui.thread')
 local threads = require('agent_review.ui.threads')
+local watch = require('agent_review.ui.watch')
 
 local M = {}
 
@@ -43,6 +44,12 @@ local MARKS = vim.api.nvim_create_namespace('agent_review_panel')
 --   new_own            whether the new side is the user's own file
 --   empty              by side, the label of the side shown when it has nothing
 --                      in it, which takes no comments
+--   poll               the timer that looks for new replies (watch.start)
+--   replies_at         the signature of the replies folder when last looked at
+--   seen               the replies as the last look read them: only a look
+--                      changes it, so a reply another read took in first is
+--                      still new to the next look
+--   looks, looking     how many looks ran, and whether one is at work
 local reviews = {}
 
 -- 'scrollopt' as it was before the first review opened: diff mode changes
@@ -788,7 +795,7 @@ show_thread = function()
     return (' %s · %s side · %s '):format(ids, side, lines)
   end
   thread.open({
-    buf = buf, win = win, line = below, list = list, read_only = review.read_only ~= nil,
+    buf = buf, win = win, side = side, path = path, line = below, list = list, read_only = review.read_only ~= nil,
     replies = review.replies or {}, unread = review.unread or {}, title = title,
     actions = {
       reply = function(_, id)
@@ -960,6 +967,7 @@ local function forget(review)
   reviews[review.tab] = nil
   release(review)
   review.timer:close()
+  if review.poll then review.poll.stop() end
   vim.api.nvim_del_augroup_by_id(review.group)
   sync_keys()
   for buf in pairs(review.marks) do marks.clear(buf, review.ns) end
@@ -1084,6 +1092,57 @@ local function reloaded(review, buf)
   redraw_file(review, buf, path)
 end
 
+-- Fills an open thread window of `review` again: the same threads, by id,
+-- that are still placed on the side and file it was opened on, with the
+-- replies as read now. By id, so that a thread a reload moved off the line
+-- it was opened under stays in it; it closes when none is left.
+local function refill_thread(review)
+  local state = thread.current()
+  if not (state and vim.api.nvim_win_is_valid(state.win)) then return end
+  local opts = state.opts
+  if opts.win ~= review.old_win and opts.win ~= review.new_win then return end
+  local ids = {}
+  for _, t in ipairs(state.list) do ids[t.id] = true end
+  local list = vim.tbl_filter(function(t)
+    local at = review.places[t.id]
+    return ids[t.id] and at and at.side == opts.side and at.path == opts.path
+  end, review.threads)
+  opts.replies, opts.unread = review.replies or {}, review.unread or {}
+  thread.fill(state, list)
+end
+
+-- What a look does when the folder of replies changed: reads the comments
+-- and replies again, and draws them when a reply is new or changed since the
+-- last look read them.
+local function replies_changed(review)
+  load_threads(review)
+  local read, new = review.replies or {}, false
+  for id, answer in pairs(read) do
+    if not vim.deep_equal(answer, review.seen[id]) then new = true end
+  end
+  if not new then return end
+  review.seen = read
+  draw(review)
+  render(review)
+  refill_thread(review)
+end
+
+-- One look of the timer at `review`: whether the folder of replies changed
+-- since the last, and if so the work on it. Not while the review's tab is
+-- closed, the command-line window is open (Neovim changes no window then),
+-- or another look is at work; the next look tries again.
+local function poll(review)
+  if reviews[review.tab] ~= review or review.looking or vim.fn.getcmdwintype() ~= '' then return end
+  review.looks = review.looks + 1
+  local now = watch.signature(review.dir .. '/replies')
+  if vim.deep_equal(now, review.replies_at) then return end
+  review.replies_at = now
+  review.looking = true
+  local ok, err = pcall(replies_changed, review)
+  review.looking = false
+  if not ok then vim.notify('agent-review: ' .. sides.printable(tostring(err)), vim.log.levels.WARN) end
+end
+
 -- Watches the windows of `review`.
 local function watch_windows(review)
   review.group = vim.api.nvim_create_augroup('agent_review_' .. review.tab, {})
@@ -1187,7 +1246,13 @@ function M.open(top, dir, force)
   marks.scope(review.ns, { review.old_win, review.new_win })
   marks.colours()
   claim(review, force)
+  -- Before the replies are read: one that lands in between is new to the
+  -- first look.
+  review.replies_at = watch.signature(dir .. '/replies')
   reread(review)
+  review.seen = review.replies or {}
+  review.looks = 0
+  review.poll = watch.start(config.get('poll_interval_ms'), function() poll(review) end)
   review.timer = vim.uv.new_timer()
   review.timer:start(30000, 30000, vim.schedule_wrap(M.check))
   vim.api.nvim_set_hl(0, 'AgentReviewOpenFile', { link = 'Visual', default = true })

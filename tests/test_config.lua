@@ -244,6 +244,16 @@ T['float_max_height is a whole number of 3 or more'] = function()
   end
 end
 
+T['poll_interval_ms is a whole number of 100 or more'] = function()
+  eq({ setup('{}'), get('poll_interval_ms') }, { {}, 1000 })
+  eq({ setup('{ poll_interval_ms = 100 }'), get('poll_interval_ms') }, { {}, 100 })
+  for _, value in ipairs({ '50', '1.5', '"x"', '1/0' }) do
+    eq({ value, setup('{ poll_interval_ms = ' .. value .. ' }') },
+      { value, { 'agent-review: poll_interval_ms must be a whole number of 100 or more' } })
+    eq(get('poll_interval_ms'), 1000)
+  end
+end
+
 T['a table given to setup can change afterwards'] = function()
   child.lua([[
     local list = { 'Z' }

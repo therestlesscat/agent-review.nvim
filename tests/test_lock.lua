@@ -254,9 +254,14 @@ end
 T['a timer looks every 30 seconds'] = function()
   a.lua('_G.timers = {} local new = vim.uv.new_timer vim.uv.new_timer = function() local t = new() table.insert(_G.timers, t) return t end')
   a.cmd('AgentReview open')
-  eq(a.lua('return { #_G.timers, _G.timers[1]:get_repeat() }'), { 1, 30000 })
+  -- The lock's timer, among the review's timers (the replies have one too).
+  local lock = [[
+    local found = vim.tbl_filter(function(t) return t:get_repeat() == 30000 end, _G.timers)
+    return { #found, found[1] and found[1]:is_closing() }
+  ]]
+  eq(a.lua(lock), { 1, false })
   a.cmd('AgentReview close')
-  eq(a.lua('return _G.timers[1]:is_closing()'), true)
+  eq(a.lua(lock), { 1, true })
 end
 
 T['refresh keeps the reason of the lock'] = function()

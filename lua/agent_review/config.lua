@@ -42,6 +42,12 @@ local OTHERS = {
     ok = function(n) return type(n) == 'number' and n >= 3 and n < math.huge and n == math.floor(n) end,
     must = 'a whole number of 3 or more',
   },
+  -- How often a review looks for new replies, in milliseconds.
+  poll_interval_ms = {
+    default = 1000,
+    ok = function(n) return type(n) == 'number' and n >= 100 and n < math.huge and n == math.floor(n) end,
+    must = 'a whole number of 100 or more',
+  },
 }
 
 -- What was set: the keys of an action by its name, such as diff.send, and the
