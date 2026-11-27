@@ -535,7 +535,7 @@ end
 
 -- Puts `buf` in `win`. An autocommand may report an error although it is
 -- there. Returns true, or nil and the reason.
-local function place(win, buf)
+local function put_buf(win, buf)
   local before = vim.api.nvim_win_get_buf(win)
   local _, err = pcall(vim.api.nvim_win_set_buf, win, buf)
   if vim.api.nvim_win_get_buf(win) == buf then return true end
@@ -552,10 +552,10 @@ local function put(review, old_buf, old_label, new_buf, new_label)
   set_bar(review.old_win, '')
   set_bar(review.new_win, '')
   local before = vim.api.nvim_win_get_buf(review.new_win)
-  local ok, err = place(review.new_win, new_buf)
+  local ok, err = put_buf(review.new_win, new_buf)
   if ok then
-    ok, err = place(review.old_win, old_buf)
-    if not ok then place(review.new_win, before) end
+    ok, err = put_buf(review.old_win, old_buf)
+    if not ok then put_buf(review.new_win, before) end
   end
   if ok then
     review.old_buf, review.old_label, review.new_buf, review.new_label = old_buf, old_label, new_buf, new_label
@@ -642,7 +642,6 @@ local function save_comment(review, comment)
     return nil
   end
   local ok = store_write(review, function() return store.add(review.dir, comment) end)
-  -- reread: `place` here is the one that puts a buffer in a window.
   if ok then reread(review) end
   draw(review)
   render(review)
@@ -1086,7 +1085,7 @@ local function reloaded(review, buf)
 end
 
 -- Watches the windows of `review`.
-local function watch(review)
+local function watch_windows(review)
   review.group = vim.api.nvim_create_augroup('agent_review_' .. review.tab, {})
   vim.api.nvim_create_autocmd('WinClosed', { group = review.group, callback = function(event)
     local win = tonumber(event.match)
@@ -1192,7 +1191,7 @@ function M.open(top, dir, force)
   review.timer = vim.uv.new_timer()
   review.timer:start(30000, 30000, vim.schedule_wrap(M.check))
   vim.api.nvim_set_hl(0, 'AgentReviewOpenFile', { link = 'Visual', default = true })
-  watch(review)
+  watch_windows(review)
   ok, err = show_nothing(review)
   local row = first_shown(rows)
   if ok and row then ok, err = M.show(review, row) end
