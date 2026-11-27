@@ -150,6 +150,13 @@ below).
   its cost, before it enters the plan. The other side of this: another case
   of the same fault, found while building, belongs to this plan and not to a
   follow-up.
+- **A review's findings are sorted before they enter a plan.** Everyday
+  faults go in. A rare timing case, or one only a hand-made file reaches,
+  goes on the plan's list of what it does not do, unless its fix is a line
+  or two with no new state; the round says which went where. On 2026-11-26,
+  commit 9's plan took in every finding of two plan reviews, and grew from 4
+  parts and about 1,070 lines to 5 parts, about 1,430 lines and 28 checks,
+  mostly for rare cases; the owner had it trimmed back.
 - **A reviewer's fix is read for what it newly allows before it enters the
   plan.** A fix can open a new fault. When fixes start stacking on fixes,
   step back and look for the simpler model that removes the need for them.
@@ -165,7 +172,11 @@ below).
 - **An approved check is never weakened or replaced in code.** A check in an
   approved plan changes only by going back to the owner with a question,
   like any other part of the plan. A planned check is read against what it
-  drives before the plan goes out, so it is not one that cannot run.
+  drives before the plan goes out, so it is not one that cannot run. A check
+  rewritten to observe the same thing another way needs no question (the
+  owner, 2026-11-26): it is named in the commit ask and in the issue comment
+  of changes made while building. A check that would test something else, or
+  less, still goes to the owner.
 
 ## Agents: plan review, build review and side work
 
@@ -217,8 +228,10 @@ below).
   build reviews of 1,000 to 2,300 lines of diff took 9 to 17 minutes and 139
   to 188 k each. Commit 8, on 2026-11-25 and 26: build reviews of 700 to
   1,040 changed lines took 5 to 7 minutes and 106 to 121 k each; short
-  re-reviews 35 s to 9 minutes and 51 to 98 k. For other work, the model
-  measured on an earlier project:
+  re-reviews 35 s to 9 minutes and 51 to 98 k. Commit 9, on 2026-11-26:
+  plan reviews 10 and 6 minutes, 177 and 150 k; build reviews of about 500
+  and 230 lines of diff, 7 and 6 minutes, 111 and 112 k each. For other work,
+  the model measured on an earlier project:
   - about 76 s to start;
   - 3.7 s per turn;
   - 6.5 s per 1,000 tokens it writes, thinking included.
@@ -263,7 +276,9 @@ below).
     599 in 6a), and a plan's estimate has been low: 420 became 642, 550
     became 669, 430 became 599. Commit 7, planned at 550 lines, landed as
     4,384 in ten commits; its part 7d became 1,166 against 600 (729 of them
-    tests), and 7f 669 against 350. A part is cut with that in mind.
+    tests), and 7f 669 against 350. Commit 9 went the other way: planned at
+    960 lines, it landed as 734 (475 of them tests), its parts 13, 300, 189
+    and 232 against 30, 300, 280 and 350. A part is cut with that in mind.
   - A group of parts that is reviewed together is cut into commits from
     trees. Each part's state is built in a copy and the suite run on it on
     all five Neovims; its tree is written with a temporary index
@@ -330,6 +345,14 @@ below).
   delete a folder that also held the user's own comments.
 - **A `vim.system` call with `clear_env` takes its `env` from
   `process_env.exact()`.** A plain table works only from Neovim 0.11.3.
+- **`vim.uv.walk` ends Neovim 0.10.0 with a core dump,** even with an empty
+  callback; 0.11.2 and 0.12.5 are not affected (measured 2026-11-26). A test
+  that needs a timer finds it by wrapping `vim.uv.new_timer` before the code
+  makes one, as `tests/test_lock.lua` and `tests/test_watch.lua` do.
+- **In a headless test Neovim, `:checktime` on a changed file under
+  `noautoread` shows nothing:** no W11 question, no message, no reload, and
+  `child.is_blocked()` stays false. It does fire `FileChangedShell`, so a
+  test that must tell whether Neovim checked a file counts that event.
 - **A `vim.system` call that may wait on another process is ended with
   `SystemObj:wait(ms)`, not the `timeout` option.** The option sends TERM,
   which a Neovim that never answers ignores; `wait(ms)` sends KILL
