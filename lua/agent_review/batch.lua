@@ -282,6 +282,7 @@ local function sent_in(dir)
   end
   return numbers
 end
+M.sent_in = sent_in
 
 -- Writes batch `n` of the session in `dir`, with its `comments`, drafts as
 -- store.load gives them. `session` is its session.json. A batch whose event

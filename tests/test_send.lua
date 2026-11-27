@@ -1,0 +1,252 @@
+-- What Send and Finish write (lua/agent_review/send.lua). A Send is cut short
+-- by replacing, for one case, the function of the write it is to fail at.
+local H = dofile('tests/helpers.lua')
+local eq = MiniTest.expect.equality
+
+local function S() return require('agent_review.send') end
+local function store() return require('agent_review.store') end
+local function events() return require('agent_review.events') end
+local function batch() return require('agent_review.batch') end
+local function session_mod() return require('agent_review.session') end
+
+local T = MiniTest.new_set()
+
+local SESSION = {
+  version = 1, id = '20261126-101530', repo = '/home/me/project', mode = 'worktree',
+  base_commit = ('1a2b3c4d'):rep(5), head_commit = ('1a2b3c4d'):rep(5), files = {},
+}
+
+-- Adds a draft to the session in `dir`; returns its id.
+local function draft(dir, fields)
+  return assert(store().add(dir, vim.tbl_extend('force', {
+    kind = 'change', side = 'new', path = 'a.lua', line = 3, line_end = 3,
+    anchor = { before = {}, lines = { 'x' }, after = {} }, body = 'Why?',
+  }, fields or {})))
+end
+
+-- A session folder, with its session.json, holding `count` drafts.
+local function with_drafts(count)
+  local dir = H.tmpdir()
+  H.write(dir .. '/session.json', vim.json.encode(SESSION))
+  for _ = 1, count do draft(dir) end
+  return dir
+end
+
+local function send(dir, check) return S().send(dir, SESSION, check) end
+
+local function finish(dir, what, check) return S().finish(dir, SESSION, what, check) end
+
+-- The comments of the session in `dir` by id: their state and batch.
+local function states(dir)
+  local out = {}
+  for _, c in ipairs(store().load(dir).comments) do out[c.id] = { c.state, c.batch } end
+  return out
+end
+
+-- The events of the session in `dir`, as type and number.
+local function log(dir)
+  local list = assert(events().read(dir))
+  return vim.tbl_map(function(e) return e.type .. (e.n and ' ' .. e.n or '') end, list)
+end
+
+-- The ids in batches/<n>.json of the session in `dir`.
+local function ids_in(dir, n)
+  local data = vim.json.decode(H.read(('%s/batches/%d.json'):format(dir, n)))
+  return vim.tbl_map(function(c) return c.id end, data.comments)
+end
+
+local function exists(path) return vim.uv.fs_stat(path) ~= nil end
+
+-- Replaces `name` of the module `module` for this case with `fn`, which gets
+-- the real one as its first argument.
+local function replace(module, name, fn)
+  local real = module[name]
+  MiniTest.finally(function() module[name] = real end)
+  module[name] = function(...) return fn(real, ...) end
+end
+
+local function fail(message) return function() return nil, message end end
+
+T['send'] = MiniTest.new_set()
+
+T['send']['writes the batch files, the marks and the event; the next is batch 2'] = function()
+  local dir = with_drafts(3)
+  eq(send(dir), { n = 1, ids = { 'C1', 'C2', 'C3' } })
+  eq(ids_in(dir, 1), { 'C1', 'C2', 'C3' })
+  eq(exists(dir .. '/batches/1.md'), true)
+  eq(states(dir), { C1 = { 'sent', 1 }, C2 = { 'sent', 1 }, C3 = { 'sent', 1 } })
+  eq(log(dir), { 'batch 1' })
+  draft(dir)
+  eq(send(dir), { n = 2, ids = { 'C4' } })
+  eq(log(dir), { 'batch 1', 'batch 2' })
+  eq(states(dir).C4, { 'sent', 2 })
+end
+
+T['send']['no drafts: refused, nothing written'] = function()
+  local dir = with_drafts(0)
+  eq({ send(dir) }, { nil, 'no drafts to send' })
+  eq(H.ls(dir), { 'session.json' })
+end
+
+T['send']['a damaged log: refused, the drafts still drafts, no batch file'] = function()
+  local dir = with_drafts(1)
+  H.write(dir .. '/events.jsonl', 'not an event\n')
+  eq({ send(dir) }, { nil, dir .. '/events.jsonl is damaged: line 1 is not an event' })
+  eq(states(dir), { C1 = { 'draft', nil } })
+  eq(exists(dir .. '/batches'), false)
+end
+
+T['send']['the batch write fails: nothing marked, no event'] = function()
+  local dir = with_drafts(2)
+  replace(batch(), 'write', fail('disk full'))
+  eq({ send(dir) }, { nil, 'disk full' })
+  eq(states(dir), { C1 = { 'draft', nil }, C2 = { 'draft', nil } })
+  eq(exists(dir .. '/events.jsonl'), false)
+end
+
+-- The case above leaves batch.write replaced until it ends; this one puts it
+-- back itself, to run the next Send in the same case.
+T['send']['after a failed batch write, the next Send writes batch 1 with the same drafts'] = function()
+  local dir = with_drafts(2)
+  local real = batch().write
+  batch().write = function() return nil, 'disk full' end
+  local first = { send(dir) }
+  batch().write = real
+  eq(first, { nil, 'disk full' })
+  eq(send(dir), { n = 1, ids = { 'C1', 'C2' } })
+  eq(ids_in(dir, 1), { 'C1', 'C2' })
+end
+
+T['send']['the marks fail after both batch files: drafts stay drafts; the next Send writes batch 1 from them as they are now'] = function()
+  local dir = with_drafts(2)
+  local real = store().mark_sent
+  store().mark_sent = function() return nil, 'no space' end
+  local first = { send(dir) }
+  store().mark_sent = real
+  eq(first, { nil, 'no space' })
+  eq(ids_in(dir, 1), { 'C1', 'C2' })
+  eq(states(dir), { C1 = { 'draft', nil }, C2 = { 'draft', nil } })
+  eq(exists(dir .. '/events.jsonl'), false)
+  assert(store().update(dir, 'C2', { body = 'Edited.' }))
+  eq(send(dir), { n = 1, ids = { 'C1', 'C2' } })
+  local data = vim.json.decode(H.read(dir .. '/batches/1.json'))
+  eq(data.comments[2].body, 'Edited.')
+  eq(log(dir), { 'batch 1' })
+end
+
+T['send']['an append that fails: the comments are marked, there is no event, and the reason says so'] = function()
+  local dir = with_drafts(1)
+  replace(events(), 'append', fail('closing failed'))
+  eq({ send(dir) }, { nil, 'batch 1 is written but may not have reached the agent: closing failed; press Send again' })
+  eq(states(dir), { C1 = { 'sent', 1 } })
+  eq(exists(dir .. '/events.jsonl'), false)
+end
+
+T['send']['an append that writes its line and then fails: the batch is sent'] = function()
+  local dir = with_drafts(1)
+  replace(events(), 'append', function(real, ...)
+    assert(real(...))
+    return nil, 'closing failed'
+  end)
+  eq(send(dir), { n = 1, ids = { 'C1' } })
+  eq(log(dir), { 'batch 1' })
+end
+
+T['send']['the check is asked before each write, and the first refusal stops it'] = function()
+  -- Refused before the batch files.
+  local dir = with_drafts(1)
+  local asked = 0
+  local function refuse_at(at)
+    asked = 0
+    return function()
+      asked = asked + 1
+      if asked == at then return nil, 'taken over' end
+      return true
+    end
+  end
+  eq({ send(dir, refuse_at(1)) }, { nil, 'taken over' })
+  eq({ exists(dir .. '/batches'), states(dir) }, { false, { C1 = { 'draft', nil } } })
+  -- Before the marks: the batch files, no marks.
+  eq({ send(dir, refuse_at(2)) }, { nil, 'taken over' })
+  eq({ exists(dir .. '/batches/1.json'), states(dir) }, { true, { C1 = { 'draft', nil } } })
+  -- Before the event: the marks stay, no event.
+  eq({ send(dir, refuse_at(3)) }, { nil, 'taken over' })
+  eq({ states(dir), exists(dir .. '/events.jsonl') }, { { C1 = { 'sent', 1 } }, false })
+  eq(asked, 3)
+end
+
+T['finish'] = MiniTest.new_set()
+
+T['finish']['with no drafts: the log ends in finish, and the session is finished'] = function()
+  local dir = with_drafts(1)
+  assert(send(dir))
+  eq(finish(dir), { sent = nil })
+  eq(log(dir), { 'batch 1', 'finish' })
+  eq(session_mod().state(dir), 'finished')
+end
+
+T['finish']['with drafts: send sends them first, drop removes them, neither is refused'] = function()
+  local dir = with_drafts(2)
+  eq(finish(dir, 'send'), { sent = { n = 1, ids = { 'C1', 'C2' } } })
+  eq(log(dir), { 'batch 1', 'finish' })
+
+  dir = with_drafts(2)
+  eq(finish(dir, 'drop'), { sent = nil })
+  eq({ store().load(dir).comments, log(dir) }, { {}, { 'finish' } })
+
+  dir = with_drafts(2)
+  eq({ finish(dir) }, { nil, '2 drafts are not sent' })
+  eq({ exists(dir .. '/events.jsonl'), #store().load(dir).comments }, { false, 2 })
+end
+
+T['finish']['the append fails: no finish, the review still open'] = function()
+  local dir = with_drafts(0)
+  replace(events(), 'append', fail('closing failed'))
+  eq({ finish(dir) }, { nil, 'closing failed' })
+  eq(session_mod().state(dir), 'open')
+end
+
+T['finish']['an append that writes its line and then fails: the review is finished'] = function()
+  local dir = with_drafts(0)
+  replace(events(), 'append', function(real, ...)
+    assert(real(...))
+    return nil, 'closing failed'
+  end)
+  eq(finish(dir), { sent = nil })
+  eq(session_mod().state(dir), 'finished')
+end
+
+T['finish']['a check refused before the finish line: no finish'] = function()
+  local dir = with_drafts(0)
+  eq({ finish(dir, nil, fail('taken over')) }, { nil, 'taken over' })
+  eq(exists(dir .. '/events.jsonl'), false)
+end
+
+T['finish']['a Send that fails, or a draft that cannot be removed: no finish'] = function()
+  local dir = with_drafts(1)
+  local real = batch().write
+  batch().write = function() return nil, 'disk full' end
+  local sent = { finish(dir, 'send') }
+  batch().write = real
+  eq(sent, { nil, 'disk full' })
+  eq(exists(dir .. '/events.jsonl'), false)
+
+  replace(store(), 'remove', fail('no space'))
+  eq({ finish(dir, 'drop') }, { nil, 'no space' })
+  eq(exists(dir .. '/events.jsonl'), false)
+end
+
+T['finish']['a check refused while dropping: the drafts not yet removed stay, no finish'] = function()
+  local dir = with_drafts(3)
+  local asked = 0
+  local function check()
+    asked = asked + 1
+    if asked == 2 then return nil, 'taken over' end
+    return true
+  end
+  eq({ finish(dir, 'drop', check) }, { nil, 'taken over' })
+  eq(vim.tbl_map(function(c) return c.id end, store().load(dir).comments), { 'C2', 'C3' })
+  eq(exists(dir .. '/events.jsonl'), false)
+end
+
+return T
