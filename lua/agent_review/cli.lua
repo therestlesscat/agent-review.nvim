@@ -84,6 +84,17 @@ end
 
 local commands = {}
 
+-- The copy of the tool this file belongs to: its version, and the path of
+-- its bin/agent-review, which this file is <plugin>/lua/agent_review/cli.lua
+-- of. The agent's plugin and the user's Neovim plugin can be two copies at
+-- two versions, and in Codex the plugin's bin/ is not on PATH: the commands
+-- printed for the agent name this copy by its path.
+local function this_tool()
+  local here = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h:h')
+  local path = here .. '/bin/agent-review'
+  return { version = require('agent_review.version').version, path = vim.uv.fs_realpath(path) or path }
+end
+
 -- The command that opens the review `id` of the repository `top` in Neovim,
 -- from any folder. A space, a tab and a backslash in a word of a command take a
 -- backslash; a line break cannot be in one, so such a repository is left out.
@@ -149,9 +160,10 @@ local ASK_ALL = "ask the user whether to replace them: start --replace closes th
   .. "and starts a new one. Do not delete its folder: it may hold the user's comments."
 
 -- The command that waits on the review `id` of the repository `top`, from any
--- folder.
+-- folder, run with this copy of the tool.
 local function next_command(id, top)
-  return ('agent-review wait --session %s --repo %s'):format(id, require('agent_review.batch').quoted(top))
+  local batch = require('agent_review.batch')
+  return ('%s wait --session %s --repo %s'):format(batch.tool_command({ tool = this_tool() }), id, batch.quoted(top))
 end
 
 -- Prints what the agent needs to know of the open review in `dir` of the
@@ -239,7 +251,7 @@ commands.start = function(args)
   local id
   id, err = session.create(top, {
     mode = mode, base_ref = ref, base_commit = base, head_commit = head, files = rows,
-    replaces = replaces,
+    tool = this_tool(), replaces = replaces,
   })
   if not id then return fail(err) end
 

@@ -225,6 +225,30 @@ In Codex, run this and check on it until it ends:
   end
 end
 
+T['render']['the commands name the tool the review was started with'] = function()
+  local path = "/opt/a b/it's/bin/agent-review"
+  local text = render({ comment() }, { tool = { version = '0.1.0', path = path } })
+  local quoted = B().quoted(path)
+  eq(select(2, text:gsub(vim.pesc(quoted .. ' '), '')), 4)
+  eq(has(text, 'agent-review reply'), false)
+  for _, command in ipairs({ ' reply <id> ', ' status --session ', ' wait --session ' }) do
+    eq({ command, has(text, quoted .. command) }, { command, true })
+  end
+  local res = vim.system({ 'sh', '-c', "printf '%s' " .. quoted }, { text = true }):wait()
+  eq({ res.code, res.stdout }, { 0, path })
+  -- A shape an agent may have written instead is not used.
+  for name, tool in pairs({
+    none = vim.NIL, number = 5, text = 'x', relative = { path = 'bin/agent-review' }, ['line break'] = { path = '/a\nb' },
+    ['not text'] = { path = 5 }, control = { path = '/a\tb' },
+  }) do
+    local fields = { tool = tool }
+    if tool == vim.NIL then fields = nil end
+    local plain = render({ comment() }, fields)
+    eq({ name, select(2, plain:gsub('agent%-review reply <id> ', '')), select(2, plain:gsub('\n    agent%-review ', '')) },
+      { name, 1, 3 })
+  end
+end
+
 T['render']['the repository is quoted for the shell'] = function()
   local shell = vim.o.shell
   MiniTest.finally(function() vim.o.shell = shell end)

@@ -41,14 +41,14 @@ end
 
 -- Opens the review `id` of the repository at `repo`, or the newest open one of
 -- the repository of the current folder. Returns true, or nil and the reason.
-local function open(id, repo, force)
+local function open(id, repo, force, quiet)
   -- Full, so that a ~ is a home folder.
   local top, err = git.toplevel(repo and vim.fn.fnamemodify(repo, ':p') or vim.fn.getcwd())
   if not top then return nil, err end
   local dir
   if id then dir, err = session.resolve(top, id) else dir, err = session.newest_open(top) end
   if not dir then return nil, err end
-  return layout.open(top, dir, force)
+  return layout.open(top, dir, force, quiet)
 end
 
 local function run(args, bang)
@@ -81,7 +81,8 @@ function M.remote(id, top)
   if mode ~= 'n' and mode ~= 'nt' and mode ~= 't' then return 'busy: mode ' .. mode end
   -- Going back to the tab takes the cursor back to its window.
   local tab = vim.api.nvim_get_current_tabpage()
-  local ok, opened, err = pcall(open, id, top)
+  -- The version notice joins the one message below.
+  local ok, opened, err = pcall(open, id, top, false, true)
   if not ok then err = opened end
   local review = layout.find(session.resolve(top, id) or '')
   if vim.api.nvim_tabpage_is_valid(tab) then vim.api.nvim_set_current_tabpage(tab) end
@@ -89,8 +90,13 @@ function M.remote(id, top)
     vim.notify('agent-review: ' .. sides.printable(tostring(err):match('^[^\n]*')), vim.log.levels.ERROR)
   end
   if not review then return 'not opened' end
-  vim.notify(('agent-review: the review is ready in tab %d (:AgentReview open goes there)')
-    :format(vim.api.nvim_tabpage_get_number(review.tab)), vim.log.levels.INFO)
+  local message = ('agent-review: the review is ready in tab %d (:AgentReview open goes there)')
+    :format(vim.api.nvim_tabpage_get_number(review.tab))
+  if review.notice then
+    vim.notify(message .. '; ' .. review.notice, vim.log.levels.WARN)
+  else
+    vim.notify(message, vim.log.levels.INFO)
+  end
   return 'OPENED'
 end
 

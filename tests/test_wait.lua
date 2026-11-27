@@ -468,8 +468,9 @@ T['the command']['NEXT of a review still open runs as printed, from any folder']
   tool(top, 'start')
   local res = H.run({ H.tool, 'start' }, { cwd = top })
   eq(res.code, 3)
-  local next_line = res.stdout:match('\nNEXT agent%-review (wait [^\n]*)\n$')
-  local run = H.run({ 'sh', '-c', '"$0" ' .. next_line .. ' --timeout 0', H.tool }, { cwd = H.tmpdir() })
+  local next_line = res.stdout:match('\nNEXT ([^\n]*)\n$')
+  eq(vim.startswith(next_line, "'" .. H.tool .. "' wait "), true)
+  local run = H.run({ 'sh', '-c', next_line .. ' --timeout 0' }, { cwd = H.tmpdir() })
   eq({ run.code, run.stdout, run.stderr }, { 0, 'EVENT none\n', '' })
 end
 
@@ -478,8 +479,9 @@ T['the command']['NEXT of start --repo runs as printed, from any folder'] = func
   assert(vim.uv.fs_rename(H.repo(), parent .. "/it's a"))
   H.write(parent .. "/it's a/a.txt", 'one\n')
   local _, out = tool(parent, 'start', '--repo', "it's a")
-  local next_line = out:match('\nNEXT agent%-review (wait [^\n]*)\n$')
-  local res = H.run({ 'sh', '-c', '"$0" ' .. next_line .. ' --timeout 0', H.tool }, { cwd = H.tmpdir() })
+  local next_line = out:match('\nNEXT ([^\n]*)\n$')
+  eq(vim.startswith(next_line, "'" .. H.tool .. "' wait "), true)
+  local res = H.run({ 'sh', '-c', next_line .. ' --timeout 0' }, { cwd = H.tmpdir() })
   eq({ res.code, res.stdout, res.stderr }, { 0, 'EVENT none\n', '' })
 end
 

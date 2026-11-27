@@ -1521,9 +1521,32 @@ local function make_tab(review)
   return empty
 end
 
+-- What the user should know when the review `data` (its session.json) was
+-- started by a copy of the tool at another version than this Neovim's
+-- plugin: both versions, and which side to update. nil when they are the
+-- same, or when the review does not say which tool started it. The version is
+-- parsed strictly: on Neovim 0.10.0 the plain parse throws on a text it cannot
+-- read, where the strict one returns nil, and an agent can write
+-- session.json.
+function M.version_notice(data)
+  local tool = type(data) == 'table' and data.tool or nil
+  local theirs = type(tool) == 'table' and tool.version or nil
+  if type(theirs) ~= 'string' then return nil end
+  local own = require('agent_review.version').version
+  local a, b = vim.version.parse(theirs, { strict = true }), vim.version.parse(own, { strict = true })
+  local order = a and b and vim.version.cmp(a, b)
+  if order == 0 then return nil end
+  local what = order == 1 and 'update the plugin in Neovim'
+    or order == -1 and "update the agent's plugin (README, Updating)"
+    or 'update the older one (README, Updating)'
+  return ('the agent runs %s, this Neovim %s: %s'):format(sides.printable(theirs), own, what)
+end
+
 -- Opens the review in the folder `dir` of the repository `top` in a tab of
--- its own, or goes to its tab. Returns true, or nil and the reason.
-function M.open(top, dir, force)
+-- its own, or goes to its tab. Returns true, or nil and the reason. When the
+-- review opens in a new tab, `review.notice` holds what version_notice says,
+-- and unless `quiet` it is shown.
+function M.open(top, dir, force, quiet)
   -- Neovim makes no tab and deletes no buffer there.
   if vim.fn.getcmdwintype() ~= '' then return nil, 'close the command-line window first' end
   for tab, review in pairs(reviews) do
@@ -1540,6 +1563,8 @@ function M.open(top, dir, force)
         end
         render(review)
       end
+      -- It was said when the review opened.
+      review.notice = nil
       return true
     end
   end
@@ -1591,6 +1616,8 @@ function M.open(top, dir, force)
   local _, _, line = panel.lines(review)
   if line then vim.api.nvim_win_set_cursor(review.panel_win, { line, 0 }) end
   vim.api.nvim_set_current_win(review.new_win)
+  review.notice = M.version_notice(data)
+  if review.notice and not quiet then vim.notify('agent-review: ' .. review.notice, vim.log.levels.WARN) end
   return ok, err
 end
 

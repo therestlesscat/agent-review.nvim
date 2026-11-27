@@ -142,6 +142,86 @@ local function eq_gone(top)
 end
 
 
+T['the notice'] = MiniTest.new_set()
+
+-- What the child says of a review that the tool `tool` started.
+local function notice_of(tool)
+  return child.lua('return require("agent_review.ui.layout").version_notice({ tool = ... })', { tool })
+end
+
+T['the notice']['names the side to update when the versions differ'] = function()
+  local own = child.lua('return require("agent_review.version").version')
+  eq(notice_of({ version = '99.0.0' }), ('the agent runs 99.0.0, this Neovim %s: update the plugin in Neovim'):format(own))
+  eq(notice_of({ version = '0.0.1' }),
+    ("the agent runs 0.0.1, this Neovim %s: update the agent's plugin (README, Updating)"):format(own))
+  for _, odd in ipairs({ 'garbage', '1.2.3junk', '' }) do
+    eq({ odd, notice_of({ version = odd }) },
+      { odd, ('the agent runs %s, this Neovim %s: update the older one (README, Updating)'):format(odd, own) })
+  end
+  eq(notice_of({ version = 'a\nb' }),
+    ('the agent runs a^Jb, this Neovim %s: update the older one (README, Updating)'):format(own))
+end
+
+T['the notice']['says nothing of the same version or of a tool it cannot read'] = function()
+  local own = child.lua('return require("agent_review.version").version')
+  eq(notice_of({ version = own }), vim.NIL)
+  -- What follows a + names a build, which says nothing of the version.
+  eq(notice_of({ version = own .. '+abc' }), vim.NIL)
+  eq(child.lua('return require("agent_review.ui.layout").version_notice({}) == nil'), true)
+  for _, tool in ipairs({ 5, 'x', { version = 5 }, { path = '/a' } }) do
+    eq({ tool, notice_of(tool) }, { tool, vim.NIL })
+  end
+end
+
+-- A repository with a session that the tool at `version` started.
+local function started_by(version)
+  local top = repo(TWO, TWO_AFTER)
+  local git = require('agent_review.git')
+  local id = assert(require('agent_review.session').create(top, {
+    mode = 'worktree', base_commit = git.base_commit(top, 'worktree'), files = {},
+    tool = { version = version, path = H.tool },
+  }))
+  return top, id
+end
+
+T['the notice']['is given once, when the review opens in a new tab'] = function()
+  local top = started_by('99.0.0')
+  child.fn.chdir(top)
+  child.cmd('AgentReview open')
+  local own = child.lua('return require("agent_review.version").version')
+  eq(notes(), { ('agent-review: the agent runs 99.0.0, this Neovim %s: update the plugin in Neovim'):format(own) })
+  child.cmd('tabfirst')
+  child.cmd('AgentReview open')
+  eq({ notes(), tabs() }, { {}, 2 })
+end
+
+T['the notice']['opened from the agent, joins the one message that says where the review is'] = function()
+  local top, id = started_by('99.0.0')
+  local own = child.lua('return require("agent_review.version").version')
+  child.lua([[
+    _G.levels = {}
+    local notify = vim.notify
+    vim.notify = function(msg, level) table.insert(_G.levels, level) notify(msg, level) end
+  ]])
+  eq(child.lua('return require("agent_review.command").remote(...)', { id, top }), 'OPENED')
+  eq(notes(), {
+    ('agent-review: the review is ready in tab 2 (:AgentReview open goes there); '
+      .. 'the agent runs 99.0.0, this Neovim %s: update the plugin in Neovim'):format(own),
+  })
+  -- Asked again, the review is there already.
+  eq(child.lua('return require("agent_review.command").remote(...)', { id, top }), 'OPENED')
+  eq(notes(), { 'agent-review: the review is ready in tab 2 (:AgentReview open goes there)' })
+  -- A warning with the notice, as without the agent's terminal.
+  eq(child.lua_get('_G.levels'), { vim.log.levels.WARN, vim.log.levels.INFO })
+end
+
+T['the notice']['guard: a review the tool started at this version opens without one'] = function()
+  local top = started_by(require('agent_review.version').version)
+  child.fn.chdir(top)
+  child.cmd('AgentReview open')
+  eq(notes(), {})
+end
+
 T['open shows the panel and the two sides of the first file'] = function()
   local top, id = opened(TWO, TWO_AFTER)
   eq({ tabs(), child.lua_get('wins().count'), where() }, { 2, 3, 'new' })

@@ -35,6 +35,18 @@ function M.quoted(text)
   return '"$(printf ' .. quotes(text) .. ')"'
 end
 
+-- How the commands for the agent name the tool: by the path of the copy that
+-- started the review, which session.json records as `tool.path`. An agent
+-- can write session.json, so a path that is not a string, is not absolute,
+-- or holds a control character is not used, and the commands name
+-- `agent-review`, the tool on PATH.
+function M.tool_command(session)
+  local tool = type(session) == 'table' and session.tool or nil
+  local path = type(tool) == 'table' and tool.path or nil
+  if type(path) == 'string' and path:sub(1, 1) == '/' and not path:find('%c') then return M.quoted(path) end
+  return 'agent-review'
+end
+
 -- `text` as Markdown code, between more backticks than it has in a row.
 local function code(text)
   local marks = '`'
@@ -176,7 +188,7 @@ local INSTRUCTIONS = [[
 Reply to each comment like this, with the text on standard input:
 
 ```sh
-agent-review reply <id> <session> \
+<tool> reply <id> <session> \
   <repo> --verdict <verdict> \
   --file <path you changed> --at <path>:<first>-<last> <<'AGENT_REVIEW_<mark>'
 What you did, or the answer.
@@ -189,17 +201,17 @@ Verdicts: `fixed`, `refused` or `anchor-lost` for a change; `answered`,
 The review is still open after this batch. When every comment has a reply,
 run:
 
-    agent-review status <session> <repo>
+    <tool> status <session> <repo>
 
 Then wait for the next batch, with one `wait` running at a time. In Claude
 Code, run this as a background command and do not check on it: you are told
 when it ends.
 
-    agent-review wait <session> <repo> --timeout 3600
+    <tool> wait <session> <repo> --timeout 3600
 
 In Codex, run this and check on it until it ends:
 
-    agent-review wait <session> <repo> --timeout 600]]
+    <tool> wait <session> <repo> --timeout 600]]
 
 local STAGING = [[
 - Stage each file you change for these comments with `git add <file>`, and
@@ -228,6 +240,7 @@ function M.render(n, comments, session, thread, mark)
   local instructions = INSTRUCTIONS:gsub('<(%a+)>', {
     mark = mark,
     staging = session.mode == 'staged' and STAGING or '',
+    tool = M.tool_command(session),
     session = '--session ' .. session.id,
     repo = '--repo ' .. M.quoted(session.repo),
   })

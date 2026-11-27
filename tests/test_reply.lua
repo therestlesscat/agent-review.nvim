@@ -661,7 +661,9 @@ T['the command']['the reply example of a batch runs as printed, from any folder'
   assert(vim.uv.fs_rename(H.repo(), top))
   for _, mode in ipairs({ 'worktree', 'staged' }) do
     local _, dir = reviewed(top, '--replace', mode == 'staged' and '--staged' or nil)
-    local example = H.read(dir .. '/batches/1.md'):match('\n```sh\n(agent%-review reply .-\n)```\n')
+    local example = H.read(dir .. '/batches/1.md'):match('\n```sh\n(%S+ reply .-\n)```\n')
+    -- The tool the review was started with, by its path.
+    eq(vim.startswith(example, "'" .. H.tool .. "' reply "), true)
     for blank, value in pairs({
       ['<id>'] = 'C1', ['<verdict>'] = 'fixed', ['<path you changed>'] = 'a.txt',
       ['<path>:<first>-<last>'] = 'a.txt:2-3',

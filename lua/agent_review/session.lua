@@ -107,7 +107,9 @@ end
 
 -- Creates a session in the repository `top` and returns its id, or nil and
 -- the reason. `opts`: `mode`, `base_ref`, `base_commit`, `head_commit`,
--- `files` (the rows of git.changed_files) and `replaces`, the folders of
+-- `files` (the rows of git.changed_files), `tool` (the `version` and `path`
+-- of the copy of the tool that starts it, when the tool does) and
+-- `replaces`, the folders of
 -- the sessions it closes. They are closed last, and on a failure the new
 -- session and those marks are removed again, so they stay open. Removing
 -- needs no space on the disk.
@@ -140,6 +142,7 @@ function M.create(top, opts)
     base_ref = or_null(opts.base_ref),
     base_commit = or_null(opts.base_commit),
     head_commit = or_null(opts.head_commit),
+    tool = opts.tool,
     files = opts.files,
   }) .. '\n')
   if not ok then return failed(err) end

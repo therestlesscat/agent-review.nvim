@@ -46,7 +46,7 @@ local function block(top, id, fields)
     if value then table.insert(lines, name .. ' ' .. value) end
   end
   table.insert(lines, "OPEN nvim -c 'AgentReview open " .. id .. ' ' .. top .. "'")
-  table.insert(lines, 'NEXT agent-review wait --session ' .. id .. " --repo '" .. top .. "'")
+  table.insert(lines, "NEXT '" .. H.tool .. "' wait --session " .. id .. " --repo '" .. top .. "'")
   return lines
 end
 
@@ -96,7 +96,7 @@ T['start creates the session and says how to open it'] = function()
     'MODE worktree',
     'FILES 4',
     "OPEN nvim -c 'AgentReview open " .. id .. ' ' .. top .. "'",
-    'NEXT agent-review wait --session ' .. id .. " --repo '" .. top .. "'",
+    "NEXT '" .. H.tool .. "' wait --session " .. id .. " --repo '" .. top .. "'",
   })
   eq(H.ls(top .. '/.agent-review'), { '.gitignore', id })
   eq(H.read(top .. '/.agent-review/.gitignore'), '*\n')
@@ -112,6 +112,7 @@ T['start creates the session and says how to open it'] = function()
     base_ref = vim.NIL,
     base_commit = base,
     head_commit = base,
+    tool = { version = require('agent_review.version').version, path = H.tool },
     files = {
       { path = 'a.txt', status = 'deleted', binary = false },
       { path = 'b.txt', status = 'added', binary = false },
