@@ -487,6 +487,10 @@ local DIFF_ACTIONS = {
     local review = M.current()
     if review then M.send(review) end
   end,
+  finish = function()
+    local review = M.current()
+    if review then M.finish(review) end
+  end,
 }
 
 -- Puts the keys of the diff windows where the cursor is now, or takes them off.
@@ -513,6 +517,7 @@ local ACTIONS = {
   end,
   close = function(review) M.close(review) end,
   send = function(review) M.send(review) end,
+  finish = function(review) M.finish(review) end,
   help = function(review)
     keys.help(vim.api.nvim_get_current_win(), {
       { title = 'File panel', keys = review.keys },
@@ -1119,6 +1124,75 @@ function M.send(review)
     tell(line)
   end
   return result
+end
+
+-- Finishes `review`, after the reviewer confirms, and turns it read-only.
+-- Drafts left are sent, after the questions of Send, or dropped, as the
+-- reviewer chooses. Returns true, or nil after saying why not, or when the
+-- reviewer cancelled.
+function M.finish(review)
+  if review.read_only then return say(('this review is %s; it was not finished'):format(review.read_only)) end
+  if writing() then return say('save or close the comment window first') end
+  if vim.fn.confirm('Finish the review? The agent stops once it has answered what was sent,\nand this review turns read-only.',
+    '&Finish\n&Cancel', 2) ~= 1 then return nil end
+  local function check()
+    local ok, why = may_write(review)
+    if ok then return true end
+    return nil, why .. '; it was not finished'
+  end
+  -- First, so the drafts asked about are those a repair leaves.
+  local repaired, err = send.repair(review.dir, check)
+  if repaired and next(repaired) then
+    load_threads(review)
+    draw(review)
+    render(review)
+  end
+  tell_repair(repaired, err)
+  if not repaired then return nil end
+  local data
+  data, err = store.load(review.dir)
+  if not data then return say(err) end
+  local ids = {}
+  for _, c in ipairs(data.comments) do
+    if c.state == 'draft' then table.insert(ids, c.id) end
+  end
+  local what
+  if #ids > 0 then
+    local choice = vim.fn.confirm(('%d %s not sent: %s.'):format(#ids, #ids == 1 and 'draft is' or 'drafts are',
+      table.concat(ids, ' ')), '&Send them\n&Drop them\n&Cancel', 3)
+    if choice == 1 then
+      if not M.send(review) then return nil end
+    elseif choice == 2 then
+      what = 'drop'
+    else
+      return nil
+    end
+  end
+  local result
+  result, err, repaired = send.finish(review.dir, review.session, what, check)
+  -- Finished, the review is read-only now.
+  if result then look(review) end
+  load_threads(review)
+  draw(review)
+  render(review)
+  if not result then
+    if repaired then tell_repair(repaired) end
+    return say(err)
+  end
+  if result.repaired then tell_repair(result.repaired) end
+  local waiting = 0
+  for _, c in ipairs(assert(store.load(review.dir)).comments) do
+    if c.state == 'sent' and not (review.replies and review.replies[c.id]) and not review.unread[c.id] then
+      waiting = waiting + 1
+    end
+  end
+  if waiting == 0 then
+    tell('the review is finished')
+  else
+    tell(('the review is finished; %d %s for a reply'):format(waiting,
+      waiting == 1 and 'comment still waits' or 'comments still wait'))
+  end
+  return true
 end
 
 -- Gives up the lock of `review`. The lock file stays, for `status`.

@@ -419,4 +419,198 @@ T['a draft whose lines are lost is sent, and the line says so'] = function()
   eq(notes(), { 'agent-review: batch 1 sent: C1 (C1 lost its lines; it is sent with the lines it was written on)' })
 end
 
+
+local FINISH_Q = 'Finish the review? The agent stops once it has answered what was sent,\nand this review turns read-only.'
+
+-- Writes a reply to `id` in the session in `dir`, as `reply` does.
+local function reply(dir, id)
+  H.write(dir .. '/replies/' .. id .. '.json', vim.json.encode({
+    version = 1, comment = id, verdict = 'fixed', body = 'Done.', files = {}, location = vim.NIL,
+    at = '2026-11-26T10:00:00Z',
+  }))
+end
+
+T['F, Cancel: nothing written'] = function()
+  local top, dir = repo()
+  open(top)
+  answer(2)
+  go('panel')
+  child.type_keys('F')
+  eq({ asked(), defaults(), notes(), exists(dir .. '/events.jsonl') }, { { FINISH_Q }, { 2 }, {}, false })
+  eq(child.lua_get('review().read_only'), vim.NIL)
+end
+
+T['F with no drafts: read-only at once, comments refused, and a late reply still shows'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  H.send(dir, { 'C1' })
+  open(top)
+  answer(1)
+  go('panel')
+  child.type_keys('F')
+  eq(asked(), { FINISH_Q })
+  eq(notes(), { 'agent-review: the review is finished; 1 comment still waits for a reply' })
+  eq({ log(dir), child.lua_get('review().read_only'), panel()[3] }, { { 'batch 1', 'finish' }, 'finished', 'Read-only: finished' })
+  go('new')
+  child.type_keys(',c')
+  eq(notes(), { 'agent-review: this review is finished; it takes no comments' })
+  reply(dir, 'C1')
+  child.lua('vim.wait(3000, function() return panel()[2] == "1 replied" end, 50)')
+  eq(panel()[2], '1 replied')
+end
+
+T['<localleader>f finishes'] = function()
+  local top, dir = repo()
+  open(top)
+  answer(1)
+  go('new')
+  child.type_keys(',f')
+  eq({ notes(), log(dir) }, { { 'agent-review: the review is finished' }, { 'finish' } })
+end
+
+T[':AgentReview finish finishes; outside a review tab there is none'] = function()
+  local top, dir = repo()
+  open(top)
+  child.cmd('tabnew')
+  child.cmd('AgentReview finish')
+  eq(notes(), { 'agent-review: no review in this tab' })
+  child.cmd('tabprevious')
+  answer(1)
+  child.cmd('AgentReview finish')
+  eq({ notes(), log(dir) }, { { 'agent-review: the review is finished' }, { 'finish' } })
+end
+
+T['Finish with drafts: Send them sends first'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  comment(dir, 'a.lua', A, 3)
+  open(top)
+  answer(1, 1)
+  go('panel')
+  child.type_keys('F')
+  eq(asked(), { FINISH_Q, '2 drafts are not sent: C1 C2.' })
+  eq(notes(), { 'agent-review: batch 1 sent: C1 C2', 'agent-review: the review is finished; 2 comments still wait for a reply' })
+  eq(log(dir), { 'batch 1', 'finish' })
+end
+
+T['Finish with drafts, Send them, and Cancel at the unsaved-file question: nothing finished'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  edit_unsaved('-- new')
+  answer(1, 1, 2)
+  go('panel')
+  child.type_keys('F')
+  eq(#asked(), 3)
+  eq({ notes(), exists(dir .. '/events.jsonl'), states(dir) }, { {}, false, { C1 = { 'draft', nil } } })
+  eq(exists(dir .. '/batches'), false)
+end
+
+T['Finish with drafts: Drop them removes them, and the review is finished'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  answer(1, 2)
+  go('panel')
+  child.type_keys('F')
+  eq({ asked(), defaults() }, { { FINISH_Q, '1 draft is not sent: C1.' }, { 2, 3 } })
+  eq(notes(), { 'agent-review: the review is finished' })
+  eq({ assert(store.load(dir)).comments, log(dir) }, { {}, { 'finish' } })
+  eq({ panel()[2], child.lua('return bars()') }, { '', {} })
+end
+
+T['Finish in a review open in another Neovim is refused'] = function()
+  local top, dir = repo()
+  H.write(dir .. '/nvim.lock', vim.json.encode({ version = 1, pid = vim.fn.getpid(), token = 'other' }))
+  open(top)
+  notes()
+  go('panel')
+  child.type_keys('F')
+  eq(notes(), { ('agent-review: this review is open in another Neovim (process %d); it was not finished'):format(vim.fn.getpid()) })
+  eq({ asked(), exists(dir .. '/events.jsonl') }, { {}, false })
+end
+
+T[':AgentReview finish typed in the comment window is refused'] = function()
+  local top, dir = repo()
+  open(top)
+  go('new')
+  child.type_keys(',c', 'Unsaved text', '<Esc>')
+  child.cmd('AgentReview finish')
+  eq(notes(), { 'agent-review: save or close the comment window first' })
+  eq({ asked(), exists(dir .. '/events.jsonl') }, { {}, false })
+  eq(child.api.nvim_buf_get_lines(0, 0, -1, false), { 'Unsaved text' })
+end
+
+
+T['Finish with drafts, Cancel at the drafts question: nothing written, nothing said'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  answer(1, 3)
+  go('panel')
+  child.type_keys('F')
+  eq(#asked(), 2)
+  eq({ notes(), exists(dir .. '/events.jsonl'), states(dir) }, { {}, false, { C1 = { 'draft', nil } } })
+end
+
+T['the line after Finish counts only the comments without a reply'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  comment(dir, 'a.lua', A, 3)
+  H.send(dir, { 'C1', 'C2' })
+  reply(dir, 'C1')
+  open(top)
+  answer(1)
+  go('panel')
+  child.type_keys('F')
+  eq(notes(), { 'agent-review: the review is finished; 1 comment still waits for a reply' })
+end
+
+T['a review taken over a moment before F finishes nothing, and turns read-only'] = function()
+  local top, dir = repo()
+  open(top)
+  H.write(dir .. '/nvim.lock', vim.json.encode({ version = 1, pid = vim.fn.getpid(), token = 'other' }))
+  answer(1)
+  go('panel')
+  child.type_keys('F')
+  local why = ('taken over by another Neovim (process %d)'):format(vim.fn.getpid())
+  eq(notes(), { 'agent-review: this review is ' .. why .. '; it was not finished' })
+  eq({ exists(dir .. '/events.jsonl'), child.lua_get('review().read_only') }, { false, why })
+end
+
+T['Finish finishes a Send that an append cut short, and says so'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  child.lua([[
+    local events = require('agent_review.events')
+    local real = events.append
+    events.append = function() events.append = real return nil, 'closing failed' end
+  ]])
+  go('panel')
+  child.type_keys('S')
+  notes()
+  answer(1)
+  child.type_keys('F')
+  eq(notes(), {
+    'agent-review: batch 1 had not reached the agent; it is sent now',
+    'agent-review: the review is finished; 1 comment still waits for a reply',
+  })
+  eq(log(dir), { 'batch 1', 'finish' })
+end
+
+T['Finish repairs first, so the drafts question names the comments a repair put back'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  -- Marked after the review opened, with no batch files: only by hand.
+  assert(store.mark_sent(dir, { 'C1' }, 1))
+  answer(1, 3)
+  go('panel')
+  child.type_keys('F')
+  eq(asked(), { FINISH_Q, '1 draft is not sent: C1.' })
+  eq(notes(), { 'agent-review: C1 was marked sent in a batch that was never handed over; it is a draft again' })
+  eq(exists(dir .. '/events.jsonl'), false)
+end
+
 return T
