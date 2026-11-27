@@ -6,7 +6,7 @@ local sides = require('agent_review.ui.sides')
 
 local M = {}
 
-local USAGE = 'use :AgentReview open [id] [repository], :AgentReview close, :AgentReview refresh or :AgentReview comments'
+local USAGE = 'use :AgentReview open [id] [repository], :AgentReview send, :AgentReview close, :AgentReview refresh or :AgentReview comments'
 
 -- What the words `args` after :AgentReview ask for: the `action`, the `id` and
 -- `repo` of open, and whether a ! `force`s it. Returns nil and the reason for
@@ -17,7 +17,7 @@ function M.parse(args, bang)
   -- As the user writes it, :AgentReview open!; Neovim gives the command a !
   -- only right after its name.
   if action == 'open!' then action, bang = 'open', true end
-  if action ~= 'open' and action ~= 'close' and action ~= 'refresh' and action ~= 'comments' then
+  if action ~= 'open' and action ~= 'close' and action ~= 'refresh' and action ~= 'comments' and action ~= 'send' then
     return nil, ("there is no '%s': %s"):format(sides.printable(action), USAGE)
   end
   local out = { action = action, force = bang or false }
@@ -58,6 +58,11 @@ local function run(args, bang)
   if not review then return nil, 'no review in this tab' end
   if words.action == 'refresh' then return layout.refresh(review) end
   if words.action == 'comments' then return layout.comments(review) end
+  -- Send says what it did, and why not.
+  if words.action == 'send' then
+    layout.send(review)
+    return true
+  end
   layout.close(review)
   return true
 end

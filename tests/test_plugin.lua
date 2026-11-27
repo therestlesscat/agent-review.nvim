@@ -29,7 +29,7 @@ T[':AgentReview says what it can be asked for'] = function()
   child.cmd('AgentReview')
   child.cmd('AgentReview opne')
   local err = child.lua_get('vim.log.levels.ERROR')
-  local usage = 'use :AgentReview open [id] [repository], :AgentReview close, :AgentReview refresh or :AgentReview comments'
+  local usage = 'use :AgentReview open [id] [repository], :AgentReview send, :AgentReview close, :AgentReview refresh or :AgentReview comments'
   eq(child.lua_get('_G.notes'), {
     { 'agent-review: ' .. usage, err },
     { "agent-review: there is no 'opne': " .. usage, err },

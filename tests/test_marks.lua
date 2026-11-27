@@ -105,7 +105,7 @@ local function comment(dir, first, last, fields)
     kind = 'change', body = 'Why?', side = 'new', path = 'a.lua',
     line = place.line, line_end = place.line_end, anchor = place.anchor, fingerprint = place.fingerprint,
   }, fields)))
-  if not draft then assert(store.mark_sent(dir, { id }, 1)) end
+  if not draft then H.send(dir, { id }) end
   return id
 end
 

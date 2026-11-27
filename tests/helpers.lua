@@ -131,4 +131,16 @@ function H.ls(dir)
   return names
 end
 
+-- Sends the drafts `ids` of the session in `dir` as Send does: the batch
+-- files of the next batch, the marks, then its event. A comment marked sent
+-- with no event is a Send cut short, which opening the review repairs.
+function H.send(dir, ids)
+  local batch, store = require('agent_review.batch'), require('agent_review.store')
+  local list = vim.tbl_filter(function(c) return vim.list_contains(ids, c.id) end, assert(store.load(dir)).comments)
+  local n = #assert(batch.sent_in(dir)) + 1
+  assert(batch.write(dir, n, list, assert(require('agent_review.session').load(dir))))
+  assert(store.mark_sent(dir, ids, n))
+  assert(require('agent_review.events').append(dir, { type = 'batch', n = n }))
+end
+
 return H

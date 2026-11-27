@@ -112,7 +112,7 @@ local function repo()
       line = at.line, line_end = at.line_end, anchor = at.anchor, fingerprint = at.fingerprint,
     }))
   end
-  assert(store.mark_sent(dir, { 'C1' }, 1))
+  H.send(dir, { 'C1' })
   return top, dir, id
 end
 

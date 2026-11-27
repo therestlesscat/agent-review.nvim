@@ -82,7 +82,7 @@ local function setup()
     kind = 'change', body = 'Why?', side = 'new', path = 'a.lua',
     line = at.line, line_end = at.line_end, anchor = at.anchor, fingerprint = at.fingerprint,
   }))
-  assert(store.mark_sent(dir, { 'C1' }, 1))
+  H.send(dir, { 'C1' })
   return top, dir
 end
 
@@ -387,7 +387,7 @@ T['in a staged review, a thread is placed against the new staged copy'] = functi
     kind = 'change', body = 'Why?', side = 'new', path = 'a.lua',
     line = at.line, line_end = at.line_end, anchor = at.anchor, fingerprint = at.fingerprint,
   }))
-  assert(store.mark_sent(dir, { 'C1' }, 1))
+  H.send(dir, { 'C1' })
   open(top)
   H.write(top .. '/a.lua', MOVED)
   H.git(top, 'add', 'a.lua')

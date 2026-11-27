@@ -1,0 +1,422 @@
+-- Send and Finish in the review tab (lua/agent_review/ui/layout.lua), in a
+-- Neovim of its own.
+local H = dofile('tests/helpers.lua')
+local eq = MiniTest.expect.equality
+
+local anchor = require('agent_review.anchor')
+local store = require('agent_review.store')
+local events = require('agent_review.events')
+local batch = require('agent_review.batch')
+
+local child = MiniTest.new_child_neovim()
+
+local T = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      child.restart({ '--cmd', 'set runtimepath^=' .. vim.fn.fnameescape(H.root) })
+      child.o.columns, child.o.lines = 120, 30
+      child.lua([[
+        _G.notes = {}
+        vim.notify = function(msg) table.insert(_G.notes, msg) end
+        vim.g.maplocalleader = ','
+        -- confirm() takes its answers in order, and notes what it asked; with
+        -- none left it answers as <Esc> does.
+        _G.asked, _G.answers, _G.defaults = {}, {}, {}
+        vim.fn.confirm = function(msg, _, default)
+          table.insert(_G.asked, msg)
+          table.insert(_G.defaults, default)
+          return table.remove(_G.answers, 1) or 0
+        end
+        function _G.review() return require('agent_review.ui.layout').current() end
+        function _G.wins()
+          local w = vim.tbl_filter(function(win) return vim.api.nvim_win_get_config(win).relative == '' end,
+            vim.api.nvim_tabpage_list_wins(0))
+          return { panel = w[1], old = w[2], new = w[3] }
+        end
+        function _G.panel() return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(wins().panel), 0, -1, false) end
+        -- The colours of the bars in the sign column of the new side, each once.
+        function _G.bars()
+          local r, seen, out = review(), {}, {}
+          local buf = vim.api.nvim_win_get_buf(wins().new)
+          for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, r.ns, 0, -1, { details = true })) do
+            local group = m[4].sign_hl_group
+            if group and not seen[group] then seen[group] = true table.insert(out, group) end
+          end
+          table.sort(out)
+          return out
+        end
+      ]])
+    end,
+    post_once = child.stop,
+  },
+})
+
+local function notes() return child.lua('local n = _G.notes _G.notes = {} return n') end
+local function asked() return child.lua('local a = _G.asked _G.asked = {} return a') end
+local function defaults() return child.lua('local d = _G.defaults _G.defaults = {} return d') end
+local function answer(...) child.lua('_G.answers = { ... }', { ... }) end
+local function go(name) child.lua('vim.api.nvim_set_current_win(wins()[...])', { name }) end
+local function panel() return child.lua('return panel()') end
+
+local A = { 'local a = 1', 'local b = 2', 'local c = 3', 'local d = 4' }
+local B = { 'one', 'two', 'three' }
+
+-- A repository with a.lua and b.lua changed, and a session; returns its top
+-- folder, the session's folder and its id.
+local function repo()
+  local top = H.repo()
+  H.write(top .. '/a.lua', 'old\n')
+  H.write(top .. '/b.lua', 'old\n')
+  H.commit_all(top)
+  H.write(top .. '/a.lua', table.concat(A, '\n') .. '\n')
+  H.write(top .. '/b.lua', table.concat(B, '\n') .. '\n')
+  local id = assert(require('agent_review.session').create(top, {
+    mode = 'worktree', base_commit = require('agent_review.git').base_commit(top, 'worktree'), files = {},
+  }))
+  return top, top .. '/.agent-review/' .. id, id
+end
+
+-- Adds a draft on lines `first` to `last` of the new side of `path`, whose
+-- lines are `lines`; returns its id.
+local function comment(dir, path, lines, first, last, body)
+  local at = anchor.capture(lines, first, last or first)
+  return assert(store.add(dir, {
+    kind = 'change', side = 'new', path = path, body = body or 'Why?',
+    line = at.line, line_end = at.line_end, anchor = at.anchor, fingerprint = at.fingerprint,
+  }))
+end
+
+local function open(top, id)
+  child.fn.chdir(top)
+  child.cmd('AgentReview open' .. (id and ' ' .. id or ''))
+end
+
+-- The comments of the session in `dir` by id: their state and batch.
+local function states(dir)
+  local out = {}
+  for _, c in ipairs(assert(store.load(dir)).comments) do out[c.id] = { c.state, c.batch } end
+  return out
+end
+
+local function log(dir)
+  return vim.tbl_map(function(e) return e.type .. (e.n and ' ' .. e.n or '') end, assert(events.read(dir)))
+end
+
+local function exists(path) return vim.uv.fs_stat(path) ~= nil end
+
+-- Opens the file at `path` of the review in its two sides.
+local function show(path)
+  go('panel')
+  child.fn.search('\\V' .. path)
+  child.type_keys('<CR>')
+end
+
+-- Types `text` as a new first line in the new side, and leaves it unsaved.
+local function edit_unsaved(text)
+  go('new')
+  child.type_keys('gg', 'O', text, '<Esc>')
+  eq(child.bo.modified, true)
+end
+
+T['S in the panel and <localleader>s in a diff window send; wait hands the batch out'] = function()
+  local top, dir, id = repo()
+  comment(dir, 'a.lua', A, 2)
+  comment(dir, 'a.lua', A, 3, 4)
+  open(top)
+  eq({ notes(), child.lua('return bars()') }, { {}, { 'AgentReviewDraft' } })
+  go('panel')
+  child.type_keys('S')
+  eq(notes(), { 'agent-review: batch 1 sent: C1 C2' })
+  eq(child.lua('return bars()'), { 'AgentReviewWaiting' })
+  eq(states(dir), { C1 = { 'sent', 1 }, C2 = { 'sent', 1 } })
+  eq({ log(dir), panel()[2] }, { { 'batch 1' }, '2 waiting' })
+  local res = H.run({ H.tool, 'wait', '--session', id, '--timeout', '0' }, { cwd = top })
+  eq({ res.code, res.stdout }, { 0, ('EVENT batch 1\nFILE %s/batches/1.md\nCOMMENTS C1 C2\n'):format(dir) })
+
+  comment(dir, 'a.lua', A, 1)
+  child.cmd('AgentReview refresh')
+  go('new')
+  child.type_keys(',s')
+  eq(notes(), { 'agent-review: batch 2 sent: C3' })
+  eq({ log(dir), states(dir).C3 }, { { 'batch 1', 'batch 2' }, { 'sent', 2 } })
+end
+
+T[':AgentReview send sends; outside a review tab it says there is none'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  child.cmd('AgentReview send')
+  eq({ notes(), log(dir) }, { { 'agent-review: batch 1 sent: C1' }, { 'batch 1' } })
+  child.cmd('tabnew')
+  child.cmd('AgentReview send')
+  eq(notes(), { 'agent-review: no review in this tab' })
+end
+
+T['no drafts: nothing to send'] = function()
+  local top, dir = repo()
+  open(top)
+  go('panel')
+  child.type_keys('S')
+  eq({ notes(), exists(dir .. '/events.jsonl') }, { { 'agent-review: no drafts to send' }, false })
+end
+
+T['a draft on an unsaved file: Save writes it first, and the batch has the lines as saved'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 3)
+  open(top)
+  edit_unsaved('-- new')
+  answer(1)
+  go('panel')
+  child.type_keys('S')
+  eq({ asked(), defaults() }, { { 'a.lua holds drafts and has unsaved changes.' }, { 1 } })
+  eq(notes(), { 'agent-review: batch 1 sent: C1' })
+  eq(H.read(top .. '/a.lua'), '-- new\n' .. table.concat(A, '\n') .. '\n')
+  local sent = vim.json.decode(H.read(dir .. '/batches/1.json')).comments[1]
+  eq({ sent.line, sent.line_end, sent.anchor.lines }, { 4, 4, { 'local c = 3' } })
+end
+
+T['a draft on an unsaved file: Cancel sends nothing and leaves it unsaved'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 3)
+  open(top)
+  edit_unsaved('-- new')
+  answer(2)
+  go('panel')
+  child.type_keys('S')
+  eq(#asked(), 1)
+  eq({ notes(), states(dir), exists(dir .. '/batches') }, { {}, { C1 = { 'draft', nil } }, false })
+  eq(child.api.nvim_get_option_value('modified', { buf = child.api.nvim_win_get_buf(child.lua_get('wins().new')) }), true)
+end
+
+T['a draft on an unsaved file that cannot be written: Neovim says why, nothing is sent'] = function()
+  if vim.uv.getuid() == 0 then
+    MiniTest.skip('root writes a read-only file')
+  end
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 3)
+  open(top)
+  edit_unsaved('-- new')
+  vim.uv.fs_chmod(top .. '/a.lua', tonumber('444', 8))
+  MiniTest.finally(function() vim.uv.fs_chmod(top .. '/a.lua', tonumber('644', 8)) end)
+  answer(1)
+  go('panel')
+  child.type_keys('S')
+  eq(notes(), { ('agent-review: E505: "%s/a.lua" is read-only (add ! to override)'):format(top) })
+  eq({ states(dir), exists(dir .. '/batches') }, { { C1 = { 'draft', nil } }, false })
+end
+
+T['two unsaved files with drafts: one question for both'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 3)
+  comment(dir, 'b.lua', B, 1)
+  open(top)
+  edit_unsaved('-- new')
+  show('b.lua')
+  edit_unsaved('-- new')
+  answer(1)
+  go('panel')
+  child.type_keys('S')
+  eq(asked(), { '2 files with drafts have unsaved changes: a.lua, b.lua' })
+  eq(notes(), { 'agent-review: batch 1 sent: C1 C2' })
+end
+
+T['an unsaved file with no draft is not asked about'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 3)
+  open(top)
+  show('b.lua')
+  edit_unsaved('-- new')
+  go('panel')
+  child.type_keys('S')
+  eq({ asked(), notes() }, { {}, { 'agent-review: batch 1 sent: C1' } })
+  eq(H.read(top .. '/b.lua'), table.concat(B, '\n') .. '\n')
+end
+
+T['a draft on the old side of a file with unsaved text is not asked about'] = function()
+  local top, dir = repo()
+  local at = anchor.capture({ 'old' }, 1, 1)
+  assert(store.add(dir, {
+    kind = 'change', side = 'old', path = 'a.lua', body = 'Why?',
+    line = at.line, line_end = at.line_end, anchor = at.anchor, fingerprint = at.fingerprint,
+  }))
+  open(top)
+  edit_unsaved('-- new')
+  go('panel')
+  child.type_keys('S')
+  eq({ asked(), notes() }, { {}, { 'agent-review: batch 1 sent: C1' } })
+end
+
+T['in a staged review, the user\'s own buffer of a file with unsaved text is not asked about'] = function()
+  local top = H.repo()
+  H.write(top .. '/a.lua', 'old\n')
+  H.commit_all(top)
+  H.write(top .. '/a.lua', table.concat(A, '\n') .. '\n')
+  H.git(top, 'add', 'a.lua')
+  local id = assert(require('agent_review.session').create(top, {
+    mode = 'staged', base_commit = require('agent_review.git').base_commit(top, 'staged'), files = {},
+  }))
+  local dir = top .. '/.agent-review/' .. id
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  notes()
+  child.cmd('tabnew ' .. vim.fn.fnameescape(top .. '/a.lua'))
+  child.type_keys('O', '-- mine', '<Esc>')
+  child.cmd('tabprevious')
+  go('panel')
+  child.type_keys('S')
+  eq({ asked(), notes() }, { {}, { 'agent-review: batch 1 sent: C1' } })
+end
+
+T['a file the agent changed while it had unsaved text: Neovim asks; no sends nothing'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 3)
+  open(top)
+  edit_unsaved('-- mine')
+  H.write(top .. '/a.lua', '-- the agent\n' .. table.concat(A, '\n') .. '\n')
+  local later = os.time() + 10
+  vim.uv.fs_utime(top .. '/a.lua', later, later)
+  answer(1)
+  go('panel')
+  -- The n answers Neovim's own question.
+  child.type_keys('S', 'n')
+  eq(notes(), { 'agent-review: a.lua was not saved; nothing was sent' })
+  eq({ states(dir), exists(dir .. '/batches') }, { { C1 = { 'draft', nil } }, false })
+  eq(H.read(top .. '/a.lua'), '-- the agent\n' .. table.concat(A, '\n') .. '\n')
+  go('new')
+  eq(child.bo.modified, true)
+end
+
+T['a review open in another Neovim: Send is refused, nothing written'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  H.write(dir .. '/nvim.lock', vim.json.encode({ version = 1, pid = vim.fn.getpid(), token = 'other' }))
+  open(top)
+  notes()
+  go('panel')
+  child.type_keys('S')
+  eq(notes(), { ('agent-review: this review is open in another Neovim (process %d); nothing was sent'):format(vim.fn.getpid()) })
+  eq({ states(dir), exists(dir .. '/batches') }, { { C1 = { 'draft', nil } }, false })
+end
+
+T[':AgentReview send typed in the comment window is refused, and the text stays'] = function()
+  local top, dir = repo()
+  open(top)
+  go('new')
+  child.api.nvim_win_set_cursor(0, { 2, 0 })
+  child.type_keys(',c', 'Unsaved text', '<Esc>')
+  child.cmd('AgentReview send')
+  eq(notes(), { 'agent-review: save or close the comment window first' })
+  eq(child.api.nvim_buf_get_lines(0, 0, -1, false), { 'Unsaved text' })
+  eq(exists(dir .. '/comments.json'), false)
+end
+
+-- Writes batch 1 of the drafts of the session in `dir` and marks them, with
+-- no event: a Send cut short after its marks.
+local function cut_after_marks(dir)
+  local list = assert(store.load(dir)).comments
+  assert(batch.write(dir, 1, list, assert(require('agent_review.session').load(dir))))
+  assert(store.mark_sent(dir, vim.tbl_map(function(c) return c.id end, list), 1))
+end
+
+T['opening a review whose Send was cut short after its marks appends the event, and says so'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  cut_after_marks(dir)
+  open(top)
+  eq(notes(), { 'agent-review: batch 1 had not reached the agent; it is sent now' })
+  eq(log(dir), { 'batch 1' })
+end
+
+T['opening a review whose marks have no batch files puts them back to draft, and says so'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  comment(dir, 'a.lua', A, 3)
+  assert(store.mark_sent(dir, { 'C1', 'C2' }, 1))
+  open(top)
+  eq(notes(), { 'agent-review: C1 C2 were marked sent in a batch that was never handed over; they are drafts again' })
+  eq(states(dir), { C1 = { 'draft', nil }, C2 = { 'draft', nil } })
+end
+
+T['a Send that fails after its repair says what the repair did, and why it failed'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  child.lua([[
+    local events = require('agent_review.events')
+    local real = events.append
+    events.append = function() events.append = real return nil, 'closing failed' end
+  ]])
+  go('panel')
+  child.type_keys('S')
+  notes()
+  comment(dir, 'a.lua', A, 3)
+  child.cmd('AgentReview refresh')
+  child.lua([[
+    local batch = require('agent_review.batch')
+    local real = batch.write
+    batch.write = function() batch.write = real return nil, 'disk full' end
+  ]])
+  go('panel')
+  child.type_keys('S')
+  eq(notes(), { 'agent-review: batch 1 had not reached the agent; it is sent now', 'agent-review: disk full' })
+  eq({ log(dir), states(dir).C2 }, { { 'batch 1' }, { 'draft', nil } })
+end
+
+T['opened read-only, a Send cut short is not repaired'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  cut_after_marks(dir)
+  H.write(dir .. '/nvim.lock', vim.json.encode({ version = 1, pid = vim.fn.getpid(), token = 'other' }))
+  open(top)
+  eq({ notes(), exists(dir .. '/events.jsonl') }, { {}, false })
+end
+
+T['an append that fails: the threads wait, the line says so, and S with nothing new finishes it'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  child.lua([[
+    local events = require('agent_review.events')
+    local real = events.append
+    events.append = function() events.append = real return nil, 'closing failed' end
+  ]])
+  go('panel')
+  child.type_keys('S')
+  eq(notes(), { 'agent-review: batch 1 is written but may not have reached the agent: closing failed; press Send again' })
+  eq({ states(dir), panel()[2], exists(dir .. '/events.jsonl') }, { { C1 = { 'sent', 1 } }, '1 waiting', false })
+  child.type_keys('S')
+  eq({ notes(), log(dir) }, { { 'agent-review: batch 1 had not reached the agent; it is sent now' }, { 'batch 1' } })
+end
+
+T['guard: a review with drafts only opens as before, and nothing is said'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  local before = H.read(dir .. '/comments.json')
+  open(top)
+  eq({ notes(), H.read(dir .. '/comments.json'), exists(dir .. '/events.jsonl') }, { {}, before, false })
+end
+
+T['a review taken over a moment before S sends nothing, and turns read-only'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  H.write(dir .. '/nvim.lock', vim.json.encode({ version = 1, pid = vim.fn.getpid(), token = 'other' }))
+  go('panel')
+  child.type_keys('S')
+  local why = ('taken over by another Neovim (process %d)'):format(vim.fn.getpid())
+  eq(notes(), { 'agent-review: this review is ' .. why .. '; nothing more was sent' })
+  eq({ states(dir), exists(dir .. '/batches') }, { { C1 = { 'draft', nil } }, false })
+  eq({ child.lua_get('review().read_only'), panel()[3] }, { why, 'Read-only: ' .. why })
+end
+
+T['a draft whose lines are lost is sent, and the line says so'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', { 'gone 1', 'gone 2', 'gone 3' }, 2)
+  open(top)
+  eq(panel()[2], '1 lost')
+  go('panel')
+  child.type_keys('S')
+  eq(notes(), { 'agent-review: batch 1 sent: C1 (C1 lost its lines; it is sent with the lines it was written on)' })
+end
+
+return T

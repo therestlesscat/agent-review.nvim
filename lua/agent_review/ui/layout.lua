@@ -9,6 +9,7 @@ local keys = require('agent_review.ui.keys')
 local marks = require('agent_review.ui.marks')
 local panel = require('agent_review.ui.panel')
 local reply = require('agent_review.reply')
+local send = require('agent_review.send')
 local session = require('agent_review.session')
 local sides = require('agent_review.ui.sides')
 local store = require('agent_review.store')
@@ -59,6 +60,21 @@ local reviews = {}
 local scrollopt
 
 local function say(message) vim.notify('agent-review: ' .. message, vim.log.levels.ERROR) end
+
+local function tell(message) vim.notify('agent-review: ' .. message, vim.log.levels.INFO) end
+
+-- Says what the repair of a Send cut short did, as send.repair returns it, or
+-- why it could not be done.
+local function tell_repair(repaired, err)
+  if not repaired then return say(err) end
+  if repaired.finished then
+    tell(('batch %d had not reached the agent; it is sent now'):format(repaired.finished))
+  elseif repaired.unsent then
+    tell(('%s %s marked sent in a batch that was never handed over; %s again'):format(
+      table.concat(repaired.unsent, ' '), #repaired.unsent == 1 and 'was' or 'were',
+      #repaired.unsent == 1 and 'it is a draft' or 'they are drafts'))
+  end
+end
 
 -- The review in the folder `dir` that is open, or nil.
 function M.find(dir)
@@ -111,6 +127,13 @@ local function claim(review, force)
   local address = vim.v.servername ~= '' and vim.v.servername or nil
   review.token, err = files.take_lock(lock_path(review), address)
   review.read_only = err
+  -- A Send this review's last owner left cut short.
+  if review.token then
+    tell_repair(send.repair(review.dir, function()
+      if M.owns(review) then return true end
+      return nil, 'taken over by another Neovim'
+    end))
+  end
 end
 
 -- Looks again whether `review` can be written: whether it is over, and who
@@ -208,27 +231,37 @@ local function load_threads(review)
   for _, id in ipairs(unread) do review.unread[id] = true end
 end
 
+-- Whether `review` may write now: not over a comments.json that is missing
+-- while it held comments, and only while this Neovim has the review's lock,
+-- asked at this moment. Returns true, or nil and why not.
+local function may_write(review)
+  -- On a Windows drive the file is missing for a moment while another Neovim
+  -- replaces it; a write then would put a list of one comment over all.
+  local path = review.dir .. '/comments.json'
+  if review.known and not vim.uv.fs_stat(path)
+    and not vim.wait(500, function() return vim.uv.fs_stat(path) ~= nil end, 50) then
+    return nil, path .. ' is missing'
+  end
+  -- After the wait: another Neovim may have taken the review over in it.
+  if not M.owns(review) then
+    local _, news = look(review)
+    return nil, 'this review is ' .. (news or review.read_only or 'read-only')
+  end
+  return true
+end
+
 -- Writes the comments of `review` by calling `write`, a function of store:
 -- not over a comments.json that is missing while it held comments, and only
 -- while this Neovim has the review's lock, asked just before the write. Then
 -- reads them again. Returns true, or nil after saying why not.
 local function store_write(review, write)
   if review.read_only then return nil end
-  -- On a Windows drive the file is missing for a moment while another Neovim
-  -- replaces it; a write then would put a list of one comment over all.
-  local path = review.dir .. '/comments.json'
-  if review.known and not vim.uv.fs_stat(path)
-    and not vim.wait(500, function() return vim.uv.fs_stat(path) ~= nil end, 50) then
-    say(path .. ' is missing; nothing was written')
+  local ok, err = may_write(review)
+  if not ok then
+    say(err .. '; nothing was written')
     return nil
   end
-  -- After the wait: another Neovim may have taken the review over in it.
-  if not M.owns(review) then
-    local _, news = look(review)
-    say('this review is ' .. (news or review.read_only or 'read-only') .. '; nothing was written')
-    return nil
-  end
-  local ok, err = write()
+  ok, err = write()
   if not ok then
     say(err)
     return nil
@@ -450,6 +483,10 @@ local DIFF_ACTIONS = {
   prev_file = function() step(M.current(), -1) end,
   next_comment = function() step_mark(1) end,
   prev_comment = function() step_mark(-1) end,
+  send = function()
+    local review = M.current()
+    if review then M.send(review) end
+  end,
 }
 
 -- Puts the keys of the diff windows where the cursor is now, or takes them off.
@@ -475,6 +512,7 @@ local ACTIONS = {
     if not ok then say(err) end
   end,
   close = function(review) M.close(review) end,
+  send = function(review) M.send(review) end,
   help = function(review)
     keys.help(vim.api.nvim_get_current_win(), {
       { title = 'File panel', keys = review.keys },
@@ -971,6 +1009,116 @@ function M.comments(review)
   vim.notify(('agent-review: %d %s in the quickfix list'):format(#items, #items == 1 and 'comment' or 'comments'),
     vim.log.levels.INFO)
   return true
+end
+
+-- The drafts of `review` by thread, with the place of their thread: each
+-- thread that holds a draft, as { thread, place, ids }.
+local function drafts_of(review)
+  local out = {}
+  for _, thread in ipairs(review.threads) do
+    local ids = {}
+    for _, c in ipairs(thread.comments) do
+      if c.state == 'draft' then table.insert(ids, c.id) end
+    end
+    if ids[1] then table.insert(out, { thread = thread, place = review.places[thread.id], ids = ids }) end
+  end
+  return out
+end
+
+-- The user's buffers with unsaved text that hold drafts of `review`, each
+-- once, as { buf, path }. Only the new side of a working tree or branch review
+-- is the user's file; the other sides are the plugin's own buffers.
+local function unsaved_with_drafts(review)
+  if review.session.mode == 'staged' then return {} end
+  local out, seen = {}, {}
+  for _, entry in ipairs(drafts_of(review)) do
+    local at = entry.place
+    if at and at.side == 'new' and not seen[at.path] then
+      seen[at.path] = true
+      local buf = loaded_buf(review.top .. '/' .. at.path)
+      if buf and vim.bo[buf].modified then table.insert(out, { buf = buf, path = at.path }) end
+    end
+  end
+  table.sort(out, function(a, b) return a.path < b.path end)
+  return out
+end
+
+-- Neovim's own message in the error `err` of a command, without where it
+-- came from.
+local function vim_message(err)
+  err = tostring(err)
+  return err:match('Vim%(%a+%):([^\n]*)') or err:match('^[^\n]*')
+end
+
+-- Offers to save the files with unsaved text that hold drafts of `review`,
+-- and saves them. Returns true when there were none, or all of them were
+-- saved; nil after saying why not, or when the reviewer cancelled.
+local function save_first(review)
+  local list = unsaved_with_drafts(review)
+  if #list == 0 then return true end
+  local names = table.concat(vim.tbl_map(function(entry) return entry.path end, list), ', ')
+  local question = #list == 1 and ('%s holds drafts and has unsaved changes.'):format(names)
+    or ('%d files with drafts have unsaved changes: %s'):format(#list, names)
+  if vim.fn.confirm(sides.printable(question), '&Save and send\n&Cancel', 1) ~= 1 then return nil end
+  for _, entry in ipairs(list) do
+    local ok, err = pcall(vim.api.nvim_buf_call, entry.buf, function() vim.cmd('write') end)
+    if not ok then
+      say(sides.printable(vim_message(err)))
+      return nil
+    end
+    -- Neovim asks first when the file changed on disk, and a no is no error.
+    if vim.bo[entry.buf].modified then
+      say(sides.printable(entry.path) .. ' was not saved; nothing was sent')
+      return nil
+    end
+  end
+  return true
+end
+
+-- Whether the comment window is open with text not yet saved.
+local function writing()
+  local open = comments.current()
+  return open ~= nil and not open.done
+end
+
+-- Sends the drafts of `review` as one batch, after offering to save the files
+-- that hold them. Returns what send.send returns, or nil after saying why
+-- not, or when the reviewer cancelled.
+function M.send(review)
+  if review.read_only then return say(('this review is %s; nothing was sent'):format(review.read_only)) end
+  if writing() then return say('save or close the comment window first') end
+  if not save_first(review) then return nil end
+  local lost = {}
+  for _, entry in ipairs(drafts_of(review)) do
+    if entry.place == false then vim.list_extend(lost, entry.ids) end
+  end
+  local result, err, repaired = send.send(review.dir, review.session, function()
+    local ok, why = may_write(review)
+    if ok then return true end
+    return nil, why .. '; nothing more was sent'
+  end)
+  -- Marks may have been written, whatever came after them.
+  if not review.read_only then reread(review) else load_threads(review) end
+  draw(review)
+  render(review)
+  -- A repair before a failure stays done.
+  if not result then
+    if repaired then tell_repair(repaired) end
+    return say(err)
+  end
+  if result.repaired then tell_repair(result.repaired) end
+  if result.n then
+    local line = ('batch %d sent: %s'):format(result.n, table.concat(result.ids, ' '))
+    local sent_lost = vim.tbl_filter(function(id) return vim.list_contains(result.ids, id) end, lost)
+    if #sent_lost == 1 then
+      line = line .. (' (%s lost its lines; it is sent with the lines it was written on)'):format(sent_lost[1])
+    elseif #sent_lost > 1 then
+      line = line .. (' (%s lost their lines; they are sent with the lines they were written on)')
+        :format(table.concat(sent_lost, ' '))
+    end
+    tell(line)
+  end
+  return result
 end
 
 -- Gives up the lock of `review`. The lock file stays, for `status`.
