@@ -68,7 +68,7 @@ The rest - the code, its tests, the facts learned the hard way - is in
 - **2.8** A change to how something decides (a flow, a branch, a fallback, a race) gets a diagram of the old logic and the new, drawn in the first draft, never asked about. The Final tab carries it as mermaid.
 - **2.9** A plan that adds UI - a window, a buffer, a float, a sign, virtual text, a keymap or a command - says what it shows, what each line or row holds, what each key does, and what is shown while work is running and after it ends; with a mock-up.
 - **2.10** Every suggestion - an option recommended, an idea for scope, a question's recommendation - gets a for and against table of its own, and how complex the change is, lines of code one measure, not the measure: files and shared modules touched, new state or storage (a setting, a file format), new moving parts (a watcher, a job, a server), what else runs through the code, the tests, both agents. A proposal names what a new thing contains and why it exists, before its costs.
-- **2.11** Questions are design decisions, numbered, each with a recommendation, each standing on its own. What only presents the plan - a diagram, a table, a mock-up - and costs minutes is put in the draft, not asked, and the round's line says so.
+- **2.11** Questions are design decisions, numbered, each with a recommendation, each standing on its own: its terms and why they matter explained first, with a concrete case of what goes wrong. What only presents the plan - a diagram, a table, a mock-up - and costs minutes is put in the draft, not asked, and the round's line says so.
 - **2.12** Dropping something the owner asked for is asked as a removal: named, said to be the owner's ask, keep or drop. Size is shown as cost, never as the reason. A yes to the larger choice is not that answer.
 - **2.13** Scope is the owner's: asked about a shared part, show the code shape before changing anything. A behaviour change found inside a refactor becomes its own issue unless the owner folds it in.
 - **2.14** A plan stays on its own finding. Anything beyond it, from a reviewer or a side agent, goes to the owner as a question of its own, with its cost, before it enters the plan.
@@ -107,10 +107,10 @@ The rest - the code, its tests, the facts learned the hard way - is in
 
 - **4.1** A proposal needs an explicit yes. Moving on to something else is not one.
 - **4.2** When the owner says they responded, in any words - "yes to all", or "comment" alone - read the doc since your last read and every comment thread before doing anything, and compare it with what they said in chat. Other sessions may have answered comments or edited sections. A revision that jumped past your own writes means someone wrote - the owner or another session - and is read before going on.
-- **4.3** The doc is edited in place - not struck, boxed or put in a tab; the doc's version history keeps every round. A round's edits go in one write, after the owner's last read. A line under the byline names each round and what prompted it. A round that changes a decision rewords every stale question and draft line in the same write. The plan ends with its questions, numbered, each with its recommendation and, once given, its answer beside it.
+- **4.3** The doc is edited in place - not struck, boxed or put in a tab; the doc's version history keeps every round. A round's edits go in one write, after the owner's last read: the doc is read since the last revision and its comments listed just before it, only the changed blocks are replaced - never a whole tab - and every answer the owner typed in the doc is carried over. A line under the byline names each round and what prompted it. A round that changes a decision rewords every stale question and draft line in the same write. The plan ends with its questions, numbered, each with its recommendation and, once given, its answer beside it.
 - **4.4** Answered questions are not a yes to build. The answers go into the doc in one write, the Final tab is written, then one message asks to post it and to start building.
 - **4.5** Anything found later that changes the plan goes back as a plan. A rule changed while building goes to the owner when it is found, before building goes on; with the owner away (5.12), it is listed at the end as a question.
-- **4.6** "A" or "Y" on a question with no lettered options, or "AR" on any, means its recommendation; on a question with lettered options a letter means that option; "ar all" answers every open question, the chat's included, as recommended. Say the reading in one line and go on.
+- **4.6** "A" or "Y" on a question with no lettered options, or "AR" on any, means its recommendation; on a question with lettered options a letter means that option; "ar all" answers every open question, the chat's included, as recommended. Short answers in a row ("y y n", "ar ar") go by question order; one "y" to two numbered questions answers the first, so say so and ask the second alone. Say the reading in one line and go on.
 
 ## 5. Post, then build
 
@@ -120,7 +120,7 @@ The rest - the code, its tests, the facts learned the hard way - is in
 - **5.4** Public text - an issue, a comment, a commit message, a changelog line, test data - holds no personal information: no one's name, email, account or user name. An example is made up. An edit is no removal: GitHub shows an issue's edits. A path starts inside the repository; never a drive, a home or a user folder. A fixture's sources have neutral names.
 - **5.5** Issues it depends on are created first and named at its top; follow-ups go under "Not in this issue". Two issues in one plan get one comment, on the first.
 - **5.6** Posted with `gh.exe issue comment <N> --repo therestlesscat/agent-review.nvim --body-file <file>`. A doc tab posted as an issue is renamed "#N title". The posting account is confirmed as therestlesscat first.
-- **5.7** One commit at a time: built, the suite run (6.1), its checks proven on the code before it, and committed on the owner's yes before the next is started.
+- **5.7** One commit at a time (or, grouped, 7.8): built, the suite run (6.1), its checks proven on the code before it, and committed on the owner's yes before the next is started.
 - **5.8** An approved check is never weakened or replaced in code; it changes only by going back with a question. A check rewritten to observe the same thing another way needs no question: it is named in the commit ask and in the issue comment of changes made while building. A check that would test something else, or less, still goes to the owner.
 - **5.9** A case of the same fault found while building is this issue's: a plan round and a commit, not a follow-up issue. A problem found along the way is said to be new (this work's, with its commit) or older: this work's is fixed here; an older one becomes its own issue unless the owner folds it in, or the fix removes it anyway.
 - **5.10** A round found while building - a review's fixes, a redesign - is planned as commits too. Nothing is stacked into one unsplittable commit.
@@ -132,6 +132,7 @@ The rest - the code, its tests, the facts learned the hard way - is in
 - **5.16** Public comments stay factual - what was done, where it is - with no thanks and no pleasantries.
 - **5.17** Steps for the owner's own check are numbered: the setup as commands to paste, or named as the agent's where it runs them, one action a step with what it shows, the files and keys by name, then the teardown. A step that needs a workaround says why, and whether the owner chose it; the steps say when the state the check needs is gone.
 - **5.18** A plan posted on its issue says its checks as planned, never as done; a second comment reports a check once it has run.
+- **5.19** The parts of an approved plan are built in the same session, from the same doc: no new doc or session for the rest of a plan. When a change is decided, go to building; findings beyond it go on a list, put to the owner with the commit they belong to (2.14, 2.23, 5.9), not into a new part or plan.
 
 ### Where these come from
 
@@ -168,9 +169,10 @@ The rest - the code, its tests, the facts learned the hard way - is in
 - **7.3** A new agent for each commit, never one resumed from the commit before.
 - **7.4** The reviewer runs breaks in a scratch copy as well as reading.
 - **7.5** What it finds is surveyed and fixed in the same commit; the commit is asked for with what it found and what it cost.
-- **7.6** One review round - its one or several agents (7.2) - per plan round and per commit. Its fixes are not sent back to a reviewer: what changed after the review, which no agent has read, is named in the ask, and the owner reads it there or in localpr.
+- **7.6** One review round - its one or several agents (7.2) - per plan round and per commit (or, grouped, per group: 7.8). Its fixes are not sent back to a reviewer: what changed after the review, which no agent has read, is named in the ask, and the owner reads it there or in localpr.
 - **7.7** The owner may waive the build review of each commit for one fresh review of all of them at the end, which reads each commit against what it changed; its fixes are one more commit, reviewed in localpr like the rest.
-- **7.8** A reviewer that runs tests gets a copy with `deps/` already in it, so it needs no network. A copy links it (`ln -s <repo>/deps deps`): one that skips `.git` also drops `deps/mini.test/.git`, and `tests/run` then tries to fetch mini.test again, fails, and runs no test.
+- **7.8** For a long change, the owner is asked whether to group the reviews: parts built about three at a time, each with its tests and breaks, one build review of the group, the owner's localpr review of the group, then its commits on one yes, cut from trees (6.15).
+- **7.9** A reviewer that runs tests gets a copy with `deps/` already in it, so it needs no network. A copy links it (`ln -s <repo>/deps deps`): one that skips `.git` also drops `deps/mini.test/.git`, and `tests/run` then tries to fetch mini.test again, fails, and runs no test.
 
 ### Where these come from
 
@@ -179,7 +181,7 @@ The rest - the code, its tests, the facts learned the hard way - is in
 ## 8. The owner's review in localpr
 
 - **8.1** Once the change is prepared and its build review and any planned live check are done, the owner reviews it uncommitted in localpr, before the commit.
-- **8.2** Its `--check` is run first and read against `git diff --cached --shortstat`: on a tree already committed it shows 0 files. Then the owner is asked to type `/localpr:review`: the skill cannot be loaded by the agent, and the page is never started for them.
+- **8.2** Its `--check` is run first and read against `git diff --cached --shortstat`: on a tree already committed it shows 0 files. Then the owner is asked to type `/localpr:review`: the skill cannot be loaded by the agent, and the page is never started for them. That message quotes the proposed commit message whole (6.11), so the owner's yes after the review answers both; the yes still has to say they reviewed it.
 - **8.3** Each comment gets a reply on the page; a fix goes back through the suite; the ask names what the review changed.
 - **8.4** A finished review with no comments is not the commit's yes; a page that stopped without Finish review is no review.
 - **8.5** Committed only on the owner's yes, and tagged when it carries a version. The next commit goes back to building in step 5; the plan is posted once.
@@ -197,7 +199,7 @@ The rest - the code, its tests, the facts learned the hard way - is in
 - **A.1** A survey, an analysis or a review is split across agents when one would take over about 7 minutes and the parts read mostly different things in about equal shares; under that it runs as one, and the message says why. One agent's time is judged from past runs of the kind (background below). Agents side by side are waited on for the slowest, and each pays the start and any reading the others do too.
 - **A.2** Before starting or resuming two or more agents for one step, say what each does, why it needs an agent of its own, and each one's projected token cost; the owner's yes covers that step alone. A projection is taken from what agents of the kind cost before.
 - **A.3** Agents at once each get a folder of their own under the scratchpad, so one agent's files never break another's runs.
-- **A.4** An agent's report is saved whole the moment it arrives; a summary goes beside it, never in its place. It is kept in `work/agent-reports/`, named `<date>-<what it is>.md` - git-ignored, because a report can quote the owner's code and conversation - and added to its doc as a tab of its own.
+- **A.4** An agent's report is saved whole the moment it arrives; a summary goes beside it, never in its place. It is kept in `work/agent-reports/`, named `<date>-<what it is>.md` - git-ignored, because a report can quote the owner's code and conversation - and added to its doc as a tab of its own. In Claude Code the report is the input of the agent's last `SubagentHandback` call in its transcript; a script copies it into the file, so it is never retyped or shortened, and the transcript is never read into context.
 - **A.5** A security review is briefed as a defensive one: each weakness by its class and place, no steps of an attack.
 - **A.6** A reviewer's brief says: every command under a time limit, and stop only processes it started, by process id.
 - **A.7** A reviewer's claim is run before it is acted on, or offered to the owner as an option.
