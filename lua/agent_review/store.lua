@@ -242,4 +242,24 @@ function M.mark_sent(dir, ids, n)
   return save(dir, data)
 end
 
+-- Puts the sent comments `ids` back to draft: all of them, or none. Only the
+-- repair of a Send cut short calls it, for comments marked sent in a batch
+-- that never reached the agent. Returns true, or nil and the reason.
+function M.unsend(dir, ids)
+  local data, err = M.load(dir)
+  if not data then return nil, err end
+  local sent = {}
+  for _, id in ipairs(ids) do
+    local comment
+    comment, err = find(data, id)
+    if not comment then return nil, err end
+    if comment.state ~= 'sent' then return nil, id .. ' is a draft' end
+    table.insert(sent, comment)
+  end
+  for _, comment in ipairs(sent) do
+    comment.state, comment.batch, comment.sent = 'draft', nil, nil
+  end
+  return save(dir, data)
+end
+
 return M

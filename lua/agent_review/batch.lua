@@ -345,6 +345,7 @@ local function comments_in(dir, n)
   end
   return data.comments
 end
+M.comments_in = comments_in
 
 -- The comment `id` as it was sent in the session in `dir`, from the first
 -- batch that holds it: damage in a later one does not matter. Returns nil and

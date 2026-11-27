@@ -249,4 +249,170 @@ T['finish']['a check refused while dropping: the drafts not yet removed stay, no
   eq(exists(dir .. '/events.jsonl'), false)
 end
 
+T['repair'] = MiniTest.new_set()
+
+local function repair(dir, check) return S().repair(dir, check) end
+
+-- A session in `dir` whose Send of its `count` drafts stopped after the marks,
+-- as an append that fails leaves it.
+local function cut_after_marks(count)
+  local dir = with_drafts(count)
+  local real = events().append
+  events().append = function() return nil, 'closing failed' end
+  local sent = { send(dir) }
+  events().append = real
+  eq(sent[1], nil)
+  return dir
+end
+
+T['repair']['a Send cut short after the marks: the event is appended, and wait hands the batch out'] = function()
+  local dir = cut_after_marks(2)
+  eq(repair(dir), { finished = 1 })
+  eq(log(dir), { 'batch 1' })
+  eq({ require('agent_review.wait').run(dir, 0) },
+    { { 'EVENT batch 1', ('FILE %s/batches/1.md'):format(dir), 'COMMENTS C1 C2' } })
+  eq(repair(dir), {})
+end
+
+T['repair']['Send finishes a cut-short batch first, then sends the new drafts as the next'] = function()
+  local dir = cut_after_marks(2)
+  draft(dir)
+  eq(send(dir), { n = 2, ids = { 'C3' }, repaired = { finished = 1 } })
+  eq({ log(dir), ids_in(dir, 1), ids_in(dir, 2) }, { { 'batch 1', 'batch 2' }, { 'C1', 'C2' }, { 'C3' } })
+
+  dir = cut_after_marks(1)
+  eq(send(dir), { repaired = { finished = 1 } })
+  eq(log(dir), { 'batch 1' })
+end
+
+T['repair']['comments marked in a batch with no .json go back to draft'] = function()
+  local dir = with_drafts(2)
+  assert(store().mark_sent(dir, { 'C1', 'C2' }, 1))
+  eq(repair(dir), { unsent = { 'C1', 'C2' } })
+  eq(states(dir), { C1 = { 'draft', nil }, C2 = { 'draft', nil } })
+  eq(exists(dir .. '/events.jsonl'), false)
+end
+
+T['repair']['marks of a number that is not the next, or whose .json names others, go back to draft'] = function()
+  -- Batch 3 when the next is 1.
+  local dir = with_drafts(1)
+  local comments = store().load(dir).comments
+  assert(batch().write(dir, 3, comments, SESSION))
+  assert(store().mark_sent(dir, { 'C1' }, 3))
+  eq(repair(dir), { unsent = { 'C1' } })
+  eq({ states(dir), exists(dir .. '/batches/3.json') }, { { C1 = { 'draft', nil } }, true })
+
+  -- Batch 1, whose .json names C1 only, with C1 and C2 marked.
+  dir = with_drafts(2)
+  comments = store().load(dir).comments
+  assert(batch().write(dir, 1, { comments[1] }, SESSION))
+  assert(store().mark_sent(dir, { 'C1', 'C2' }, 1))
+  eq(repair(dir), { unsent = { 'C1', 'C2' } })
+  eq({ states(dir), ids_in(dir, 1) }, { { C1 = { 'draft', nil }, C2 = { 'draft', nil } }, { 'C1' } })
+
+  -- Batch 1, whose .json names C2 alone, with C1 alone marked.
+  dir = with_drafts(2)
+  comments = store().load(dir).comments
+  assert(batch().write(dir, 1, { comments[2] }, SESSION))
+  assert(store().mark_sent(dir, { 'C1' }, 1))
+  eq(repair(dir), { unsent = { 'C1' } })
+  eq(exists(dir .. '/events.jsonl'), false)
+
+  -- C1 marked with 3, beside a .json of the next batch, 1, that names C1.
+  dir = with_drafts(1)
+  assert(batch().write(dir, 1, store().load(dir).comments, SESSION))
+  assert(store().mark_sent(dir, { 'C1' }, 3))
+  eq(repair(dir), { unsent = { 'C1' } })
+  eq(exists(dir .. '/events.jsonl'), false)
+end
+
+T['repair']['a .json that names one id twice is no match'] = function()
+  local dir = with_drafts(2)
+  local c1 = store().load(dir).comments[1]
+  assert(batch().write(dir, 1, { c1, c1 }, SESSION))
+  assert(store().mark_sent(dir, { 'C1', 'C2' }, 1))
+  eq(repair(dir), { unsent = { 'C1', 'C2' } })
+  eq(exists(dir .. '/events.jsonl'), false)
+end
+
+T['repair']['the next batch follows the highest number in the log, not the count'] = function()
+  local dir = with_drafts(1)
+  H.write(dir .. '/events.jsonl', '{"type":"batch","n":1,"seq":1}\n{"type":"batch","n":3,"seq":2}\n')
+  assert(batch().write(dir, 4, store().load(dir).comments, SESSION))
+  assert(store().mark_sent(dir, { 'C1' }, 4))
+  eq(repair(dir), { finished = 4 })
+  draft(dir)
+  eq(send(dir).n, 5)
+end
+
+T['repair']['an append of its event that writes its line and then fails: the batch is finished'] = function()
+  local dir = cut_after_marks(1)
+  replace(events(), 'append', function(real, ...)
+    assert(real(...))
+    return nil, 'closing failed'
+  end)
+  eq(repair(dir), { finished = 1 })
+  eq(log(dir), { 'batch 1' })
+end
+
+T['repair']['what the repair did is returned when the Send fails after it'] = function()
+  local dir = cut_after_marks(1)
+  draft(dir)
+  replace(batch(), 'write', fail('disk full'))
+  eq({ send(dir) }, { nil, 'disk full', { finished = 1 } })
+end
+
+T['repair']['what the repair did is returned when Finish fails after it'] = function()
+  local dir = cut_after_marks(1)
+  draft(dir)
+  eq({ finish(dir) }, { nil, '1 draft is not sent', { finished = 1 } })
+end
+
+T['repair']['an unsend that fails is an error'] = function()
+  local dir = with_drafts(1)
+  assert(store().mark_sent(dir, { 'C1' }, 1))
+  replace(store(), 'unsend', fail('no space'))
+  eq({ repair(dir) }, { nil, 'no space' })
+end
+
+T['repair']['batch files with no marks and no event, or drafts only: nothing to do'] = function()
+  local dir = with_drafts(1)
+  assert(batch().write(dir, 1, store().load(dir).comments, SESSION))
+  eq(repair(dir), {})
+  eq({ H.ls(dir .. '/batches'), states(dir), exists(dir .. '/events.jsonl') },
+    { { '1.json', '1.md' }, { C1 = { 'draft', nil } }, false })
+
+  dir = with_drafts(2)
+  local before = H.read(dir .. '/comments.json')
+  eq(repair(dir), {})
+  eq({ H.ls(dir), H.read(dir .. '/comments.json') }, { { 'comments.json', 'session.json' }, before })
+end
+
+T['repair']['a repair that fails stops Send and Finish, and nothing more is written'] = function()
+  local dir = cut_after_marks(1)
+  draft(dir)
+  replace(events(), 'append', fail('closing failed'))
+  eq({ send(dir) }, { nil, 'closing failed' })
+  eq({ ids_in(dir, 1), states(dir) }, { { 'C1' }, { C1 = { 'sent', 1 }, C2 = { 'draft', nil } } })
+  eq(exists(dir .. '/batches/2.json'), false)
+  eq({ finish(dir, 'drop') }, { nil, 'closing failed' })
+  eq(states(dir).C2, { 'draft', nil })
+end
+
+T['repair']['Finish finishes a cut-short batch first, and says so'] = function()
+  local dir = cut_after_marks(1)
+  eq(finish(dir), { repaired = { finished = 1 } })
+  eq(log(dir), { 'batch 1', 'finish' })
+end
+
+T['repair']['the check comes before its write'] = function()
+  local dir = cut_after_marks(1)
+  eq({ repair(dir, fail('taken over')) }, { nil, 'taken over' })
+  eq(exists(dir .. '/events.jsonl'), false)
+  dir = with_drafts(1)
+  assert(store().mark_sent(dir, { 'C1' }, 1))
+  eq({ repair(dir, fail('taken over')) }, { nil, 'taken over' })
+  eq(states(dir), { C1 = { 'sent', 1 } })
+end
+
 return T

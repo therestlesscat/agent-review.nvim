@@ -264,6 +264,19 @@ T['mark_sent: all the drafts given, or none'] = function()
   end
 end
 
+T['unsend: all the sent comments given go back to draft, or none'] = function()
+  local dir = H.tmpdir()
+  for _ = 1, 3 do S().add(dir, new()) end
+  assert(S().mark_sent(dir, { 'C1', 'C2', 'C3' }, 2))
+  eq({ S().unsend(dir, { 'C1', 'C3' }) }, { true })
+  local found = {}
+  for n, c in ipairs(read_json(dir).comments) do found[n] = { c.id, c.state, c.batch, c.sent } end
+  eq({ found[1], found[3], found[2][2] }, { { 'C1', 'draft', vim.NIL, vim.NIL }, { 'C3', 'draft', vim.NIL, vim.NIL }, 'sent' })
+  refused('C1 is a draft', 'unsend', dir, { 'C2', 'C1' })
+  refused('no comment C9', 'unsend', dir, { 'C2', 'C9' })
+  eq(read_json(dir).comments[2].state, 'sent')
+end
+
 T['null stays null, and an empty list stays a list'] = function()
   local dir = H.tmpdir()
   S().add(dir, new({ anchor = { before = {}, lines = {}, after = {} } }))
