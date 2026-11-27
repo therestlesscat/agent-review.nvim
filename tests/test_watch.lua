@@ -68,6 +68,8 @@ local LINES = vim.split(FILE, '\n', { trimempty = true })
 local function setup()
   local top = H.repo()
   H.write(top .. '/a.lua', FILE)
+  H.write(top .. '/b.lua', 'b = 1\n')
+  H.write(top .. '/c.lua', 'c = 1\n')
   H.commit_all(top)
   H.write(top .. '/a.lua', FILE .. '-- end\n')
   local git = require('agent_review.git')
@@ -90,9 +92,20 @@ local function open(top)
 end
 
 -- Writes a reply to `id` as `agent-review reply` does: a file renamed in.
-local function answer(dir, id, verdict, body)
-  assert(reply.write(dir, { comment = id, verdict = verdict or 'fixed', body = body or 'Done.', files = {} }))
+local function answer(dir, id, verdict, body, files)
+  assert(reply.write(dir, { comment = id, verdict = verdict or 'fixed', body = body or 'Done.', files = files or {} }))
 end
+
+-- a.lua as the agent leaves it: two lines added above the comment's.
+local MOVED = '-- one\n-- two\n' .. FILE .. '-- end\n'
+
+-- The lines of the loaded buffer of `path` in the repository `top`.
+local function buf_lines(top, path)
+  return child.lua('return vim.api.nvim_buf_get_lines(vim.fn.bufnr(...), 0, -1, false)', { top .. '/' .. path })
+end
+
+-- Loads `path` of `top` in a buffer of its own, not shown.
+local function load(top, path) child.lua('vim.fn.bufload(vim.fn.bufadd(...))', { top .. '/' .. path }) end
 
 T['a reply written while the review is open shows its verdict, without R'] = function()
   local top, dir = setup()
@@ -173,6 +186,126 @@ T['control characters in a reply that arrives are written out in the thread wind
   answer(dir, 'C1', 'fixed', 'a\27[31mred')
   wait_for('#float() > 2')
   eq(float()[5], 'a^[[31mred')
+end
+
+T['the file a reply names is reloaded, and its thread moves with the code'] = function()
+  local top, dir = setup()
+  open(top)
+  H.write(top .. '/a.lua', MOVED)
+  answer(dir, 'C1', 'fixed', 'Done.', { 'a.lua' })
+  wait_for('review().threads[1].state == "fixed"')
+  eq(buf_lines(top, 'a.lua'), vim.split(MOVED, '\n', { trimempty = true }))
+  eq({ child.lua_get('review().places.C1'), notes_drawn() },
+    { { side = 'new', path = 'a.lua', line = 4, line_end = 4 }, { { 4, 'C1 change · fixed', 'AgentReviewDone' } } })
+  eq(notes(), {})
+end
+
+T['with noautoread, the file is not reloaded, nothing asks, and a warning names it'] = function()
+  local top, dir = setup()
+  child.o.autoread = false
+  open(top)
+  -- A headless Neovim asks nothing; FileChangedShell tells that it checked.
+  child.lua('_G.asked = 0 vim.api.nvim_create_autocmd("FileChangedShell", { callback = function() _G.asked = _G.asked + 1 end })')
+  H.write(top .. '/a.lua', MOVED)
+  answer(dir, 'C1', 'fixed', 'Done.', { 'a.lua' })
+  wait_for('#_G.notes > 0')
+  child.lua('vim.wait(300)')
+  eq(child.lua_get('_G.asked'), 0)
+  eq(notes(), { 'agent-review: a.lua changed on disk; not reloaded (noautoread)' })
+  eq(buf_lines(top, 'a.lua'), vim.split(FILE .. '-- end\n', '\n', { trimempty = true }))
+end
+
+T['guard: with noautoread, R still checks a file the agent changed, and leaves it as it was'] = function()
+  local top = setup()
+  child.o.autoread = false
+  open(top)
+  child.lua('_G.asked = 0 vim.api.nvim_create_autocmd("FileChangedShell", { callback = function() _G.asked = _G.asked + 1 end })')
+  H.write(top .. '/a.lua', MOVED)
+  -- A headless Neovim shows no question here (W11); FileChangedShell tells
+  -- that Neovim checked, as it does when it asks.
+  child.cmd('AgentReview refresh')
+  eq({ child.lua_get('_G.asked') > 0, buf_lines(top, 'a.lua'), child.o.autoread, notes() },
+    { true, vim.split(FILE .. '-- end\n', '\n', { trimempty = true }), false, {} })
+end
+
+T['of the other files a reply names, a clean one is reloaded, one with unsaved text is not'] = function()
+  local top, dir = setup()
+  open(top)
+  load(top, 'b.lua')
+  load(top, 'c.lua')
+  child.lua('vim.api.nvim_buf_set_lines(vim.fn.bufnr(...), 0, -1, false, { "mine" })', { top .. '/c.lua' })
+  H.write(top .. '/b.lua', 'b = 2\n')
+  H.write(top .. '/c.lua', 'c = 2\n')
+  answer(dir, 'C1', 'fixed', 'Done.', { 'a.lua', 'b.lua', 'c.lua' })
+  wait_for('#_G.notes > 0')
+  eq(notes(), { 'agent-review: the agent changed c.lua, which has unsaved text here; it was not reloaded' })
+  eq({ buf_lines(top, 'b.lua'), buf_lines(top, 'c.lua') }, { { 'b = 2' }, { 'mine' } })
+end
+
+T['a deleted file a reply names is not checked: no E211'] = function()
+  local top, dir = setup()
+  open(top)
+  load(top, 'b.lua')
+  vim.fn.delete(top .. '/b.lua')
+  answer(dir, 'C1', 'fixed', 'Done.', { 'b.lua' })
+  wait_for('review().threads[1].state == "fixed"')
+  child.lua('vim.wait(300)')
+  eq({ child.lua('return vim.fn.execute("messages"):find("E211") ~= nil'), buf_lines(top, 'b.lua') }, { false, { 'b = 1' } })
+end
+
+T['with noautoread and unsaved text, both are told on one line'] = function()
+  local top, dir = setup()
+  child.o.autoread = false
+  open(top)
+  load(top, 'c.lua')
+  child.lua('vim.api.nvim_buf_set_lines(vim.fn.bufnr(...), 0, -1, false, { "mine" })', { top .. '/c.lua' })
+  H.write(top .. '/a.lua', MOVED)
+  answer(dir, 'C1', 'fixed', 'Done.', { 'a.lua', 'c.lua' })
+  wait_for('#_G.notes > 0')
+  eq(notes(), { 'agent-review: the agent changed c.lua, which has unsaved text here; it was not reloaded; '
+    .. 'a.lua changed on disk; not reloaded (noautoread)' })
+end
+
+T['a reply read first by something else still has its files reloaded'] = function()
+  local top, dir = setup()
+  open(top)
+  load(top, 'b.lua')
+  H.write(top .. '/b.lua', 'b = 2\n')
+  -- The reply and a refresh in one go: the refresh reads it before a look.
+  child.lua([[
+    local dir = ...
+    assert(require('agent_review.reply').write(dir, { comment = 'C1', verdict = 'fixed', body = 'Done.', files = { 'b.lua' } }))
+    require('agent_review.ui.layout').refresh(review())
+  ]], { dir })
+  wait_for('vim.api.nvim_buf_get_lines(vim.fn.bufnr("b.lua"), 0, -1, false)[1] == "b = 2"')
+end
+
+T['an open thread window stays on its thread when the reload moved it off the line'] = function()
+  local top, dir = setup()
+  open(top)
+  child.lua('vim.api.nvim_set_current_win(wins().new)')
+  child.api.nvim_win_set_cursor(0, { 2, 0 })
+  child.type_keys(',t')
+  H.write(top .. '/a.lua', MOVED)
+  answer(dir, 'C1', 'fixed', 'Moved.', { 'a.lua' })
+  wait_for('review().places.C1.line == 4')
+  child.lua('vim.wait(250)')
+  eq(float(), { 'C1 change request · sent in batch 1', 'Why?', '', '↳ agent · fixed · a.lua', 'Moved.' })
+end
+
+T['a reply whose --at names another loaded file: that file is reloaded, and the thread goes there'] = function()
+  local top, dir = setup()
+  open(top)
+  load(top, 'b.lua')
+  H.write(top .. '/b.lua', 'b = 2\nlocal b = 2\n')
+  local lines = { 'b = 2', 'local b = 2' }
+  assert(reply.write(dir, {
+    comment = 'C1', verdict = 'fixed', body = 'Moved.', files = {},
+    location = { path = 'b.lua', line = 2, line_end = 2, fingerprint = anchor.fingerprint(lines) },
+  }))
+  wait_for('review().threads[1].state == "fixed"')
+  eq({ buf_lines(top, 'b.lua'), child.lua_get('review().places.C1') },
+    { lines, { side = 'new', path = 'b.lua', line = 2, line_end = 2 } })
 end
 
 return T

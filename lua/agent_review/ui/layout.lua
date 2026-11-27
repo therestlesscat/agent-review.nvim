@@ -257,12 +257,25 @@ local function from_marks(review)
   review.counts = threads.counts(review.threads, review.places)
 end
 
+-- Reloads `buf`, the user's buffer of a file with no unsaved text, when the
+-- file on disk changed, as Neovim does with 'autoread'. A user who set
+-- 'noautoread' is not asked from a timer: nothing is run, and 'noautoread'
+-- is returned, for the warning. A file that is gone is not checked: Neovim
+-- would print E211, which pcall does not catch.
+local function reload(buf)
+  if not vim.uv.fs_stat(vim.api.nvim_buf_get_name(buf)) then return nil end
+  -- Not vim.bo: it reads nil when the buffer has no value of its own.
+  if vim.fn.getbufvar(buf, '&autoread') ~= 1 then return 'noautoread' end
+  pcall(vim.cmd, 'checktime ' .. buf)
+end
+
 -- Places each thread of `review` in its file as it is now, and writes where
 -- they moved, but for those in a buffer with unsaved text: those are written
 -- when the file is saved. A thread with a mark in unsaved text that its text
 -- no longer finds keeps its place: the mark follows what is typed, and one
--- that broke is found by its text when the file is saved.
-local function place(review)
+-- that broke is found by its text when the file is saved. From a look
+-- (`from_look`), a buffer is reloaded as `reload` does, which asks nothing.
+local function place(review, from_look)
   -- A loaded buffer may be older than its file: the reviewer had it open
   -- while the agent changed it.
   local checked = {}
@@ -271,7 +284,9 @@ local function place(review)
     if path and not checked[path] then
       checked[path] = true
       local buf = loaded_buf(review.top .. '/' .. path)
-      if buf and not vim.bo[buf].modified then pcall(vim.cmd, 'checktime ' .. buf) end
+      if buf and not vim.bo[buf].modified then
+        if from_look then reload(buf) else pcall(vim.cmd, 'checktime ' .. buf) end
+      end
     end
   end
   local held = {}
@@ -1121,7 +1136,38 @@ local function replies_changed(review)
     if not vim.deep_equal(answer, review.seen[id]) then new = true end
   end
   if not new then return end
+  -- The files the new replies name, and the files of their --at. A reply
+  -- can be written by hand: only text, and only inside the repository.
+  local unsaved, left, done = {}, {}, {}
+  for id, answer in pairs(read) do
+    if not vim.deep_equal(answer, review.seen[id]) then
+      local paths = type(answer.files) == 'table' and vim.deepcopy(answer.files) or {}
+      if type(answer.location) == 'table' then table.insert(paths, answer.location.path) end
+      for _, path in ipairs(paths) do
+        local rel = type(path) == 'string' and reply.from_top(review.top, path, '') or nil
+        local buf = rel and not done[rel] and loaded_buf(review.top .. '/' .. rel)
+        if rel then done[rel] = true end
+        if buf and vim.bo[buf].modified then
+          table.insert(unsaved, rel)
+        elseif buf and reload(buf) == 'noautoread' then
+          table.insert(left, rel)
+        end
+      end
+    end
+  end
+  local told = {}
+  if #unsaved > 0 then
+    table.insert(told, ('the agent changed %s, which %s unsaved text here; %s not reloaded'):format(
+      table.concat(unsaved, ', '), #unsaved == 1 and 'has' or 'have', #unsaved == 1 and 'it was' or 'they were'))
+  end
+  if #left > 0 then
+    table.insert(told, ('%s changed on disk; not reloaded (noautoread)'):format(table.concat(left, ', ')))
+  end
+  -- One line: two would bring up a hit-enter prompt, which takes a key.
+  if #told > 0 then vim.notify('agent-review: ' .. sides.printable(table.concat(told, '; ')), vim.log.levels.WARN) end
+  -- Before placing: its writes read the replies again.
   review.seen = read
+  place(review, true)
   draw(review)
   render(review)
   refill_thread(review)
