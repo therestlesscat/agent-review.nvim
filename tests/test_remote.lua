@@ -69,6 +69,21 @@ T['the OPEN line opens the review from any folder']['in'] = function(name)
   eq({ child.lua_get('_G.notes'), panel_name() }, { {}, 'agent-review://' .. id .. '/files' })
 end
 
+T['the OPEN line of a review still open opens it from any folder'] = function()
+  local top = repo_named("it's a")
+  local _, out = start(top)
+  local id = out[1]:match('^SESSION (%S+)$')
+  local res = H.run({ H.tool, 'start' }, { cwd = top })
+  local lines = vim.split(res.stdout, '\n', { trimempty = true })
+  eq({ res.code, lines[1], lines[5]:match('^OPEN ') ~= nil }, { 3, 'OPEN SESSION ' .. id, true })
+  local args = open_args(lines[5])
+  eq({ #args, args[1] }, { 2, '-c' })
+  start_child()
+  child.fn.chdir(H.tmpdir())
+  child.cmd(args[2])
+  eq({ child.lua_get('_G.notes'), panel_name() }, { {}, 'agent-review://' .. id .. '/files' })
+end
+
 T['a repository with a line break in its name is left out of OPEN'] = function()
   local top = repo_named('a\nb')
   local _, out = start(top)

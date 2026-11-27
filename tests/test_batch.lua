@@ -36,7 +36,7 @@ local function has(text, part) return text:find(part, 1, true) ~= nil end
 
 -- The part of `text` after the instructions.
 local function comments_of(text)
-  local _, stop = text:find("\n    agent%-review wait [^\n]*\n\n")
+  local _, stop = text:find("\n    agent%-review wait [^\n]* %-%-timeout 600\n\n")
   return text:sub(stop + 1)
 end
 
@@ -87,6 +87,7 @@ Mode: working tree. Old side: commit BASE.
 - After your changes, run the project's checks if it has them.
 - In a reply, say what you did, never what you intend to do. Name each file
   you changed with `--file`, and where the changed code is now with `--at`.
+  Look up the lines for `--at` after your last change to that file.
   Leave both out when you changed nothing; repeat `--file` for each file.
   Paths are from the top folder of the repository, or absolute.
 
@@ -107,7 +108,16 @@ The review is still open after this batch. When every comment has a reply,
 run:
 
     agent-review status --session 20261124-101530 --repo '/home/me/project'
-    agent-review wait --session 20261124-101530 --repo '/home/me/project'
+
+Then wait for the next batch, with one `wait` running at a time. In Claude
+Code, run this as a background command and do not check on it: you are told
+when it ends.
+
+    agent-review wait --session 20261124-101530 --repo '/home/me/project' --timeout 3600
+
+In Codex, run this and check on it until it ends:
+
+    agent-review wait --session 20261124-101530 --repo '/home/me/project' --timeout 600
 
 ## lua/x/git.lua
 
@@ -192,16 +202,39 @@ T['render']['the staging lines are only in staged sessions'] = function()
   end
 end
 
+T['render']['every mode ends with how each agent waits'] = function()
+  for _, mode in ipairs({ 'worktree', 'staged', 'branch' }) do
+    local text = render({ comment() }, { mode = mode, base_ref = 'main' })
+    local ending = text:match('\n(The review is still open after this batch%..-%-%-timeout 600)\n')
+    eq({ mode, ending }, { mode, [[
+The review is still open after this batch. When every comment has a reply,
+run:
+
+    agent-review status --session 20261124-101530 --repo '/home/me/project'
+
+Then wait for the next batch, with one `wait` running at a time. In Claude
+Code, run this as a background command and do not check on it: you are told
+when it ends.
+
+    agent-review wait --session 20261124-101530 --repo '/home/me/project' --timeout 3600
+
+In Codex, run this and check on it until it ends:
+
+    agent-review wait --session 20261124-101530 --repo '/home/me/project' --timeout 600]] })
+    eq({ mode, has(text, '  Look up the lines for `--at` after your last change to that file.\n') }, { mode, true })
+  end
+end
+
 T['render']['the repository is quoted for the shell'] = function()
   local shell = vim.o.shell
   MiniTest.finally(function() vim.o.shell = shell end)
   vim.o.shell = '/bin/csh' -- would quote in another way
   for _, repo in ipairs({ '/a b', "/it's", '/$(x)`y`', '/a!b\\c', "/'", '/-x "q"', '/é' }) do
     local text = render({ comment() }, { repo = repo })
-    eq({ repo, select(2, text:gsub('%-%-repo ', '')) }, { repo, 3 })
+    eq({ repo, select(2, text:gsub('%-%-repo ', '')) }, { repo, 4 })
     -- What sh makes of it.
     for line in text:gmatch('[^\n]*%-%-repo [^\n]*') do
-      local quoted = line:match('%-%-repo (.*)$'):gsub(' %-%-verdict .*$', '')
+      local quoted = line:match('%-%-repo (.*)$'):gsub(' %-%-verdict .*$', ''):gsub(' %-%-timeout %d+$', '')
       local res = vim.system({ 'sh', '-c', "printf '%s' " .. quoted }, { text = true }):wait()
       eq({ repo, res.code, res.stdout }, { repo, 0, repo })
     end
@@ -219,12 +252,12 @@ T['render']['a repository whose path holds a line break adds no line'] = functio
     eq({ repo, select(2, text:gsub('\n', '')), has(text, '\r') }, { repo, lines, false })
     local args = {}
     for arg in text:gmatch('%-%-repo ([^\n]*)') do
-      arg = arg:gsub(' %-%-verdict .*$', '')
+      arg = arg:gsub(' %-%-verdict .*$', ''):gsub(' %-%-timeout %d+$', '')
       table.insert(args, arg)
       local res = vim.system({ 'sh', '-c', "printf '%s' " .. arg }):wait()
       eq({ repo, res.code, res.stdout }, { repo, 0, repo })
     end
-    eq({ repo, #args }, { repo, 3 })
+    eq({ repo, #args }, { repo, 4 })
   end
   local text = render({ comment() }, { repo = '/a\nb' })
   eq(has(text, '\n\nReview session 20261124-101530 of /a\\x0Ab.\nMode: '), true)

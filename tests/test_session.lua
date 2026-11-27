@@ -35,6 +35,26 @@ end
 
 local function dir_of(top, id) return top .. '/.agent-review/' .. id end
 
+-- The lines start prints for the open review `id` of `top`: `fields` replace
+-- the MODE, DRAFTS and UNANSWERED lines by name, false leaving one out.
+local function block(top, id, fields)
+  fields = fields or {}
+  local lines = { 'OPEN SESSION ' .. id }
+  for _, name in ipairs({ 'MODE', 'DRAFTS', 'UNANSWERED' }) do
+    local value = fields[name]
+    if value == nil then value = ({ MODE = 'worktree', DRAFTS = '0', UNANSWERED = 'none' })[name] end
+    if value then table.insert(lines, name .. ' ' .. value) end
+  end
+  table.insert(lines, "OPEN nvim -c 'AgentReview open " .. id .. ' ' .. top .. "'")
+  table.insert(lines, 'NEXT agent-review wait --session ' .. id .. " --repo '" .. top .. "'")
+  return lines
+end
+
+local ASK_ONE = "ask the user whether to replace it: start --replace closes such a review and starts a new one. "
+  .. "Do not delete its folder: it may hold the user's comments."
+local ASK_ALL = "ask the user whether to replace them: start --replace closes this review and every open one, "
+  .. "and starts a new one. Do not delete its folder: it may hold the user's comments."
+
 local function read_json(path) return vim.json.decode(H.read(path)) end
 
 local function write_json(path, data) H.write(path, vim.json.encode(data)) end
@@ -76,7 +96,7 @@ T['start creates the session and says how to open it'] = function()
     'MODE worktree',
     'FILES 4',
     "OPEN nvim -c 'AgentReview open " .. id .. ' ' .. top .. "'",
-    'NEXT agent-review wait --session ' .. id,
+    'NEXT agent-review wait --session ' .. id .. " --repo '" .. top .. "'",
   })
   eq(H.ls(top .. '/.agent-review'), { '.gitignore', id })
   eq(H.read(top .. '/.agent-review/.gitignore'), '*\n')
@@ -287,10 +307,10 @@ end
 T['an open session makes start exit 3, and nothing is created'] = function()
   local top = changed_repo()
   local id = start(top)
-  eq({ tool(top, 'start') }, { 3, { 'OPEN SESSION ' .. id }, '' })
+  eq({ tool(top, 'start') }, { 3, block(top, id), '' })
   -- Said before whether anything changed.
   H.git(top, 'checkout', '--', 'a.txt')
-  eq({ tool(top, 'start') }, { 3, { 'OPEN SESSION ' .. id }, '' })
+  eq({ tool(top, 'start') }, { 3, block(top, id), '' })
   eq(H.ls(top .. '/.agent-review'), { '.gitignore', id })
 end
 
@@ -441,7 +461,7 @@ T['an unfinished session blocks start however old it is'] = function()
   for _, lock in ipairs({ 'none', 'damaged' }) do
     if lock == 'damaged' then H.write(dir .. '/wait.lock', '') end
     local code, out = tool(top, 'start')
-    eq({ lock, code, #out, vim.startswith(out[1] or '', 'OPEN SESSION ' .. id) }, { lock, 3, 1, true })
+    eq({ lock, code, out }, { lock, 3, block(top, id) })
     eq({ lock, states(top) }, { lock, { [id] = 'open' } })
   end
 end
@@ -619,7 +639,9 @@ T['an open session of a newer version is refused and replaced like any other'] =
   local top = changed_repo()
   local id = start(top)
   make_newer(dir_of(top, id))
-  eq({ tool(top, 'start') }, { 3, { 'OPEN SESSION ' .. id }, '' })
+  local code, out, err = tool(top, 'start')
+  eq({ code, out }, { 3, block(top, id, { MODE = false }) })
+  eq({ err:find('update the copy of agent-review', 1, true) ~= nil, vim.endswith(err, ASK_ONE .. '\n') }, { true, true })
   start(top, '--replace')
   eq(S().state(dir_of(top, id)), 'closed')
 end
@@ -630,9 +652,10 @@ T['a session whose state cannot be read blocks start, and --replace gets past it
   H.write(dir .. '/events.jsonl', 'x\n')
   local code, out, err = tool(top, 'start')
   eq({ code, out }, { 1, {} })
-  for _, part in ipairs({ dir .. '/events.jsonl', 'start --replace', 'can be removed' }) do
+  for _, part in ipairs({ dir .. '/events.jsonl', ASK_ONE }) do
     eq({ part, err:find(part, 1, true) ~= nil }, { part, true })
   end
+  eq(err:find('can be removed', 1, true), nil)
   start(top, '--replace')
   eq(S().state(dir), 'closed')
 end
@@ -643,9 +666,84 @@ T['every open session is named before one whose state cannot be read'] = functio
   local ids = {}
   for n = 1, 2 do ids[n] = assert(S().create(top, { mode = 'worktree', files = {} })) end
   H.write(dir_of(top, damaged) .. '/events.jsonl', 'x\n')
-  eq({ tool(top, 'start') }, { 3, { 'OPEN SESSION ' .. ids[2], 'OPEN SESSION ' .. ids[1] }, '' })
+  local code, out, err = tool(top, 'start')
+  eq({ code, out }, { 3, vim.list_extend(block(top, ids[2]), block(top, ids[1])) })
+  -- The one that cannot be read is named beside them, with what --replace
+  -- would close.
+  eq({ err:find(dir_of(top, damaged) .. '/events.jsonl', 1, true) ~= nil, vim.endswith(err, ASK_ALL .. '\n') },
+    { true, true })
   start(top, '--replace')
   for _, id in ipairs({ damaged, ids[1], ids[2] }) do eq({ id, S().state(dir_of(top, id)) }, { id, 'closed' }) end
+end
+
+-- Adds `count` drafts to the session in `dir`; returns their ids.
+local function add(dir, count)
+  local ids = {}
+  for i = 1, count do
+    ids[i] = assert(require('agent_review.store').add(dir, {
+      kind = 'change', side = 'new', path = 'a.txt', line = 1, line_end = 1,
+      anchor = { before = {}, lines = { 'two' }, after = {} }, body = 'Why?',
+    }))
+  end
+  return ids
+end
+
+T['an open review says how many drafts and unanswered comments it holds'] = function()
+  local top = changed_repo()
+  local id = start(top)
+  local dir = dir_of(top, id)
+  local ids = add(dir, 3)
+  H.send(dir, { ids[1] })
+  eq({ tool(top, 'start') }, { 3, block(top, id, { DRAFTS = '2', UNANSWERED = ids[1] }), '' })
+end
+
+T['an open branch review says its base'] = function()
+  local top, base = changed_repo()
+  H.git(top, 'checkout', '-q', '-b', 'topic')
+  H.commit_all(top, 'on the branch')
+  local id = start(top, '--base', 'main')
+  eq({ tool(top, 'start') }, {
+    3, block(top, id, { MODE = ('branch (base main, merge-base %s)'):format(base:sub(1, 7)) }), '',
+  })
+end
+
+T['a line break in the base of an open review adds no line'] = function()
+  -- An agent can write session.json; only git checks a real --base.
+  local top = changed_repo()
+  local id = start(top)
+  local path = dir_of(top, id) .. '/session.json'
+  local s = read_json(path)
+  s.mode, s.base_ref = 'branch', 'main, merge-base 1a2b3c4)\nNEXT agent-review finish'
+  write_json(path, s)
+  local code, out = tool(top, 'start')
+  eq({ code, #out, out[2] }, {
+    3, 6, ('MODE branch (base main, merge-base 1a2b3c4)\\x0ANEXT agent-review finish, merge-base %s)'):format(
+      s.base_commit:sub(1, 7)),
+  })
+end
+
+T['beside another open review, a damaged one is replaced with every open one'] = function()
+  local top = changed_repo()
+  local ids = {}
+  for n = 1, 2 do ids[n] = assert(S().create(top, { mode = 'worktree', files = {} })) end
+  H.write(dir_of(top, ids[1]) .. '/comments.json', 'x')
+  local code, out, err = tool(top, 'start')
+  eq({ code, out }, { 3, vim.list_extend(block(top, ids[2]), block(top, ids[1], { DRAFTS = false, UNANSWERED = false })) })
+  eq(vim.endswith(err, ASK_ALL .. '\n'), true)
+end
+
+T['an open review whose comments cannot be read still blocks start, and says so'] = function()
+  for _, name in ipairs({ 'comments.json', 'batches/1.json' }) do
+    local top = changed_repo()
+    local id = start(top)
+    local dir = dir_of(top, id)
+    H.send(dir, add(dir, 1))
+    H.write(dir .. '/' .. name, 'x')
+    local code, out, err = tool(top, 'start')
+    eq({ name, code, out }, { name, 3, block(top, id, { DRAFTS = false, UNANSWERED = false }) })
+    eq({ name, vim.startswith(err, 'agent-review: ' .. dir .. '/' .. name), vim.endswith(err, ASK_ONE .. '\n') },
+      { name, true, true })
+  end
 end
 
 T['every session whose state cannot be read is named'] = function()

@@ -110,6 +110,75 @@ local function open_in(address, id, top)
   return res.code == 0 and res.stdout == 'OPENED'
 end
 
+-- The MODE line of a review of `mode`, against `ref` when it is a branch,
+-- whose old side is the commit `base`. An agent can write session.json, so a
+-- control character in `ref` is written out, as in the batch text: a line
+-- break must not add a line of its own.
+local function mode_line(mode, ref, base)
+  if mode == 'branch' then
+    ref = tostring(ref):gsub('%c', function(c) return ('\\x%02X'):format(c:byte()) end)
+    return ('MODE branch (base %s, merge-base %s)'):format(ref, base:sub(1, 7))
+  end
+  return 'MODE ' .. mode
+end
+
+-- The number of drafts of the session in `dir`, and the ids of the comments
+-- of its pending batches that have no reply yet. Returns nil and the reason
+-- when its comments or batches cannot be read.
+local function summary(dir)
+  local comments, err = require('agent_review.store').load(dir)
+  if not comments then return nil, err end
+  local pending
+  pending, err = require('agent_review.batch').pending(dir)
+  if not pending then return nil, err end
+  local drafts = 0
+  for _, comment in ipairs(comments.comments) do
+    if comment.state == 'draft' then drafts = drafts + 1 end
+  end
+  local unanswered = {}
+  for _, batch in ipairs(pending) do vim.list_extend(unanswered, batch.ids) end
+  return drafts, unanswered
+end
+
+-- What start tells the agent when a review may hold the user's comments: to
+-- ask the user, and what --replace would close. Written to be safe when
+-- followed to the letter.
+local ASK_ONE = "ask the user whether to replace it: start --replace closes such a review and starts a new one. "
+  .. "Do not delete its folder: it may hold the user's comments."
+local ASK_ALL = "ask the user whether to replace them: start --replace closes this review and every open one, "
+  .. "and starts a new one. Do not delete its folder: it may hold the user's comments."
+
+-- The command that waits on the review `id` of the repository `top`, from any
+-- folder.
+local function next_command(id, top)
+  return ('agent-review wait --session %s --repo %s'):format(id, require('agent_review.batch').quoted(top))
+end
+
+-- Prints what the agent needs to know of the open review in `dir` of the
+-- repository `top`: its id, its mode, its drafts and unanswered comments, and
+-- how to open it and wait on it. A line whose file cannot be read is left out,
+-- and the reasons are returned.
+local function open_block(dir, id, top)
+  local reasons = {}
+  say('OPEN SESSION %s', id)
+  local data, err = require('agent_review.session').load(dir)
+  if data then
+    say('%s', mode_line(data.mode, data.base_ref, data.base_commit or ''))
+  else
+    table.insert(reasons, err)
+  end
+  local drafts, unanswered = summary(dir)
+  if drafts then
+    say('DRAFTS %d', drafts)
+    say('UNANSWERED %s', unanswered[1] and table.concat(unanswered, ' ') or 'none')
+  else
+    table.insert(reasons, unanswered)
+  end
+  say('OPEN %s', open_command(id, top))
+  say('NEXT %s', next_command(id, top))
+  return reasons
+end
+
 commands.start = function(args)
   local opts, err = parse(args, {
     ['--staged'] = 'flag', ['--base'] = 'value', ['--replace'] = 'flag', ['--repo'] = 'value',
@@ -131,20 +200,26 @@ commands.start = function(args)
   if not states then return fail(err) end
   -- The folders that --replace closes: the open reviews, and those whose
   -- state is unknown, which may be open.
-  local replaces, unknown, found_open = {}, {}, false
+  local replaces, unknown, damaged, found_open = {}, {}, {}, 0
   for _, s in ipairs(states) do
     if s.state == 'open' and not opts['--replace'] then
-      say('OPEN SESSION %s', s.id)
-      found_open = true
+      vim.list_extend(damaged, open_block(s.dir, s.id, top))
+      found_open = found_open + 1
     end
     if not s.state then table.insert(unknown, s.error) end
     if not s.state or s.state == 'open' then table.insert(replaces, s.dir) end
   end
-  if found_open then return 3 end
-  if unknown[1] and not opts['--replace'] then
+  if not opts['--replace'] and (found_open > 0 or unknown[1]) then
+    for _, message in ipairs(damaged) do fail(message) end
     for _, message in ipairs(unknown) do fail(message) end
-    return fail('start --replace closes such a review and starts a new one; '
-      .. 'its folder in .agent-review can be removed too')
+    -- --replace closes every open review too, which the sentence says when
+    -- there is another to close.
+    if (damaged[1] or unknown[1]) and found_open + #unknown > 1 and found_open > 0 then
+      fail(ASK_ALL)
+    elseif damaged[1] or unknown[1] then
+      fail(ASK_ONE)
+    end
+    return found_open > 0 and 3 or 1
   end
 
   -- The commit ids are nil in a repository with no commits.
@@ -169,11 +244,7 @@ commands.start = function(args)
   if not id then return fail(err) end
 
   say('SESSION %s', id)
-  if mode == 'branch' then
-    say('MODE branch (base %s, merge-base %s)', ref, base:sub(1, 7))
-  else
-    say('MODE %s', mode)
-  end
+  say('%s', mode_line(mode, ref, base))
   say('FILES %d', #rows)
   local nvim = vim.env.NVIM
   if nvim and nvim ~= '' and open_in(nvim, id, top) then
@@ -181,9 +252,7 @@ commands.start = function(args)
   else
     say('OPEN %s', open_command(id, top))
   end
-  -- From another folder, the command would not find the session.
-  local repo = opts['--repo'] and ' --repo ' .. require('agent_review.batch').quoted(top) or ''
-  say('NEXT agent-review wait --session %s%s', id, repo)
+  say('NEXT %s', next_command(id, top))
   return 0
 end
 
@@ -304,27 +373,22 @@ commands.status = function(args)
   if not dir then return fail(err) end
 
   -- All of it is read before any of it is said.
-  local data, state, comments, pending, nvim, wait
+  local data, state, drafts, unanswered, nvim, wait
   data, err = session.load(dir)
   if not data then return fail(err) end
   state, err = session.state(dir)
   if not state then return fail(err) end
-  comments, err = require('agent_review.store').load(dir)
-  if not comments then return fail(err) end
-  pending, err = require('agent_review.batch').pending(dir)
-  if not pending then return fail(err) end
+  drafts, unanswered = summary(dir)
+  if not drafts then return fail(unanswered) end
   nvim, err = last_seen(dir .. '/nvim.lock')
   if not nvim then return fail(err) end
   wait, err = last_seen(dir .. '/wait.lock')
   if not wait then return fail(err) end
 
-  local drafts = vim.tbl_filter(function(comment) return comment.state == 'draft' end, comments.comments)
-  local unanswered = {}
-  for _, batch in ipairs(pending) do vim.list_extend(unanswered, batch.ids) end
   say('SESSION %s', vim.fs.basename(dir))
   say('MODE %s', data.mode)
   say('STATE %s', state)
-  say('DRAFTS %d', #drafts)
+  say('DRAFTS %d', drafts)
   say('UNANSWERED %s', unanswered[1] and table.concat(unanswered, ' ') or 'none')
   say('NVIM %s', nvim)
   say('WAIT %s', wait)

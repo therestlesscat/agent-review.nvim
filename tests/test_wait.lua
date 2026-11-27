@@ -461,6 +461,18 @@ T['the command']['waits 600 seconds unless told, and 9,999,999 at most'] = funct
   eq(given, { 600, 9999999 })
 end
 
+T['the command']['NEXT of a review still open runs as printed, from any folder'] = function()
+  local top = vim.uv.fs_realpath(H.tmpdir()) .. "/it's a"
+  assert(vim.uv.fs_rename(H.repo(), top))
+  H.write(top .. '/a.txt', 'one\n')
+  tool(top, 'start')
+  local res = H.run({ H.tool, 'start' }, { cwd = top })
+  eq(res.code, 3)
+  local next_line = res.stdout:match('\nNEXT agent%-review (wait [^\n]*)\n$')
+  local run = H.run({ 'sh', '-c', '"$0" ' .. next_line .. ' --timeout 0', H.tool }, { cwd = H.tmpdir() })
+  eq({ run.code, run.stdout, run.stderr }, { 0, 'EVENT none\n', '' })
+end
+
 T['the command']['NEXT of start --repo runs as printed, from any folder'] = function()
   local parent = vim.uv.fs_realpath(H.tmpdir())
   assert(vim.uv.fs_rename(H.repo(), parent .. "/it's a"))

@@ -169,6 +169,7 @@ local INSTRUCTIONS = [[
 <staging>- After your changes, run the project's checks if it has them.
 - In a reply, say what you did, never what you intend to do. Name each file
   you changed with `--file`, and where the changed code is now with `--at`.
+  Look up the lines for `--at` after your last change to that file.
   Leave both out when you changed nothing; repeat `--file` for each file.
   Paths are from the top folder of the repository, or absolute.
 
@@ -189,7 +190,16 @@ The review is still open after this batch. When every comment has a reply,
 run:
 
     agent-review status <session> <repo>
-    agent-review wait <session> <repo>]]
+
+Then wait for the next batch, with one `wait` running at a time. In Claude
+Code, run this as a background command and do not check on it: you are told
+when it ends.
+
+    agent-review wait <session> <repo> --timeout 3600
+
+In Codex, run this and check on it until it ends:
+
+    agent-review wait <session> <repo> --timeout 600]]
 
 local STAGING = [[
 - Stage each file you change for these comments with `git add <file>`, and
