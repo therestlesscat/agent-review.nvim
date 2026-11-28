@@ -141,7 +141,7 @@ The rest - the code, its tests, the facts learned the hard way - is in
 ## 6. Prepare the commit
 
 - **6.1** `tests/run` passed on the oldest supported Neovim (0.10.0) and on the others the README names, in its own call, judged by its exit code (`AGENTS.md`), never chained to the commit.
-- **6.2** The version bumped where a user can see the change or a bug is fixed, once versioning exists.
+- **6.2** Until the release, each commit that changes the tool or the skill raises N in `0.1.0-dev.N`, in `lua/agent_review/version.lua` and `.claude-plugin/plugin.json` (a test keeps them equal), so that each agent's plugin update fetches it and Neovim's version notice tells the copies apart; such a version is not tagged for now (8.5). After the release, the version is bumped where a user can see the change or a bug is fixed.
 - **6.3** The message says what was wrong and what it now does, its numbers read from the staged diff: every number in it - a size, a count of what changed - is printed by a command in the same turn, before it is written. It and the changelog line state only what was seen happen, not what was read in the code, and a count of what a review found is its reports' count.
 - **6.4** The size read from `git diff --cached --shortstat` at the ask; over about 600 lines, the ask says so and why.
 - **6.5** A move or rename that changes nothing is a commit of its own.
@@ -184,7 +184,7 @@ The rest - the code, its tests, the facts learned the hard way - is in
 - **8.2** Its `--check` is run first and read against `git diff --cached --shortstat`: on a tree already committed it shows 0 files. Then the owner is asked to type `/localpr:review`: the skill cannot be loaded by the agent, and the page is never started for them. That message quotes the proposed commit message whole (6.11), so the owner's yes after the review answers both; the yes still has to say they reviewed it.
 - **8.3** Each comment gets a reply on the page; a fix goes back through the suite; the ask names what the review changed.
 - **8.4** A finished review with no comments is not the commit's yes; a page that stopped without Finish review is no review.
-- **8.5** Committed only on the owner's yes, and tagged when it carries a version. The next commit goes back to building in step 5; the plan is posted once.
+- **8.5** Committed only on the owner's yes, and tagged when it carries a release version (6.2). The next commit goes back to building in step 5; the plan is posted once.
 - **8.6** Once agent-review.nvim can review its own changes, it replaces localpr in this step. The rules stay the same.
 
 ## 9. After the last commit
