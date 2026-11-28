@@ -1,0 +1,204 @@
+-- The agent's side: the Claude Code plugin files, the skill both agents
+-- read, and Codex's policy file. Each is checked against the tool it drives.
+local H = dofile('tests/helpers.lua')
+local eq = MiniTest.expect.equality
+
+local T = MiniTest.new_set()
+
+local SKILL = H.root .. '/skills/review/SKILL.md'
+local POLICY = H.root .. '/skills/review/agents/openai.yaml'
+local PLUGIN = H.root .. '/.claude-plugin/plugin.json'
+local MARKETPLACE = H.root .. '/.claude-plugin/marketplace.json'
+
+local function read_json(path) return vim.json.decode(H.read(path)) end
+
+-- The fields of the header of a Markdown file between its first two --- lines.
+local function frontmatter(text)
+  local head = text:match('^%-%-%-\n(.-)\n%-%-%-\n')
+  assert(head, 'no frontmatter')
+  local fields = {}
+  for line in head:gmatch('[^\n]+') do
+    local key, value = line:match('^([%w_-]+):%s*(.-)%s*$')
+    if key then fields[key] = value end
+  end
+  return fields
+end
+
+-- What Claude Code's validator may say of the plugin, by its words or its
+-- code.
+local ALLOWED = {
+  -- This repository's CLAUDE.md is for working on the repository.
+  'CLAUDE.md at the plugin root is not loaded as project context',
+  -- The checks of Claude Code's plugin catalog, which matter only for a
+  -- submission: the license comes in a commit of its own, the icon later.
+  'LICENSE_MISSING',
+  'ICON_MISSING',
+}
+
+-- Everything the validator's report says is wrong, wherever it is: its
+-- warnings, its errors and the findings of its catalog checks, each as its
+-- code and its words.
+local function findings(report, out)
+  out = out or {}
+  if type(report) ~= 'table' then return out end
+  for key, value in pairs(report) do
+    if (key == 'warnings' or key == 'errors' or key == 'findings') and type(value) == 'table' then
+      for _, item in ipairs(value) do
+        local function text(value) return type(value) == 'string' and value or '' end
+        table.insert(out, type(item) == 'table' and (text(item.code) .. ' ' .. text(item.message)) or tostring(item))
+      end
+    else
+      findings(value, out)
+    end
+  end
+  return out
+end
+
+T["Claude Code's validator passes the plugin and its marketplace"] = function()
+  if vim.fn.executable('claude') == 0 then MiniTest.skip('no claude on PATH') end
+  local home = H.tmpdir()
+  for _, target in ipairs({ H.root, PLUGIN, MARKETPLACE }) do
+    local res = H.run({ 'claude', 'plugin', 'validate', '--json', target }, {
+      env = H.env({ HOME = home, XDG_CONFIG_HOME = home .. '/.config' }),
+    })
+    eq({ target, res.code }, { target, 0 })
+    local report = vim.json.decode(res.stdout)
+    for _, warning in ipairs(findings(report)) do
+      local allowed = false
+      for _, part in ipairs(ALLOWED) do allowed = allowed or warning:find(part, 1, true) ~= nil end
+      eq({ target, warning, allowed }, { target, warning, true })
+    end
+  end
+end
+
+T['the skill is started by the user only, in both agents'] = function()
+  local fields = frontmatter(H.read(SKILL))
+  eq(fields.description ~= nil and #fields.description > 0, true)
+  eq(fields['argument-hint'], '"[--staged | --base <ref>]"')
+  eq(fields['disable-model-invocation'], 'true')
+  -- Codex reads its own file for this.
+  eq(H.read(POLICY):match('\npolicy:\n%s+allow_implicit_invocation: false\n') ~= nil
+    or H.read(POLICY):match('^policy:\n%s+allow_implicit_invocation: false\n') ~= nil, true)
+end
+
+T['the manifests carry the version, the author and the owner'] = function()
+  local plugin, marketplace = read_json(PLUGIN), read_json(MARKETPLACE)
+  eq(plugin.name, 'agent-review')
+  eq(plugin.version, dofile(H.root .. '/lua/agent_review/version.lua').version)
+  eq(plugin.author, { name = 'therestlesscat' })
+  eq({ marketplace.name, marketplace.owner }, { 'agent-review', { name = 'agent-review.nvim' } })
+  eq(#marketplace.plugins, 1)
+  eq({ marketplace.plugins[1].name, marketplace.plugins[1].source }, { 'agent-review', './' })
+end
+
+-- The options each command of the tool takes, read from its usage text.
+local function usage()
+  local options, command = {}, nil
+  for line in require('agent_review.cli').usage:gmatch('[^\n]+') do
+    -- A line of its own starts a command; agent-review --version is none.
+    local first = line:match('agent%-review (%S+)')
+    if first then command = first:match('^%l+$') end
+    if command then
+      options[command] = options[command] or {}
+      for option in line:gmatch('%-%-[%w-]+') do options[command][option] = true end
+    end
+  end
+  return options
+end
+
+-- The commands in `text` that call the tool, by its name or its path, quoted
+-- or not, with their options; a line ending in \ goes on on the next.
+local function commands_in(text)
+  text = text:gsub('\\\n', ' ')
+  local found = {}
+  for tool, rest in text:gmatch("([%w/._'\"${}:*-]*agent%-review['\"]?)%s+(%l[^\n`]*)") do
+    local bare = tool:gsub('[\'"]', '')
+    if bare == 'agent-review' or bare:find('bin/agent%-review$') then
+      local name = rest:match('^(%l+)')
+      local options = {}
+      for option in (rest:match('^(.-)<<') or rest):gmatch('%-%-[%w-]+') do table.insert(options, option) end
+      table.insert(found, { name = name, options = options, line = rest })
+    end
+  end
+  return found
+end
+
+-- The text of a batch of each mode, as an agent gets it.
+local function batch_texts()
+  local texts = {}
+  for _, mode in ipairs({ 'worktree', 'staged', 'branch' }) do
+    local session = {
+      version = 1, id = '20261127-101530', repo = '/home/me/project', mode = mode, base_ref = 'main',
+      base_commit = ('1a2b3c4d'):rep(5), head_commit = ('1a2b3c4d'):rep(5), files = {},
+      tool = { version = '0.1.0', path = '/home/me/.claude/plugins/cache/agent-review/agent-review/0.1.0/bin/agent-review' },
+    }
+    local comment = {
+      id = 'C1', kind = 'change', side = 'new', path = 'a.txt', line = 1, line_end = 1,
+      anchor = { before = {}, lines = { 'one' }, after = {} }, body = 'Why?', state = 'draft',
+    }
+    texts[mode] = assert(require('agent_review.batch').render(1, { comment }, session, {}, '0123456789abcdef'))
+  end
+  return texts
+end
+
+T['every command the skill and the batch text name is one the tool has'] = function()
+  local options = usage()
+  local texts = batch_texts()
+  texts.skill = H.read(SKILL)
+  for where, text in pairs(texts) do
+    local found = commands_in(text)
+    eq({ where, #found > 0 }, { where, true })
+    for _, command in ipairs(found) do
+      eq({ where, command.line, options[command.name] ~= nil }, { where, command.line, true })
+      for _, option in ipairs(command.options) do
+        eq({ where, command.line, option, options[command.name][option] }, { where, command.line, option, true })
+      end
+    end
+  end
+  -- An option the skill names in a code span of its own is one some command
+  -- takes.
+  local any = {}
+  for _, taken in pairs(options) do
+    for option in pairs(taken) do any[option] = true end
+  end
+  for span in texts.skill:gmatch('`([^`\n]+)`') do
+    local option = span:match('^(%-%-[%w-]+)')
+    if option then eq({ span, any[option] }, { span, true }) end
+  end
+end
+
+-- The keywords the skill acts on: each starts a line the tool prints.
+local KEYWORDS = {
+  'NO CHANGES', 'OPEN SESSION', 'MODE', 'DRAFTS', 'UNANSWERED', 'OPEN', 'OPENED', 'NEXT', 'SESSION',
+  'EVENT batch', 'FILE', 'COMMENTS', 'AGAIN', 'EVENT none', 'EVENT superseded', 'EVENT closed', 'EVENT finish',
+}
+
+-- The source of what the tool prints, cli.lua and wait.lua, without the
+-- texts it compares with rather than prints (stdout == 'OPENED').
+local function sources()
+  local all = {}
+  for _, name in ipairs({ 'cli.lua', 'wait.lua' }) do
+    local text = H.read(H.root .. '/lua/agent_review/' .. name)
+    table.insert(all, (text:gsub("[=~]=%s*(['\"])[^'\"\n]*%1", '')))
+  end
+  return table.concat(all, '\n')
+end
+
+T['every keyword the skill acts on is one the tool prints'] = function()
+  local skill, source = H.read(SKILL), sources()
+  local known = {}
+  for _, keyword in ipairs(KEYWORDS) do
+    known[keyword] = true
+    eq({ keyword, skill:find('`' .. keyword .. '`', 1, true) ~= nil }, { keyword, true })
+    -- The start of a string the tool prints, followed by its end, a space and
+    -- its end, or a format: OPEN is not found in 'OPEN SESSION %s'.
+    local printed = source:find("['\"]" .. vim.pesc(keyword) .. " ?['\"%%]") ~= nil
+    eq({ keyword, printed }, { keyword, true })
+  end
+  -- A code span that starts with a capital is a keyword the test knows.
+  for span in skill:gmatch('`([^`\n]+)`') do
+    if span:match('^%u') then eq({ span, known[span] }, { span, true }) end
+  end
+end
+
+return T

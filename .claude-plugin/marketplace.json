@@ -1,0 +1,14 @@
+{
+  "name": "agent-review",
+  "owner": { "name": "agent-review.nvim" },
+  "metadata": {
+    "description": "agent-review.nvim: review a coding agent's changes in Neovim and send it comments to act on."
+  },
+  "plugins": [
+    {
+      "name": "agent-review",
+      "source": "./",
+      "description": "Review what the agent changed, side by side in Neovim, and have it answer each comment."
+    }
+  ]
+}

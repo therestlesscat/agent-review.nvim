@@ -1,0 +1,98 @@
+---
+description: Open a review of the changes you made in the user's Neovim, side by side, and act on the comments the user sends back. Only when the user asks for it.
+argument-hint: "[--staged | --base <ref>]"
+disable-model-invocation: true
+---
+
+# Review in Neovim
+
+The user reads your changes in Neovim, comments on lines, and sends the
+comments to you in batches. You change the code or answer each comment, until
+the user finishes the review. This skill is written for Claude Code and for
+Codex; where they differ, a step names each.
+
+## 1. Start the review
+
+Run `agent-review start`, with `--staged` or `--base <ref>` if the user asked
+for one, and nothing else from their words. Quote a ref for the shell.
+
+- Claude Code: the user's options are `$ARGUMENTS`, and the tool is
+  `agent-review`, on your PATH.
+- Codex: take the options from the user's message. The tool is
+  `bin/agent-review` two folders above the folder of this file, run by its
+  full path. If you do not know that folder, it is the one file matching
+  `${CODEX_HOME:-$HOME/.codex}/plugins/cache/agent-review/agent-review/*/bin/agent-review`.
+
+Every later command comes from what the tool prints: the `NEXT` line and the
+batch file name the tool by its path. If that path no longer exists, because
+the plugin was updated during the review, run the same command with the tool
+of this step.
+
+## 2. Read what it printed
+
+- Exit 0, `SESSION`: a new review. Go to step 3.
+- Exit 2, `NO CHANGES`: tell the user there is nothing to review, and stop.
+- Exit 3, `OPEN SESSION`: a review is still open. Tell the user its `MODE`,
+  its `DRAFTS` (comments not sent yet) and its `UNANSWERED` comments, and ask:
+  continue it, or replace it. Replacing closes it and every other open or
+  unreadable review, and their drafts can no longer be sent. A review that
+  cannot be read is named on standard error: say so in the question. When
+  several reviews are open, each has a block of its own: name each, and ask
+  which to continue. Never choose for the user. To
+  continue, give them its `OPEN` line as in step 3, and wait with its `NEXT`
+  line. To replace, run `agent-review start --replace` with the tool of step 1
+  and the same options.
+- Exit 1: show the user the error. If it names a review that cannot be read,
+  ask the user whether to replace it, as the message says. Delete nothing.
+
+## 3. Give the user the review
+
+Give the user the `OPEN` line exactly as printed, as a command for them to run
+in a terminal. If the tool printed `OPENED` instead, the review opened in the
+user's own Neovim: say so.
+
+Never run the `OPEN` line yourself. It starts a Neovim you cannot see, which
+takes the review, and the user's own Neovim then opens it read-only.
+
+## 4. Wait for a batch
+
+Run the command of the `NEXT` line with a time limit added:
+
+- Claude Code: add `--timeout 3600`, and run it as a background command. Do
+  not check on it: you are told when it ends.
+- Codex: add `--timeout 600`, run it as a normal command, and check on it until
+  it ends. If the user interrupts you, the wait ends and nothing is lost: run
+  it again when the user asks.
+
+Keep one wait running at a time. The last step of every batch file is this
+same step, not another wait beside this one.
+
+## 5. When the wait ends
+
+Act on its first line:
+
+- `EVENT batch`: read the batch file on the `FILE` line and handle it as that
+  file says. With `AGAIN`, part of the batch already has replies: reply only to
+  the comments on the `COMMENTS` line. Then go back to step 4.
+- `EVENT none`: the time limit passed. Go back to step 4.
+- `EVENT superseded`: another wait took over. If you started it yourself, go on
+  with that one; otherwise stop, and tell the user another agent took the
+  review over.
+- `EVENT closed`: the review was replaced by a newer one. Stop, and tell the
+  user.
+- `EVENT finish`: the user finished the review. Say in a few lines what you
+  did, and stop.
+- Exit 1: show the user the error, and stop.
+- It ended with no event line: it was interrupted. Run step 4 again only when
+  the user asks.
+
+## 6. When the user says the review was sent
+
+If no wait of yours is running, run the `NEXT` command with `--timeout 0`: it
+looks once and ends.
+
+## 7. Codex, in a staged review
+
+The batch file asks you to stage each file you change for a comment with
+`git add`. In Codex's sandbox that needs the user's approval: ask for it. If it
+is not given, say so in that comment's reply.

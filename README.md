@@ -4,9 +4,8 @@ Review what a CLI coding agent (Claude Code, Codex) changed - the working
 tree, the staged changes, or a branch - side by side in Neovim. Comment on a
 line or a range to ask the agent a question or to ask it to change the code.
 
-Status: being built. The v1 plan is
-[issue #1](https://github.com/therestlesscat/agent-review.nvim/issues/1);
-nothing is usable yet.
+Status: being built; usable, not released. The v1 plan is
+[issue #1](https://github.com/therestlesscat/agent-review.nvim/issues/1).
 
 ## Requirements
 
@@ -18,6 +17,84 @@ nothing is usable yet.
   tested) works with one difference: a nested repository that has no
   commits yet shows its files one by one, instead of as one "nested
   repository" row.
+
+## Usage
+
+### Install
+
+**Neovim.** Install this repository with your plugin manager, as any
+plugin. `require('agent-review').setup({...})` is optional: it changes the
+keys and the settings, and the defaults work without it.
+
+**Claude Code** (the plugin passes the plugin validator of Claude Code
+2.1.332). In Claude Code:
+
+    /plugin marketplace add therestlesscat/agent-review.nvim
+    /plugin install agent-review@agent-review
+
+or from a shell, `claude plugin marketplace add therestlesscat/agent-review.nvim`
+and `claude plugin install agent-review@agent-review`. The plugin adds the
+skill `/agent-review:review`; Claude Code's documentation says it also puts
+the `agent-review` command on the PATH of the commands Claude runs.
+
+**Codex** (these commands installed it in Codex 0.172.0). From a shell:
+
+    codex plugin marketplace add therestlesscat/agent-review.nvim
+    codex plugin add agent-review@agent-review
+
+then start a new session. The skill is `$agent-review:review`. Codex is kept
+from starting it on its own (`skills/review/agents/openai.yaml`); it is meant
+to start when you name it, which has not been tried yet.
+
+### A review, step by step
+
+1. Ask your agent for a review: `/agent-review:review` in Claude Code or
+   `$agent-review:review` in Codex, for the working tree; add `--staged` for
+   the staged changes only, or `--base main` for a whole branch.
+2. The agent gives you a line to run, such as
+   `nvim -c 'AgentReview open 20261127-101530 /home/me/project'`. When the
+   agent runs in a terminal of your Neovim, the review opens there instead.
+3. Neovim shows a tab with the changed files on the left and the old and new
+   side of the selected file, in Neovim's diff mode.
+4. Put the cursor on a line, or select several, and press
+   `<localleader>c` for a change request or `<localleader>q` for a question.
+   Write the comment and save it with `<C-s>`: it is a draft.
+5. Press `<localleader>s`, or `S` in the file list, to send the drafts as
+   one batch. You can go on reviewing while the agent works.
+6. The agent changes the code or answers, and replies to each comment. The
+   reply shows with the comment, and the files the agent changed are read
+   again.
+7. `<localleader>t` opens the thread under the cursor, where `r` writes a
+   follow-up to the reply; it goes with the next batch.
+8. Press `<localleader>f`, or `F` in the file list, and confirm to finish
+   the review. It turns read-only, and the agent stops waiting.
+
+`?` in the file list shows every key.
+
+### Updating
+
+The Neovim plugin, Claude Code and Codex each keep their own copy of this
+repository, and each is updated on its own: the Neovim plugin through your
+plugin manager; in Claude Code with
+`claude plugin marketplace update agent-review` and then
+`claude plugin update agent-review@agent-review`, then a restart; in Codex
+with `codex plugin marketplace upgrade agent-review` and then
+`codex plugin add agent-review@agent-review`, then a new session. When a
+review was started by a copy at another version than your Neovim's, Neovim
+says so when the review opens, and which side to update. Before the release,
+each change to the tool or the skill raises the last number of its version
+(`0.1.0-dev.1`, `0.1.0-dev.2`, ...), so these commands fetch it.
+
+### Known limits
+
+- A Neovim older than 0.9 stops with its own "unknown option" error before
+  the tool can say that it needs 0.10 or later.
+- Other windows on a file with comments show an empty sign column, two
+  cells wide, under the default `signcolumn=auto`: a sign kept to the
+  review's windows still counts for the others.
+- `agent-review start` run from inside Neovim through `:!` or `system()`
+  waits 5 seconds and then prints the line to open the review: that Neovim
+  is busy waiting for the command and cannot open it itself.
 
 ## Development
 
@@ -74,6 +151,16 @@ independently.
   <https://github.com/executablebooks/markdown-it-py> (MIT).
 - **Claude Code** and **Codex** documentation -
   <https://code.claude.com/docs> and <https://developers.openai.com/codex>
-  (license not looked up). Which folders their sandboxes let a command
-  write to, the reason `.agent-review` stays inside the project. The part on
-  Codex was read in a summary.
+  (no license stated on the pages read). Which folders their sandboxes let
+  a command write to, the reason `.agent-review` stays inside the project.
+  How a plugin is laid out and installed from a marketplace file, that a
+  Claude Code plugin's `bin/` is on the PATH of its commands, the fields of
+  a skill's header, the rules for a marketplace's name, Codex's plugin
+  marketplace commands, and Codex's `agents/openai.yaml`, which keeps a
+  skill from being started on Codex's own initiative. The part on Codex was
+  read in a summary.
+- **ponytail** - <https://github.com/DietrichGebert/ponytail> (MIT). A
+  plugin for several coding agents. Learned from its README: how a
+  repository installs into Codex as a plugin (`codex plugin marketplace add`
+  and `codex plugin add`), and that a plugin's skill is started there as
+  `$plugin:skill`.
