@@ -29,9 +29,8 @@ end
 local ALLOWED = {
   -- This repository's CLAUDE.md is for working on the repository.
   'CLAUDE.md at the plugin root is not loaded as project context',
-  -- The checks of Claude Code's plugin catalog, which matter only for a
-  -- submission: the license comes in a commit of its own, the icon later.
-  'LICENSE_MISSING',
+  -- A check of Claude Code's plugin catalog, which matters only for a
+  -- submission: the icon comes later.
   'ICON_MISSING',
 }
 
@@ -81,11 +80,13 @@ T['the skill is started by the user only, in both agents'] = function()
     or H.read(POLICY):match('^policy:\n%s+allow_implicit_invocation: false\n') ~= nil, true)
 end
 
-T['the manifests carry the version, the author and the owner'] = function()
+T['the manifests carry the version, the author, the license and the owner'] = function()
   local plugin, marketplace = read_json(PLUGIN), read_json(MARKETPLACE)
   eq(plugin.name, 'agent-review')
   eq(plugin.version, dofile(H.root .. '/lua/agent_review/version.lua').version)
   eq(plugin.author, { name = 'therestlesscat' })
+  eq(plugin.license, 'MIT')
+  eq(H.read(H.root .. '/LICENSE'):match('^MIT License\n\nCopyright %(c%) %d+ therestlesscat\n') ~= nil, true)
   eq({ marketplace.name, marketplace.owner }, { 'agent-review', { name = 'agent-review.nvim' } })
   eq(#marketplace.plugins, 1)
   eq({ marketplace.plugins[1].name, marketplace.plugins[1].source }, { 'agent-review', './' })

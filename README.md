@@ -105,6 +105,10 @@ ignores; the suite never touches the user's own Neovim or git
 configuration. To run it on another Neovim, put that one first on PATH:
 `PATH=<folder holding its nvim executable>:$PATH tests/run`.
 
+## License
+
+MIT; see [LICENSE](LICENSE).
+
 ## References
 
 Projects, documents and code this project learned from. No code is copied
