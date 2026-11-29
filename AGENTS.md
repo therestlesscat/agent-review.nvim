@@ -99,6 +99,10 @@ A proposed item says how it passed each.
   finds on the default runtime path; with the path replaced, `:help` fails
   there. `tests/test_help.lua` prepends its copy and asserts that only the
   copy's page is found.
+- **In diff mode, moving one side's cursor moves the other side's to the
+  matching line.** A test that checks each side's own cursor move needs
+  lines added or deleted between the sides: with 3 lines deleted, the old
+  side lands on 103 instead of its own 100.
 - **Leave nothing running.** Kill any server, watcher, headless Neovim or
   background job you start, in the turn you use it.
 
