@@ -84,7 +84,7 @@ if [ -n "${1:-}" ]; then
 else
   # Each file's output goes to a file of its own, shown in order at the end.
   export AGENT_REVIEW_RUN="$run" AGENT_REVIEW_PARTS="$parts"
-  printf '%s\n' tests/test_*.lua | "$limit" -k 5 60 xargs -P 4 -I {} sh -c '
+  printf '%s\n' tests/test_*.lua tests/e2e/test_*.lua | "$limit" -k 5 60 xargs -P 4 -I {} sh -c '
     AGENT_REVIEW_TEST_FILE=$1 nvim --headless --clean -u tests/init.lua -c "$AGENT_REVIEW_RUN" \
       >"$AGENT_REVIEW_PARTS/${1##*/}.out" 2>&1 || echo "$1" >>"$AGENT_REVIEW_PARTS/failed"' sh {} &
 fi
