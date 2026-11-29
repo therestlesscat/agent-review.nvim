@@ -43,7 +43,10 @@ A proposed item says how it passed each.
 - **A test run takes a minute at most. One that needs longer is asked for
   first.** Start every run under a time limit (`timeout -k 1 60`). A busy
   `nvim -l` ignores the first signal, so without `-k` it keeps running. After
-  a run is stopped, find what it left running and stop only that.
+  a run is stopped, find what it left running and stop only that. A
+  `pgrep -f` for what it left matches the shell running the `pgrep`, whose
+  command line holds the same words: the pattern names the process too, as
+  `nvim.*<folder>`.
 - **An error message of the tool is read by the agent, which may do what it
   says.** It is written to be safe when followed to the letter. One said to
   delete a folder that also held the user's own comments.
@@ -90,6 +93,12 @@ A proposed item says how it passed each.
   the same second is refused ("there is a buffer ... already", `scratch` in
   `ui/layout.lua`). The test then passes or fails by the clock: such cases go
   in separate test cases, not behind a sleep.
+- **A test that opens a help page puts its folder first on the child's
+  runtime path, never in its place.** On 0.12.5, Neovim's own
+  `ftplugin/help.lua` starts treesitter with the vimdoc parser, which it
+  finds on the default runtime path; with the path replaced, `:help` fails
+  there. `tests/test_help.lua` prepends its copy and asserts that only the
+  copy's page is found.
 - **Leave nothing running.** Kill any server, watcher, headless Neovim or
   background job you start, in the turn you use it.
 

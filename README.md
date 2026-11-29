@@ -145,6 +145,12 @@ independently.
   turn the environment given with `clear_env` into the form a process needs,
   which `lua/agent_review/process_env.lua` goes by, and that the `timeout`
   option of `vim.system` sends TERM, while `SystemObj:wait(ms)` sends KILL.
+- **lazy.nvim** - <https://github.com/folke/lazy.nvim> (Apache-2.0). A
+  plugin manager for Neovim. Learned from its source (its docs task,
+  `lua/lazy/manage/task/plugin.lua`): it runs `:helptags` on the `doc/`
+  folder of a plugin loaded from a local folder, or one just installed or
+  updated, and so writes `doc/tags` into it; the reason `.gitignore`
+  ignores `doc/tags`.
 - **mini.test** - <https://github.com/nvim-mini/mini.test> (MIT), part of
   mini.nvim. The test framework of this project; it is fetched by
   `tests/run` and is not part of the plugin. Learned from its documentation:
