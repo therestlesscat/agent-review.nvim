@@ -20,6 +20,8 @@ Status: being built; usable, not released. The v1 plan is
 
 ## Usage
 
+The same, in full, is in `:help agent-review`.
+
 ### Install
 
 **Neovim.** Install this repository with your plugin manager, as any
@@ -52,7 +54,7 @@ to start when you name it, which has not been tried yet.
    `$agent-review:review` in Codex, for the working tree; add `--staged` for
    the staged changes only, or `--base main` for a whole branch.
 2. The agent gives you a line to run, such as
-   `nvim -c 'AgentReview open 20261127-101530 /home/me/project'`. When the
+   `nvim -c 'AgentReview open 20261127-101530 /path/to/project'`. When the
    agent runs in a terminal of your Neovim, the review opens there instead.
 3. Neovim shows a tab with the changed files on the left and the old and new
    side of the selected file, in Neovim's diff mode.
@@ -69,7 +71,7 @@ to start when you name it, which has not been tried yet.
 8. Press `<localleader>f`, or `F` in the file list, and confirm to finish
    the review. It turns read-only, and the agent stops waiting.
 
-`?` in the file list shows every key.
+`?` in the file list shows its keys and those of the two sides.
 
 ### Updating
 

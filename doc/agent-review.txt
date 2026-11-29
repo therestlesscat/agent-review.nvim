@@ -1,0 +1,401 @@
+*agent-review.txt*  Review what a coding agent changed, side by side in Neovim
+
+==============================================================================
+CONTENTS                                               *agent-review-contents*
+
+    1. Introduction ................................ |agent-review|
+    2. Installing .................................. |agent-review-install|
+    3. A review, step by step ...................... |agent-review-usage|
+    4. Commands .................................... |:AgentReview|
+    5. Keys ........................................ |agent-review-keys|
+    6. Settings .................................... |agent-review-settings|
+    7. Highlights .................................. |agent-review-highlights|
+    8. The tool .................................... |agent-review-tool|
+    9. Files ....................................... |agent-review-files|
+    10. Known limits ............................... |agent-review-limits|
+
+==============================================================================
+1. INTRODUCTION                                                 *agent-review*
+                                                           *agent-review.nvim*
+
+agent-review.nvim shows what a CLI coding agent (Claude Code, Codex) changed
+- the working tree, the staged changes, or a branch - side by side in
+Neovim's diff mode. You comment on a line or a range of lines, to ask the
+agent a question or to ask it to change the code; the agent answers each
+comment, and its replies show next to the comments while you go on
+reviewing.
+
+The plugin has three parts: the Neovim plugin, which shows the review; a
+command-line tool, `agent-review`, which the agent runs (|agent-review-tool|);
+and a skill for each agent, which tells it how to run the tool.
+
+Requirements:
+- Neovim 0.10 or later.
+- git 2.22 or later.
+
+==============================================================================
+2. INSTALLING                                         *agent-review-install*
+
+Neovim ~
+Install the repository with your plugin manager, as any plugin. Calling
+`require('agent-review').setup({...})` is optional: it changes the keys and
+the settings (|agent-review-settings|), and the defaults work without it.
+
+Claude Code ~
+In Claude Code: >
+    /plugin marketplace add therestlesscat/agent-review.nvim
+    /plugin install agent-review@agent-review
+<
+or from a shell: >
+    claude plugin marketplace add therestlesscat/agent-review.nvim
+    claude plugin install agent-review@agent-review
+<
+The plugin adds the skill `/agent-review:review`.
+
+Codex ~
+From a shell, then start a new session: >
+    codex plugin marketplace add therestlesscat/agent-review.nvim
+    codex plugin add agent-review@agent-review
+<
+The skill is `$agent-review:review`. Codex does not start it on its own; it
+is meant to start when you name it, which has not been tried yet.
+
+Updating ~
+The Neovim plugin, Claude Code and Codex each keep their own copy of the
+repository, and each is updated on its own:
+- Neovim: through your plugin manager.
+- Claude Code: `claude plugin marketplace update agent-review`, then
+  `claude plugin update agent-review@agent-review`, then a restart.
+- Codex: `codex plugin marketplace upgrade agent-review`, then
+  `codex plugin add agent-review@agent-review`, then a new session.
+When a review was started by a copy of the tool at another version than the
+Neovim plugin, Neovim says so when the review opens, and which copy to
+update.
+
+==============================================================================
+3. A REVIEW, STEP BY STEP                               *agent-review-usage*
+
+1. Ask the agent for a review: `/agent-review:review` in Claude Code or
+   `$agent-review:review` in Codex, for the working tree. Add `--staged`
+   for the staged changes only, or `--base main` for a whole branch.
+
+2. The agent gives you a line to run, such as >
+    nvim -c 'AgentReview open 20261127-101530 /path/to/project'
+<   When the agent runs in a terminal of your Neovim, the review opens there
+   instead, in a tab of its own, and a message names the tab.
+
+3. Neovim shows a tab with three windows: the file panel on the left, and
+   the old and the new side of the selected file, in diff mode.
+
+   The file panel holds, from the top:
+   - What is reviewed and how many files: "Working tree · 3 files",
+     "Staged · 1 file", or "Branch vs main · 5 files".
+   - The threads of the whole review counted by where each stands, such
+     as "1 draft · 2 waiting · 3 replied". A thread is a comment with its
+     replies and follow-ups. Empty when there are none.
+   - "Read-only: " and why, when the review cannot be written: it is
+     finished, it was replaced by a newer review, or another Neovim has it
+     open.
+   - One row per file: a letter, the path, and the file's threads counted
+     the same way. The letters: A added, M modified, D deleted, R renamed (the
+     row shows "old path → new path"). The counts: ✎ drafts, ↑ sent and
+     waiting for a reply, ✓ replied (fixed, answered, refused or
+     anchor-lost), ! lost (its lines cannot be found in the file any more).
+     A thread with a follow-up not yet sent counts as a draft.
+     "M lua/a.lua  ✎1 ✓2" is a modified file with one thread holding a
+     draft and two replied.
+   - Under "Not shown", the files that cannot be shown side by side, such
+     as a binary file, with the reason.
+   The row of the file shown in the sides is highlighted
+   (|hl-AgentReviewOpenFile|).
+
+4. Put the cursor on a line of the new or the old side, or select several
+   lines, and press `<localleader>c` for a change request or
+   `<localleader>q` for a question. A window opens below the line; write
+   the comment and save it with `<C-s>`. It is a draft: it is saved with
+   the review at once, and the agent gets it only when you send it.
+
+   Each comment is marked on its lines: a bar in the sign column, and at
+   the end of its first line its id, its kind and its state, such as
+   "C1 change · draft". The colour is that of its state
+   (|agent-review-highlights|). The states: draft; waiting (sent, no reply
+   yet); fixed or answered (the agent's verdict); refused (the agent did
+   not do it, and says why); anchor-lost (the agent could not find what the
+   comment was about).
+
+5. Press `<localleader>s`, or `S` in the file panel, to send every draft as
+   one batch. You can go on reviewing while the agent works.
+
+6. The agent changes the code or answers, and replies to each comment. The
+   reply shows with the comment, and the files the agent says it changed
+   are read again, also those that are not shown at the moment.
+
+7. `<localleader>t` opens the thread under the cursor: the comment, the
+   reply, and what followed. There `r` writes a follow-up to the reply; it
+   is a draft, and goes with the next batch. `e` edits a draft and `d`
+   deletes one.
+
+8. Press `<localleader>f`, or `F` in the file panel, and confirm, to finish
+   the review. The agent stops once it has answered what was sent, and the
+   review turns read-only.
+
+`?` in the file panel shows the keys of the file panel and of the two
+sides. |:AgentReview-comments| lists every
+comment of the review in the quickfix list.
+
+==============================================================================
+4. COMMANDS                                                   *:AgentReview*
+
+:AgentReview open [id] [repository]                     *:AgentReview-open*
+    Opens the review `id` of the git repository at the path `repository`,
+    in a tab of its own, or goes to its tab when it is open already. Without
+    `id`, the newest open review; without `repository`, the
+    repository of the current folder. A space in the path is written "\ ".
+    A review that another Neovim has open opens read-only.
+
+:AgentReview open! [id] [repository]                   *:AgentReview-open!*
+    As `open`, but takes the review over from another Neovim that has it
+    open. That Neovim's tab turns read-only within 30 seconds, and says so.
+
+:AgentReview send                                       *:AgentReview-send*
+    Sends every draft of the review in this tab as one batch. The same as
+    `<localleader>s` (|agent-review-keys|).
+
+:AgentReview finish                                   *:AgentReview-finish*
+    Finishes the review in this tab, after asking to confirm. The same as
+    `<localleader>f`.
+
+:AgentReview refresh                                 *:AgentReview-refresh*
+    Reads the list of changed files again, and the sides of the file shown.
+    The same as `R` in the file panel.
+
+:AgentReview close                                     *:AgentReview-close*
+    Closes the review's tab. The review stays as it is on disk, and opens
+    again with |:AgentReview-open|. The same as `q` in the file panel.
+
+:AgentReview comments                               *:AgentReview-comments*
+    Puts every comment of the review in this tab in the quickfix list, by
+    file and line, with its id, kind, state and first line. A comment on the
+    old side, or on a staged file, is listed by its path and line only.
+
+==============================================================================
+5. KEYS                                                   *agent-review-keys*
+
+Each key below is set with |agent-review.setup()| under the name on its
+left, as `keys = { panel = { send = 'S' } }`. A value is a key, a list of
+keys (`{ 'q', '<Esc>' }`), or `false` for none. Two actions of one window
+given one key: the one you set keeps it (of two you set, the one lower
+in the lists below), and Neovim warns.
+
+The old and the new side (`diff`). The keys are on the side's buffer only
+while the cursor is in a review window that shows it.
+
+    keys.diff.change         <localleader>c  New change request (and Visual)
+    keys.diff.question       <localleader>q  New question (and Visual)
+    keys.diff.thread         <localleader>t  Open the thread under the cursor
+    keys.diff.next_comment   <localleader>n  Next comment in this file
+    keys.diff.prev_comment   <localleader>p  Previous comment in this file
+    keys.diff.next_file      <localleader>]  Next file
+    keys.diff.prev_file      <localleader>[  Previous file
+    keys.diff.send           <localleader>s  Send all drafts
+    keys.diff.finish         <localleader>f  Finish the review
+
+The file panel (`panel`):
+
+    keys.panel.open          <CR>            Open the file under the cursor
+    keys.panel.refresh       R               Refresh the file list
+    keys.panel.send          S               Send all drafts
+    keys.panel.finish        F               Finish the review
+    keys.panel.close         q               Close the review tab
+    keys.panel.help          ?               Show these keys
+
+The comment window (`input`):
+
+    keys.input.save          <C-s>           Save the comment as a draft
+                                             (Normal and Insert mode)
+    keys.input.toggle_kind   <Tab>           Switch between change request
+                                             and question
+    keys.input.cancel        q               Cancel
+
+The thread window (`thread`):
+
+    keys.thread.reply        r               Write a follow-up
+    keys.thread.edit         e               Edit a draft
+    keys.thread.delete       d               Delete a draft
+    keys.thread.close        q               Close the window
+
+==============================================================================
+6. SETTINGS                     *agent-review-settings* *agent-review.setup()*
+
+>lua
+    require('agent-review').setup({
+      panel_width = 40,
+      keys = { diff = { send = '<localleader>S' }, panel = { help = false } },
+    })
+<
+Each call to `setup()` replaces the settings of the call before; a setting
+it leaves out has its default. A value that cannot be used keeps the
+default, and Neovim warns about it.
+
+keys                                                       *agent-review.keys*
+    The keys, by window and action: |agent-review-keys|. The diff keys, and
+    the local leader they use, are read each time the cursor goes into a
+    side; the keys of the comment and thread windows each time one opens.
+    The file panel's keys are set when the review opens: a review already
+    open keeps its own until its tab is closed and it is opened again.
+
+panel_width                                         *agent-review.panel_width*
+    The width of the file panel, in columns. A whole number of 10 or more;
+    default 32. Read when a review's tab is made: a tab already open keeps
+    its width.
+
+float_max_height                               *agent-review.float_max_height*
+    The most lines the comment and thread windows grow to. A whole number
+    of 3 or more; default 12. Read each time one of them opens.
+
+poll_interval_ms                               *agent-review.poll_interval_ms*
+    How often a review looks for the agent's replies, in milliseconds. A
+    whole number of 100 or more; default 1000. Read when a review opens: a
+    review already open keeps its own.
+
+==============================================================================
+7. HIGHLIGHTS                                       *agent-review-highlights*
+
+Each group is linked to a group of Neovim's own when a review opens, unless
+it is set already: set your own with |:highlight| or |nvim_set_hl()|.
+
+AgentReviewDraft                                       *hl-AgentReviewDraft*
+    A draft. Linked to |hl-DiagnosticHint|.
+
+AgentReviewWaiting                                   *hl-AgentReviewWaiting*
+    A comment sent and waiting for a reply. Linked to |hl-DiagnosticWarn|.
+
+AgentReviewDone                                         *hl-AgentReviewDone*
+    A comment fixed or answered. Linked to |hl-DiagnosticOk|.
+
+AgentReviewRefused                                   *hl-AgentReviewRefused*
+    A comment refused, or whose lines the agent could not find
+    (anchor-lost). Linked to |hl-DiagnosticError|.
+
+AgentReviewOpenFile                                 *hl-AgentReviewOpenFile*
+    The row of the file panel of the file shown in the sides. Linked to
+    |hl-Visual|.
+
+==============================================================================
+8. THE TOOL                                              *agent-review-tool*
+
+`agent-review` is what the agent runs; the skill tells it how. It is
+`bin/agent-review` in the plugin, and runs with Neovim: the `nvim` on PATH,
+or the one the environment variable `AGENT_REVIEW_NVIM` names. You do not
+need to run it yourself; this is what it does.
+
+Every line it prints starts with a keyword the agent reads. Errors go to
+standard error, with exit code 1, and the usage after an error in the
+arguments. `--repo <path>` names the repository; without it, the
+repository of the current folder. `--session <id>` names the review;
+without it, the newest.
+
+agent-review start [--staged | --base <ref>] [--replace] [--repo <path>]
+                                                    *agent-review-tool-start*
+    Starts a review of the working tree, the staged changes (`--staged`),
+    or the branch against `<ref>` (`--base`, from where the two meet).
+    Prints:
+        SESSION <id>        the review's id
+        MODE <mode>         worktree, staged, or
+                            branch (base <ref>, merge-base <commit>)
+        FILES <n>           how many files changed
+        OPENED              the review opened in the Neovim whose terminal
+                            the agent runs in; or else:
+        OPEN <command>      the command that opens it, for the user
+        NEXT <command>      the wait command for the agent to run
+    With no change to review it prints NO CHANGES and exits 2. When another
+    review is open, it starts none: for each open review it prints
+    OPEN SESSION <id>, its MODE, DRAFTS <n> (drafts not sent yet),
+    UNANSWERED <ids> (sent and with no reply, or "none"), OPEN and NEXT,
+    and exits 3. When a review's state cannot be read, it starts none,
+    says why on standard error, and exits 1. `--replace` closes every open
+    review, and every one whose state cannot be read, and starts a new
+    one.
+
+agent-review list [--repo <path>]                    *agent-review-tool-list*
+    Prints one line per review of the repository, newest first:
+    SESSION <id> MODE <mode> STATE <state> COMMENTS <n>; or NO SESSIONS.
+    The states: open, finished, and closed (replaced by a newer review).
+
+agent-review wait [--session <id>] [--timeout <seconds>] [--repo <path>]
+                                                     *agent-review-tool-wait*
+    Waits, looking once a second, until there is something for the agent,
+    and prints it:
+        EVENT batch <n>     a batch was sent; with it:
+        FILE <path>         the batch's text, for the agent to read
+        COMMENTS <ids>      its comments
+        AGAIN               printed when some of them have replies, and the
+                            batch is handed out again for the rest
+        EVENT finish        the review is finished
+        EVENT closed        a newer review replaced it
+        EVENT superseded    another wait took over
+        EVENT none          nothing came within the timeout
+    The timeout is 600 seconds unless given, 9999999 at most. A wait
+    stopped with Ctrl-C exits 130, or 1 on Neovim 0.12 and later.
+
+agent-review reply <comment id> --session <id> --verdict <verdict>
+                   [--file <path>]... [--at <path>:<line>[-<line>]]
+                   [--repo <path>]                  *agent-review-tool-reply*
+    Writes the agent's reply to a comment of a batch; the reply's text comes
+    on standard input. The verdicts: fixed, refused or anchor-lost for a
+    change request; answered, refused or anchor-lost for a question.
+    `--file`, once for each file the agent changed, makes Neovim read it
+    again. `--at` names the lines in the repository the reply is about.
+    Prints REPLIED <comment id> <verdict>.
+
+agent-review status [--session <id>] [--repo <path>]
+                                                   *agent-review-tool-status*
+    Prints where the review stands, and exits 0 whatever state it finds:
+        SESSION <id>
+        MODE <mode>         worktree, staged or branch
+        STATE <state>       open, finished or closed
+        DRAFTS <n>
+        UNANSWERED <ids>    or "none"
+        NVIM <when>         when a Neovim was last seen holding the review:
+                            "seen <n> seconds ago", or "never"
+        WAIT <when>         the same, for the agent's wait
+
+agent-review --version                            *agent-review-tool-version*
+    Prints VERSION <version>.
+
+==============================================================================
+9. FILES                                                *agent-review-files*
+
+A review is kept in the repository it reviews, in `.agent-review/<id>/`,
+where `<id>` is the time it started, in UTC (`20261127-101530`), with
+`-2`, `-3` and so on after it when more than one review starts in the same
+second. The folder `.agent-review/` holds a `.gitignore` of its own, so git
+never shows it.
+
+Each review's folder holds:
+- `session.json`: what is reviewed (the mode, the commits, the files) and
+  the version of the tool that started it.
+- `comments.json`: the comments, drafts included.
+- `batches/<n>.md` and `batches/<n>.json`: each batch sent, as the text the
+  agent reads and as data.
+- `replies/`: the agent's replies, one file per comment.
+- `events.jsonl`: each batch sent, and the finish.
+- `nvim.lock` and `wait.lock`: which Neovim has the review open, and the
+  agent's wait.
+- `closed`, once a newer review replaced it.
+
+Deleting a review's folder deletes its comments, drafts included.
+
+==============================================================================
+10. KNOWN LIMITS                                       *agent-review-limits*
+
+- A Neovim older than 0.9 stops with its own "unknown option" error before
+  the tool can say that it needs 0.10 or later.
+- Other windows on a file with comments show an empty sign column, two
+  cells wide, under the default 'signcolumn' "auto": a sign kept to the
+  review's windows still counts for the others.
+- `agent-review start` run from inside Neovim through |:!| or |system()|
+  waits 5 seconds and then prints the line to open the review: that Neovim
+  is busy waiting for the command and cannot open it itself.
+
+ vim:tw=78:ts=8:noet:ft=help:norl:
