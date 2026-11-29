@@ -303,15 +303,105 @@ T['guard: the sides are level for a file that was left half way down before the 
   for n = 1, 200 do lines[n] = 'line ' .. n end
   local before = table.concat(lines, '\n') .. '\n'
   child.o.diffopt = 'internal,filler,closeoff,context:9999'
-  local top = repo({ ['a.txt'] = before }, { ['a.txt'] = 'new first\n' .. before })
+  local top = repo({ ['a.txt'] = before }, { ['a.txt'] = (before:gsub('line 150\n', 'new\nline 150\n')) })
   session(top)
   child.fn.chdir(top)
-  child.cmd('edit a.txt | normal! 150Gzt')
+  child.cmd('edit a.txt | normal! 60Gzt')
   child.cmd('enew')
   child.cmd('AgentReview open')
   child.cmd('redraw')
   local tops = child.lua('local w = wins() return { vim.fn.line("w0", w.old), vim.fn.line("w0", w.new) }')
-  eq({ tops[2] - tops[1], tops[2] > 100, child.fn.line('.') }, { 1, true, 150 })
+  eq({ tops[1], tops[2], child.fn.line('.') }, { 141, 141, 150 })
+end
+
+-- The text of 300 numbered lines, those in `changed` replaced, by number.
+local function numbered(changed)
+  local lines = {}
+  for n = 1, 300 do lines[n] = changed and changed[n] or ('line ' .. n) end
+  return table.concat(lines, '\n') .. '\n'
+end
+
+-- The line the cursor is on in the old and the new side.
+local function cursors()
+  return child.lua('local w = wins() return { vim.fn.line(".", w.old), vim.fn.line(".", w.new) }')
+end
+
+-- The first line of the closed fold that holds line 1, in the old and the
+-- new side; -1 where line 1 is in no closed fold.
+local function top_folds()
+  return child.lua([[
+    local w = wins()
+    local function of(win) return vim.api.nvim_win_call(win, function() return vim.fn.foldclosed(1) end) end
+    return { of(w.old), of(w.new) }
+  ]])
+end
+
+T['a file opens at its first change, with no jump of its own'] = function()
+  opened({ ['a.txt'] = numbered() }, { ['a.txt'] = numbered({ [290] = 'changed' }) })
+  eq({ cursors(), top_folds() }, { { 290, 290 }, { 1, 1 } })
+  -- ]c alone would leave a jump to line 1 of the file in each side.
+  eq(child.lua([[
+    local w, out = wins(), {}
+    for _, name in ipairs({ 'old', 'new' }) do
+      local buf = vim.api.nvim_win_get_buf(w[name])
+      for _, jump in ipairs(vim.fn.getjumplist(w[name])[1]) do
+        if jump.bufnr == buf then table.insert(out, name .. ' ' .. jump.lnum) end
+      end
+    end
+    return out
+  ]]), {})
+end
+
+T['a scheduled zx of the user leaves the lines above the first change folded'] = function()
+  child.lua([[vim.api.nvim_create_autocmd('BufReadPost', { callback = function()
+    vim.schedule(function() vim.cmd('normal! zx') _G.zx = true end)
+  end })]])
+  opened({ ['a.txt'] = numbered() }, { ['a.txt'] = numbered({ [290] = 'changed' }) })
+  child.lua('vim.wait(5000, function() return _G.zx end)')
+  eq({ child.lua_get('_G.zx'), cursors(), top_folds() }, { true, { 290, 290 }, { 1, 1 } })
+end
+
+T['the next file, and a file picked in the panel, open at their first change'] = function()
+  opened({ ['a.txt'] = 'x\n', ['b.txt'] = numbered(), ['c.txt'] = numbered() },
+    { ['a.txt'] = 'y\n', ['b.txt'] = numbered({ [250] = 'changed' }), ['c.txt'] = numbered({ [280] = 'changed' }) })
+  child.type_keys('\\]')
+  eq({ look('new').name:match('[^/]*$'), cursors() }, { 'b.txt', { 250, 250 } })
+  press('c.txt', '<CR>')
+  eq({ look('new').name:match('[^/]*$'), cursors() }, { 'c.txt', { 280, 280 } })
+end
+
+T['each side goes to its own first change, also when lines were deleted'] = function()
+  local cut = {}
+  for n = 1, 300 do
+    if n < 100 or n > 102 then cut[#cut + 1] = 'line ' .. n end
+  end
+  opened({ ['a.txt'] = numbered() }, { ['a.txt'] = table.concat(cut, '\n') .. '\n' })
+  -- The old side's first change is the first line deleted; on the new side,
+  -- the line below the gap.
+  eq(cursors(), { 100, 100 })
+end
+
+T['guard: a file whose first change is at its top opens on line 1'] = function()
+  local cut = {}
+  for n = 4, 300 do cut[#cut + 1] = n == 250 and 'changed' or ('line ' .. n) end
+  opened({ ['a.txt'] = numbered(), ['b.txt'] = numbered() }, {
+    ['a.txt'] = numbered({ [1] = 'changed', [200] = 'changed' }),
+    ['b.txt'] = table.concat(cut, '\n') .. '\n',
+    ['c.txt'] = 'new\nfile\n',
+  })
+  local seen = { cursors() }
+  press('b.txt', '<CR>')
+  table.insert(seen, cursors())
+  press('c.txt', '<CR>')
+  table.insert(seen, cursors())
+  eq(seen, { { 1, 1 }, { 1, 1 }, { 1, 1 } })
+end
+
+T['guard: refresh leaves the cursor where the reviewer put it'] = function()
+  opened({ ['a.txt'] = numbered() }, { ['a.txt'] = numbered({ [290] = 'changed' }) })
+  child.fn.cursor(100, 1)
+  child.cmd('AgentReview refresh')
+  eq({ where(), cursors()[2] }, { 'new', 100 })
 end
 
 T['the old side cannot be changed'] = function()

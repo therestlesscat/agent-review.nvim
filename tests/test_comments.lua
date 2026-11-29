@@ -179,6 +179,7 @@ T['<Tab> switches the kind and the title; q asks when text was typed'] = functio
   local top = repo()
   open(top)
   go('new')
+  child.fn.cursor(1, 1)
   child.type_keys(',c', 'Why?', '<Esc>', '<Tab>')
   eq(floats()[1][1], ' New question · new side · line 1 ')
   eq(floats()[1][2], ' :w save · <Tab> change · q cancel ')

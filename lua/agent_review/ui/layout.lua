@@ -908,8 +908,21 @@ local function show_nothing(review)
   return ok, err
 end
 
--- Shows `row`. Returns true, or nil and the reason; the file that was open
--- then stays.
+-- Puts the cursor of each side of `review` on its first change: on line 1
+-- when the change starts there, which ]c from line 1 would skip. No jump is
+-- left in the jump lists.
+local function to_first_change(review)
+  for _, win in ipairs({ review.old_win, review.new_win }) do
+    vim.api.nvim_win_call(win, function()
+      vim.fn.cursor(1, 1)
+      if vim.fn.diff_hlID(1, 1) == 0 and vim.fn.diff_filler(1) == 0 then vim.cmd('keepjumps normal! ]c') end
+    end)
+  end
+end
+
+-- Shows `row`. The first time it shows a file, the cursor goes to its first
+-- change; after that, it is where Neovim left it. Returns true, or nil and
+-- the reason; the file that was open then stays.
 function M.show(review, row)
   local shown, note = sides.shown(row)
   if not shown then return nil, ('%s: %s, not shown'):format(sides.printable(row.path), note) end
@@ -938,6 +951,10 @@ function M.show(review, row)
   ok, err = put(review, old_buf, old.label, new_buf, new.label)
   if not ok then return nil, err end
   review.row = row
+  if not review.opened[row.path] then
+    review.opened[row.path] = true
+    to_first_change(review)
+  end
   review.new_own = new.kind == 'file'
   -- A side with nothing in it takes no comments: what it says instead.
   review.empty = { old = old.kind == 'empty' and old.label or nil, new = new.kind == 'empty' and new.label or nil }
@@ -1580,7 +1597,7 @@ function M.open(top, dir, force, quiet)
   if not rows then return nil, err end
   local review = {
     top = top, dir = dir, id = vim.fs.basename(dir), session = data, rows = rows,
-    keys = {}, items = {}, bufs = {}, olds = {}, threads = {}, places = {}, marks = {}, empty = {},
+    keys = {}, items = {}, bufs = {}, olds = {}, opened = {}, threads = {}, places = {}, marks = {}, empty = {},
     ns = marks.namespace(dir),
   }
   local ok

@@ -85,7 +85,8 @@ update.
    instead, in a tab of its own, and a message names the tab.
 
 3. Neovim shows a tab with three windows: the file panel on the left, and
-   the old and the new side of the selected file, in diff mode.
+   the old and the new side of the selected file, in diff mode. A file
+   opens at its first change; one you come back to is where you left it.
 
    The file panel holds, from the top:
    - What is reviewed and how many files: "Working tree · 3 files",
