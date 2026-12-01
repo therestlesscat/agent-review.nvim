@@ -58,7 +58,8 @@ to start when you name it, which has not been tried yet.
    agent runs in a terminal of your Neovim, the review opens there instead.
 3. Neovim shows a tab with the changed files on the left and the old and new
    side of the selected file, in Neovim's diff mode. A file opens at its first
-   change; one you come back to is where you left it.
+   change; one you come back to is where you left it. `<localleader>w`
+   wraps long lines in both sides, or stops.
 4. Put the cursor on a line, or select several, and press
    `<localleader>c` for a change request or `<localleader>q` for a question.
    Write the comment and save it with `<C-s>`: it is a draft.

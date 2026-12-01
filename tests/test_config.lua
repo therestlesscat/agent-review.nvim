@@ -43,7 +43,7 @@ local function get(name) return child.lua('return require("agent_review.config")
 local DIFF = {
   change = { ',c nx' }, question = { ',q nx' }, thread = { ',t n' }, next_comment = { ',n n' },
   prev_comment = { ',p n' }, next_file = { ',] n' }, prev_file = { ',[ n' }, send = { ',s n' },
-  finish = { ',f n' },
+  finish = { ',f n' }, wrap = { ',w n' },
 }
 local INPUT = { save = { '<C-S> ni' }, toggle_kind = { '<Tab> n' }, cancel = { 'q n' } }
 
@@ -251,6 +251,16 @@ T['poll_interval_ms is a whole number of 100 or more'] = function()
     eq({ value, setup('{ poll_interval_ms = ' .. value .. ' }') },
       { value, { 'agent-review: poll_interval_ms must be a whole number of 100 or more' } })
     eq(get('poll_interval_ms'), 1000)
+  end
+end
+
+T['wrap is true or false'] = function()
+  eq({ setup('{}'), get('wrap') }, { {}, false })
+  eq({ setup('{ wrap = true }'), get('wrap') }, { {}, true })
+  eq({ setup('{ wrap = false }'), get('wrap') }, { {}, false })
+  for _, value in ipairs({ '"yes"', '1', '{}' }) do
+    eq({ value, setup('{ wrap = ' .. value .. ' }') }, { value, { 'agent-review: wrap must be true or false' } })
+    eq(get('wrap'), false)
   end
 end
 

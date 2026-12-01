@@ -1301,4 +1301,227 @@ T['only keys whose action is built are mapped'] = function()
   eq(child.lua('return #vim.api.nvim_buf_get_keymap(vim.api.nvim_win_get_buf(wins().old), "n")'), 0)
 end
 
+-- 'wrap' in the old side and in the new side of the review in this tab.
+local function wraps() return child.lua('local w = wins() return { vim.wo[w.old].wrap, vim.wo[w.new].wrap }') end
+
+-- 'wrap' of the file at `path` in a window that never showed it.
+local function fresh_wrap(path)
+  child.cmd('tabnew')
+  child.cmd('buffer ' .. path)
+  return child.wo.wrap
+end
+
+-- Waits until the review's tab is gone: a closed side closes it a moment later.
+local function closed()
+  eq(child.lua('return vim.wait(1000, function() return #vim.api.nvim_list_tabpages() == 1 end)'), true)
+end
+
+-- The 'wrap' of the windows of the sides for files that come into them
+-- later: the key sets that of the file shown only.
+local function window_wraps()
+  return child.lua([[local w = wins() return {
+    vim.api.nvim_get_option_value('wrap', { win = w.old, scope = 'global' }),
+    vim.api.nvim_get_option_value('wrap', { win = w.new, scope = 'global' }),
+  }]])
+end
+
+T['the wrap key wraps both sides, and unwraps both'] = function()
+  opened(TWO, TWO_AFTER)
+  eq(wraps(), { false, false })
+  local before = window_wraps()
+  go('new')
+  child.type_keys('\\w')
+  eq({ wraps(), look('old').diff, look('new').diff }, { { true, true }, true, true })
+  go('old')
+  child.type_keys('\\w')
+  eq({ wraps(), look('old').diff, look('new').diff, notes() }, { { false, false }, true, true, {} })
+  eq(window_wraps(), before)
+end
+
+T['the wrap key unwraps a side wrapped by hand, and the other'] = function()
+  opened(TWO, TWO_AFTER)
+  go('old')
+  child.cmd('setlocal wrap')
+  child.type_keys('\\w')
+  eq(wraps(), { false, false })
+end
+
+T['the next file keeps the choice of the wrap key'] = function()
+  local top = opened(TWO, TWO_AFTER)
+  go('new')
+  child.type_keys('\\w', '\\]')
+  eq({ look('new').name, wraps(), look('old').diff, look('new').diff }, { top .. '/b.lua', { true, true }, true, true })
+end
+
+T['a side that comes back keeps the choice of the wrap key'] = function()
+  local top = opened(TWO, TWO_AFTER)
+  go('new')
+  child.type_keys('\\w')
+  child.cmd('edit ' .. top .. '/other.txt')
+  child.cmd('buffer #')
+  eq({ look('new').name, wraps(), look('old').diff, look('new').diff }, { top .. '/a.lua', { true, true }, true, true })
+end
+
+-- How a.lua leaves the review after the wrap key, and where its 'wrap' is
+-- read after: in a window that never showed it, or in the window the way
+-- leaves it in.
+local LEAVE = {
+  ['the next file'] = function() child.type_keys('\\]') press('b.lua', 'q') end,
+  ['q in the panel'] = function() press('b.lua', 'q') end,
+  [':edit in the new side'] = function(top) child.cmd('edit ' .. top .. '/other.txt') press('b.lua', 'q') end,
+  [':close of the new side'] = function() child.cmd('close') closed() end,
+  ['a split of the new side, then :edit in it'] = function(top)
+    child.cmd('split')
+    child.cmd('edit ' .. top .. '/other.txt')
+    press('b.lua', 'q')
+  end,
+  [':edit in the new side, then a split of it'] = function(top)
+    child.cmd('edit ' .. top .. '/other.txt')
+    child.cmd('botright split ' .. top .. '/a.lua')
+    return child.wo.wrap
+  end,
+  ['a split of the new side, then the next file'] = function()
+    child.cmd('split')
+    local win = child.api.nvim_get_current_win()
+    press('b.lua', '<CR>')
+    return child.lua('return vim.wo[...].wrap', { win })
+  end,
+  [':edit in the old side, then q'] = function(top)
+    go('old')
+    child.cmd('edit ' .. top .. '/other.txt')
+    press('b.lua', 'q')
+  end,
+  [':edit in the old side, then the next file'] = function(top)
+    go('old')
+    child.cmd('edit ' .. top .. '/other.txt')
+    go('new')
+    child.type_keys('\\]')
+    press('b.lua', 'q')
+  end,
+  [':diffoff in the new side'] = function() child.cmd('diffoff') press('b.lua', 'q') end,
+  -- The diff is turned off from an autocommand there, where Neovim fires no
+  -- OptionSet.
+  ['a split of the new side, then :edit in the old side'] = function(top)
+    child.cmd('split')
+    local win = child.api.nvim_get_current_win()
+    go('old')
+    child.cmd('edit ' .. top .. '/other.txt')
+    return child.lua('return vim.wo[...].wrap', { win })
+  end,
+}
+local WAYS = {}
+for way in pairs(LEAVE) do
+  for _, before in ipairs({ 'nowrap in a window', 'first seen, wrap', 'first seen, nowrap' }) do
+    table.insert(WAYS, { way, before })
+  end
+end
+table.sort(WAYS, function(a, b) return a[1] .. a[2] < b[1] .. b[2] end)
+
+T['a file leaves the review with the wrap it had'] = MiniTest.new_set({ parametrize = WAYS })
+T['a file leaves the review with the wrap it had']['by'] = function(way, before)
+  local top = repo(TWO, TWO_AFTER)
+  session(top)
+  child.fn.chdir(top)
+  if before == 'nowrap in a window' then child.cmd('edit a.lua | setlocal nowrap | enew') end
+  if before == 'first seen, nowrap' then child.o.wrap = false end
+  child.cmd('AgentReview open')
+  go('new')
+  child.type_keys('\\w')
+  eq(wraps(), { true, true })
+  local seen = LEAVE[way](top)
+  if seen == nil then seen = fresh_wrap(top .. '/a.lua') end
+  eq(seen, before == 'first seen, wrap')
+end
+
+T['the wrap key, pressed while the sides show other files, leaves their wrap alone'] = MiniTest.new_set({
+  parametrize = { { 'the other side shows another file' }, { 'the side pressed in comes back' } },
+})
+T['the wrap key, pressed while the sides show other files, leaves their wrap alone']['when'] = function(when)
+  local top = repo(TWO, TWO_AFTER)
+  session(top)
+  H.write(top .. '/other.txt', 'other\n')
+  child.fn.chdir(top)
+  child.cmd('edit a.lua | setlocal nowrap | edit other.txt | setlocal nowrap | enew')
+  child.cmd('AgentReview open')
+  local path
+  if when == 'the other side shows another file' then
+    -- The key in the old side, while the new side shows the user's other.txt.
+    go('new')
+    child.cmd('edit ' .. top .. '/other.txt')
+    go('old')
+    -- Out of diff mode, the side shows its own 'wrap': the key turns it on.
+    child.cmd('setlocal nowrap')
+    child.type_keys('\\w')
+    go('new')
+    child.cmd('buffer #')
+    path = top .. '/other.txt'
+  else
+    -- The key in the new side, while the old side shows another file; then
+    -- the old side comes back and the diff is joined again.
+    go('old')
+    child.cmd('edit ' .. top .. '/other.txt')
+    go('new')
+    child.type_keys('\\w')
+    go('old')
+    child.cmd('buffer #')
+    eq({ wraps(), look('old').diff, look('new').diff }, { { true, true }, true, true })
+    path = top .. '/a.lua'
+  end
+  press('b.lua', 'q')
+  eq(fresh_wrap(path), false)
+end
+
+T["a window of the review's tab that was never in diff mode keeps its wrap"] = function()
+  local top = opened(TWO, TWO_AFTER)
+  child.cmd('botright split ' .. top .. '/other.txt')
+  child.cmd('setlocal wrap')
+  child.cmd('diffoff')
+  child.cmd('set nodiff')
+  eq({ child.wo.diff, child.wo.wrap }, { false, true })
+end
+
+T['with followwrap, the review leaves wrap alone until the key'] = function()
+  local top = repo(TWO, TWO_AFTER)
+  session(top)
+  child.fn.chdir(top)
+  child.o.diffopt = child.o.diffopt .. ',followwrap'
+  child.cmd('edit a.lua | setlocal wrap | enew')
+  child.cmd('AgentReview open')
+  eq(look('new').diff, true)
+  eq(wraps()[2], true)
+  press('b.lua', '<CR>')
+  press('b.lua', 'q')
+  eq(fresh_wrap(top .. '/a.lua'), true)
+end
+
+T['a diff in another tab keeps the wrap set in it'] = function()
+  local top = opened(TWO, TWO_AFTER)
+  go('new')
+  child.type_keys('\\w')
+  child.cmd('tabnew')
+  H.write(top .. '/x.txt', 'one\n')
+  H.write(top .. '/y.txt', 'two\n')
+  child.cmd('edit ' .. top .. '/x.txt | setlocal nowrap | diffthis')
+  child.cmd('vsplit ' .. top .. '/y.txt | setlocal nowrap | diffthis')
+  child.cmd('setlocal wrap | diffoff')
+  eq({ child.wo.diff, child.wo.wrap }, { false, true })
+end
+
+T['the wrap setting starts a review wrapped'] = function()
+  local top = repo(TWO, TWO_AFTER)
+  session(top)
+  child.fn.chdir(top)
+  child.lua('require("agent-review").setup({ wrap = true })')
+  child.cmd('edit a.lua | setlocal nowrap | enew')
+  child.cmd('AgentReview open')
+  eq({ wraps(), look('new').diff }, { { true, true }, true })
+  go('new')
+  child.type_keys('\\]')
+  eq({ look('new').name, wraps() }, { top .. '/b.lua', { true, true } })
+  child.type_keys('\\w')
+  eq(wraps(), { false, false })
+  press('b.lua', 'q')
+  eq({ fresh_wrap(top .. '/a.lua'), notes() }, { false, {} })
+end
+
 return T

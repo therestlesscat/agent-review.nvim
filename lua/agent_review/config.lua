@@ -14,6 +14,7 @@ local ACTIONS = {
   { 'diff', 'prev_file', '<localleader>[', { 'n' }, 'Previous file' },
   { 'diff', 'send', '<localleader>s', { 'n' }, 'Send all drafts' },
   { 'diff', 'finish', '<localleader>f', { 'n' }, 'Finish the review' },
+  { 'diff', 'wrap', '<localleader>w', { 'n' }, 'Turn line wrapping on or off in both sides' },
   { 'panel', 'open', '<CR>', { 'n' }, 'Open the file under the cursor' },
   { 'panel', 'refresh', 'R', { 'n' }, 'Refresh the file list' },
   { 'panel', 'send', 'S', { 'n' }, 'Send all drafts' },
@@ -41,6 +42,12 @@ local OTHERS = {
     default = 12,
     ok = function(n) return type(n) == 'number' and n >= 3 and n < math.huge and n == math.floor(n) end,
     must = 'a whole number of 3 or more',
+  },
+  -- Whether a review starts with long lines wrapped in both sides.
+  wrap = {
+    default = false,
+    ok = function(v) return type(v) == 'boolean' end,
+    must = 'true or false',
   },
   -- How often a review looks for new replies, in milliseconds.
   poll_interval_ms = {

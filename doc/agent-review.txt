@@ -206,6 +206,15 @@ while the cursor is in a review window that shows it.
     keys.diff.prev_file      <localleader>[  Previous file
     keys.diff.send           <localleader>s  Send all drafts
     keys.diff.finish         <localleader>f  Finish the review
+    keys.diff.wrap           <localleader>w  Turn line wrapping on or off
+                                             in both sides
+
+The wrap key acts on both sides at once, and its choice holds for every
+file shown after it, until the review's tab closes (|agent-review.wrap|
+starts a review wrapped). Below a long changed line that wraps onto more
+rows in one side than in the other, the lines under it are not side by side
+until it scrolls off. Each file leaves the review with the 'wrap' it had,
+unless 'diffopt' holds `followwrap` (|agent-review.wrap|).
 
 The file panel (`panel`):
 
@@ -267,6 +276,13 @@ poll_interval_ms                               *agent-review.poll_interval_ms*
     How often a review looks for the agent's replies, in milliseconds. A
     whole number of 100 or more; default 1000. Read when a review opens: a
     review already open keeps its own.
+
+wrap                                                       *agent-review.wrap*
+    Whether a review starts with long lines wrapped in both sides, as the
+    wrap key does (|agent-review-keys|). `true` or `false`; default `false`.
+    Read when a review opens: a review already open keeps its own. With
+    `followwrap` in 'diffopt', a file shown wrapped stays wrapped after the
+    review, as when 'wrap' is set by hand in a side.
 
 ==============================================================================
 7. HIGHLIGHTS                                       *agent-review-highlights*

@@ -416,9 +416,28 @@ local function file_buf(path)
   return buf
 end
 
+-- Whether diff mode leaves 'wrap' alone, as 'diffopt' can ask.
+local function follows_wrap() return vim.tbl_contains(vim.opt.diffopt:get(), 'followwrap') end
+
+-- Puts back diff mode's 'nowrap' in each window of `wins` that is still in
+-- diff mode. :diffoff turns 'wrap' on again, when it was on before
+-- :diffthis, only if 'wrap' is off then: a 'wrap' the review set would stay,
+-- and go with the user's file to the next window that shows it.
+local function unwrap(wins)
+  if follows_wrap() then return end
+  for _, win in ipairs(wins) do
+    if vim.api.nvim_win_is_valid(win) and vim.wo[win].diff then vim.wo[win][0].wrap = false end
+  end
+end
+
 -- Runs the diff command `command` in `win`. Turning diff mode off in a tab
 -- takes the sideways scrolling from the diffs in others, so that is kept.
 local function diff(win, command)
+  if command == 'diffoff' then
+    unwrap({ win })
+  elseif command == 'diffoff!' then
+    unwrap(vim.api.nvim_tabpage_list_wins(vim.api.nvim_win_get_tabpage(win)))
+  end
   local before = vim.go.scrollopt
   vim.api.nvim_win_call(win, function() vim.cmd(command) end)
   if command ~= 'diffthis' then vim.go.scrollopt = before end
@@ -490,6 +509,18 @@ local DIFF_ACTIONS = {
   finish = function()
     local review = M.current()
     if review then M.finish(review) end
+  end,
+  -- What the side under the cursor shows decides: both sides wrap, or both
+  -- stop. The choice holds for the files shown after it. A side out of diff
+  -- mode, which shows another file or will be joined again, is left to join:
+  -- there :diffthis would keep the choice as the file's own 'wrap'.
+  wrap = function()
+    local review = M.current()
+    if not review then return end
+    review.wrap = not vim.wo.wrap
+    for _, win in ipairs({ review.old_win, review.new_win }) do
+      if vim.api.nvim_win_is_valid(win) and vim.wo[win].diff then vim.wo[win][0].wrap = review.wrap end
+    end
   end,
 }
 
@@ -581,6 +612,11 @@ end
 local function join(review)
   diff(review.old_win, 'diffthis')
   diff(review.new_win, 'diffthis')
+  -- :diffthis turns 'wrap' off; a choice made in the review holds.
+  if review.wrap ~= nil then
+    vim.wo[review.old_win][0].wrap = review.wrap
+    vim.wo[review.new_win][0].wrap = review.wrap
+  end
   set_bar(review.old_win, review.old_label)
   set_bar(review.new_win, review.new_label)
 end
@@ -1516,11 +1552,27 @@ local function watch_windows(review)
   vim.api.nvim_create_autocmd('WinClosed', { group = review.group, callback = function(event)
     local win = tonumber(event.match)
     if win ~= review.panel_win and win ~= review.old_win and win ~= review.new_win then return end
-    -- A file that was never shown elsewhere would take its bar along.
-    if win ~= review.panel_win then set_bar(win, '') end
+    if win ~= review.panel_win then
+      -- Neovim turns diff mode off in the other side before that one closes,
+      -- so 'nowrap' goes back in both now.
+      if vim.api.nvim_tabpage_is_valid(review.tab) then unwrap(vim.api.nvim_tabpage_list_wins(review.tab)) end
+      -- A file that was never shown elsewhere would take its bar along.
+      set_bar(win, '')
+    end
     -- Closing the tab within the command that closed the window makes that
     -- command fail.
     vim.schedule(function() M.close(review) end)
+  end })
+  -- A :diffoff typed in a window of the review: Neovim turns 'diff' off
+  -- before it turns 'wrap' back on, so diff mode's 'nowrap', put back now,
+  -- lets it. The review's own run inside its autocommands, which fire no
+  -- OptionSet: diff() puts 'nowrap' back for those.
+  vim.api.nvim_create_autocmd('OptionSet', { group = review.group, pattern = 'diff', callback = function()
+    local was = vim.v.option_old == true or vim.v.option_old == 1
+    local off = vim.v.option_new == false or vim.v.option_new == 0
+    if was and off and vim.api.nvim_get_current_tabpage() == review.tab and not follows_wrap() then
+      vim.wo[0][0].wrap = false
+    end
   end })
   vim.api.nvim_create_autocmd('BufEnter', { group = review.group, callback = function()
     tidy('BufEnter')
@@ -1625,6 +1677,9 @@ function M.open(top, dir, force, quiet)
     top = top, dir = dir, id = vim.fs.basename(dir), session = data, rows = rows,
     keys = {}, items = {}, bufs = {}, olds = {}, opened = {}, threads = {}, places = {}, marks = {}, empty = {},
     ns = marks.namespace(dir),
+    -- Whether both sides wrap long lines: nil until the key or the setting
+    -- says, so that nothing sets 'wrap' otherwise.
+    wrap = config.get('wrap') or nil,
   }
   local ok
   ok, err = make_panel(review)
