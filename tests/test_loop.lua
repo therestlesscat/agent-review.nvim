@@ -599,6 +599,123 @@ T['Finish finishes a Send that an append cut short, and says so'] = function()
   eq(log(dir), { 'batch 1', 'finish' })
 end
 
+T['Finish shows what its repair did before it asks about drafts'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  assert(store.mark_sent(dir, { 'C1' }, 1))
+  child.lua('require("agent_review.ui.layout").refresh(review())')
+  eq({ child.lua_get('review().threads[1].comments[1].state'), panel()[2] }, { 'sent', '1 waiting' })
+  answer(1, 3)
+  go('panel')
+  child.type_keys('F')
+  eq({ child.lua_get('review().threads[1].comments[1].state'), panel()[2] }, { 'draft', '1 draft' })
+end
+
+T['a comment whose reply cannot be read does not wait, after Finish'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  H.send(dir, { 'C1' })
+  H.write(dir .. '/replies/C1.json', 'not json')
+  open(top)
+  eq(child.lua_get('review().unread.C1 ~= nil'), true)
+  notes()
+  answer(1)
+  go('panel')
+  child.type_keys('F')
+  -- The threads read again after the finish say again that it cannot be read.
+  local said = notes()
+  eq(said[#said], 'agent-review: the review is finished')
+end
+
+T['a finish that fails after dropping a draft shows the drafts that are left'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  comment(dir, 'a.lua', A, 3)
+  open(top)
+  child.lua([[
+    local store = require('agent_review.store')
+    local real, n = store.remove, 0
+    store.remove = function(...)
+      n = n + 1
+      if n == 2 then return nil, 'no space' end
+      return real(...)
+    end
+  ]])
+  answer(1, 2)
+  go('panel')
+  child.type_keys('F')
+  eq(notes(), { 'agent-review: no space' })
+  eq({ child.lua_get('#review().threads'), panel()[2] }, { 1, '1 draft' })
+  eq(exists(dir .. '/events.jsonl'), false)
+end
+
+T['a repair that fails stops Finish, said once'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  H.write(dir .. '/events.jsonl', 'not json\n')
+  answer(1)
+  go('panel')
+  child.type_keys('F')
+  eq(asked(), { FINISH_Q })
+  eq(notes(), { ('agent-review: %s/events.jsonl is damaged: line 1 is not an event'):format(dir) })
+  eq(H.read(dir .. '/events.jsonl'), 'not json\n')
+end
+
+T['comments.json unreadable when Finish asks about drafts: said, nothing finished'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  -- Only Finish's own read fails, the one before the drafts question: the
+  -- repair, in send.lua, reads it first.
+  child.lua([[
+    local store = require('agent_review.store')
+    local real = store.load
+    store.load = function(...)
+      if debug.getinfo(2, 'S').source:find('ui/layout%.lua$') then return nil, 'comments.json is damaged' end
+      return real(...)
+    end
+  ]])
+  answer(1)
+  go('panel')
+  child.type_keys('F')
+  eq(asked(), { FINISH_Q })
+  eq(notes(), { 'agent-review: comments.json is damaged' })
+  eq(exists(dir .. '/events.jsonl'), false)
+end
+
+T['Finish repairs a cut-short Send, then its own finish line fails: both are said'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  child.lua([[
+    local events = require('agent_review.events')
+    local real = events.append
+    events.append = function() events.append = real return nil, 'closing failed' end
+  ]])
+  go('panel')
+  child.type_keys('S')
+  notes()
+  -- The repair's batch line is written; the finish line after it fails.
+  child.lua([[
+    local events = require('agent_review.events')
+    local real, n = events.append, 0
+    events.append = function(...)
+      n = n + 1
+      if n == 2 then return nil, 'disk full' end
+      return real(...)
+    end
+  ]])
+  answer(1)
+  child.type_keys('F')
+  eq(notes(), {
+    'agent-review: batch 1 had not reached the agent; it is sent now',
+    'agent-review: disk full',
+  })
+  eq(log(dir), { 'batch 1' })
+end
+
 T['Finish repairs first, so the drafts question names the comments a repair put back'] = function()
   local top, dir = repo()
   comment(dir, 'a.lua', A, 2)

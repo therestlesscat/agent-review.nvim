@@ -1143,20 +1143,12 @@ function M.send(review)
   return result
 end
 
--- Finishes `review`, after the reviewer confirms, and turns it read-only.
--- Drafts left are sent, after the questions of Send, or dropped, as the
--- reviewer chooses. Returns true, or nil after saying why not, or when the
--- reviewer cancelled.
-function M.finish(review)
-  if review.read_only then return say(('this review is %s; it was not finished'):format(review.read_only)) end
-  if writing() then return say('save or close the comment window first') end
-  if vim.fn.confirm('Finish the review? The agent stops once it has answered what was sent,\nand this review turns read-only.',
-    '&Finish\n&Cancel', 2) ~= 1 then return nil end
-  local function check()
-    local ok, why = may_write(review)
-    if ok then return true end
-    return nil, why .. '; it was not finished'
-  end
+-- Before `review` is finished: repairs a Send cut short, with `check` before
+-- each write, and asks what to do with the drafts left: sent, after the
+-- questions of Send, or dropped. Returns true and 'drop' when they are to be
+-- dropped, true alone when there are none left; nil after saying why not, or
+-- when the reviewer cancelled.
+local function prepare(review, check)
   -- First, so the drafts asked about are those a repair leaves.
   local repaired, err = send.repair(review.dir, check)
   if repaired and next(repaired) then
@@ -1185,8 +1177,14 @@ function M.finish(review)
       return nil
     end
   end
-  local result
-  result, err, repaired = send.finish(review.dir, review.session, what, check)
+  return true, what
+end
+
+-- Finishes `review`, its drafts dropped when `what` is 'drop', with `check`
+-- before each write, turns it read-only and says how many comments still
+-- wait for a reply. Returns true, or nil after saying why not.
+local function complete(review, what, check)
+  local result, err, repaired = send.finish(review.dir, review.session, what, check)
   -- Finished, the review is read-only now.
   if result then look(review) end
   load_threads(review)
@@ -1210,6 +1208,25 @@ function M.finish(review)
       waiting == 1 and 'comment still waits' or 'comments still wait'))
   end
   return true
+end
+
+-- Finishes `review`, after the reviewer confirms, and turns it read-only.
+-- Drafts left are sent, after the questions of Send, or dropped, as the
+-- reviewer chooses. Returns true, or nil after saying why not, or when the
+-- reviewer cancelled.
+function M.finish(review)
+  if review.read_only then return say(('this review is %s; it was not finished'):format(review.read_only)) end
+  if writing() then return say('save or close the comment window first') end
+  if vim.fn.confirm('Finish the review? The agent stops once it has answered what was sent,\nand this review turns read-only.',
+    '&Finish\n&Cancel', 2) ~= 1 then return nil end
+  local function check()
+    local ok, why = may_write(review)
+    if ok then return true end
+    return nil, why .. '; it was not finished'
+  end
+  local ready, what = prepare(review, check)
+  if not ready then return nil end
+  return complete(review, what, check)
 end
 
 -- Gives up the lock of `review`. The lock file stays, for `status`.
