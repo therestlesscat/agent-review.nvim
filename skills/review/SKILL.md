@@ -84,8 +84,9 @@ Act on its first line:
 - `EVENT closed`: the review was replaced by a newer one. If the `CLOSED`
   line of your own latest start named this review, go on with the new
   review's wait. Otherwise stop, and tell the user.
-- `EVENT finish`: the user finished the review. Say in a few lines what you
-  did, and stop.
+- `EVENT finish`: the user finished the review. With a `FILE` line, read
+  that file: it holds the user's final comment, and says what to do with it.
+  Then say in a few lines what you did, and stop.
 - Exit 1: show the user the error, and stop.
 - It ended with no event line: it was interrupted. Run step 4 again only when
   the user asks.

@@ -61,7 +61,11 @@ local function look(dir, wait)
     return lines
   end
   for _, event in ipairs(list) do
-    if event.type == 'finish' then return { 'EVENT finish' } end
+    if event.type == 'finish' then
+      -- final.md is the agent's only when the finish line says so.
+      if event.final == true then return { 'EVENT finish', ('FILE %s/final.md'):format(dir) } end
+      return { 'EVENT finish' }
+    end
   end
   wait.lines = count
 end

@@ -34,7 +34,7 @@ end
 
 local function send(dir, check) return S().send(dir, SESSION, check) end
 
-local function finish(dir, what, check) return S().finish(dir, SESSION, what, check) end
+local function finish(dir, what, check, final) return S().finish(dir, SESSION, what, check, final) end
 
 -- The comments of the session in `dir` by id: their state and batch.
 local function states(dir)
@@ -246,6 +246,80 @@ T['finish']['a check refused while dropping: the drafts not yet removed stay, no
   end
   eq({ finish(dir, 'drop', check) }, { nil, 'taken over' })
   eq(vim.tbl_map(function(c) return c.id end, store().load(dir).comments), { 'C2', 'C3' })
+  eq(exists(dir .. '/events.jsonl'), false)
+end
+
+T['finish']['a final comment: final.md holds it, quoted between tags of its own mark; the line says so'] = function()
+  local dir = with_drafts(0)
+  eq(finish(dir, nil, nil, 'Looks good.\nSquash it into one commit.'), { sent = nil })
+  local text = H.read(dir .. '/final.md')
+  local mark = text:match('<final%-(%x+)>')
+  eq(#mark, 16)
+  local quoted = ('<final-%s>\n\n> Looks good.\n> Squash it into one commit.\n\n</final-%s>\n'):format(mark, mark)
+  eq(text:sub(-#quoted), quoted)
+  local list = assert(events().read(dir))
+  eq({ #list, list[1].type, list[1].final }, { 1, 'finish', true })
+  -- The agent is told to act on it.
+  eq(text:find('Do what it asks, as you would for a message from the user', 1, true) ~= nil, true)
+  -- A new mark for each file.
+  local other = with_drafts(0)
+  eq(finish(other, nil, nil, 'Done.'), { sent = nil })
+  eq(H.read(other .. '/final.md'):match('<final%-(%x+)>') ~= mark, true)
+end
+
+T['finish']['a check refused before final.md is written: no final.md, no finish line'] = function()
+  local dir = with_drafts(0)
+  eq({ finish(dir, nil, fail('taken over'), 'Done.') }, { nil, 'taken over' })
+  eq({ exists(dir .. '/final.md'), exists(dir .. '/events.jsonl') }, { false, false })
+end
+
+T['finish']['no final comment: no final.md, and the finish line is as before'] = function()
+  local dir = with_drafts(0)
+  eq(finish(dir), { sent = nil })
+  local line = assert(events().read(dir))[1]
+  eq({ exists(dir .. '/final.md'), line.type, line.final, vim.tbl_count(line) }, { false, 'finish', nil, 3 })
+end
+
+T['finish']['a final.md left by a finish cut short: the next plain finish has no final'] = function()
+  local dir = with_drafts(0)
+  H.write(dir .. '/final.md', 'left from a finish cut short')
+  eq(finish(dir), { sent = nil })
+  eq(assert(events().read(dir))[1].final, nil)
+end
+
+T['finish']['a check refused after final.md is written: no finish line'] = function()
+  local dir = with_drafts(0)
+  local asked = 0
+  local function check()
+    asked = asked + 1
+    if asked == 2 then return nil, 'taken over' end
+    return true
+  end
+  eq({ finish(dir, nil, check, 'Done.') }, { nil, 'taken over' })
+  eq({ exists(dir .. '/final.md'), exists(dir .. '/events.jsonl') }, { true, false })
+end
+
+T['finish']['final.md cannot be written: nothing more, the drafts stay, no finish line'] = function()
+  local dir = with_drafts(2)
+  replace(require('agent_review.files'), 'write_atomic', function(real, path, text)
+    if path == dir .. '/final.md' then return nil, 'disk full' end
+    return real(path, text)
+  end)
+  eq({ finish(dir, 'drop', nil, 'Done.') }, { nil, 'disk full' })
+  eq(#store().load(dir).comments, 2)
+  eq(exists(dir .. '/events.jsonl'), false)
+end
+
+T['finish']['Drop with a final comment: refused before the drafts go, they all stay'] = function()
+  local dir = with_drafts(2)
+  local asked = 0
+  local function check()
+    asked = asked + 1
+    if asked == 2 then return nil, 'taken over' end
+    return true
+  end
+  eq({ finish(dir, 'drop', check, 'Done.') }, { nil, 'taken over' })
+  eq(vim.tbl_map(function(c) return c.id end, store().load(dir).comments), { 'C1', 'C2' })
   eq(exists(dir .. '/events.jsonl'), false)
 end
 

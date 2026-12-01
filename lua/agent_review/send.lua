@@ -8,6 +8,7 @@
 -- they run, so a test can replace one.
 local batch = require('agent_review.batch')
 local events = require('agent_review.events')
+local files = require('agent_review.files')
 local store = require('agent_review.store')
 
 local M = {}
@@ -166,10 +167,14 @@ end
 -- Finishes the review in `dir`, after repairing a Send cut short; a repair
 -- that fails stops it. Drafts left, those repair put back among them, are
 -- sent first when `what` is 'send', removed when it is 'drop', and refused
--- otherwise. Returns a table with what was `sent`, as send returns it, if
--- anything, and what the repair did as `repaired`, when it did something; or
--- nil and the reason, and what the repair did.
-function M.finish(dir, session, what, check)
+-- otherwise. A `final` text, the reviewer's final comment, is written to
+-- final.md before that, so that a write that fails leaves the drafts as they
+-- were; the finish line then says it is there, so a final.md left by a
+-- finish cut short is never handed to the agent. Returns a table with what
+-- was `sent`, as send returns it, if anything, and what the repair did as
+-- `repaired`, when it did something; or nil and the reason, and what the
+-- repair did.
+function M.finish(dir, session, what, check, final)
   check = check or always
   local repaired, err = repair_first(dir, check)
   if repaired == false then return nil, err end
@@ -177,6 +182,15 @@ function M.finish(dir, session, what, check)
   drafts, err = drafts_in(dir)
   if not drafts then return nil, err, repaired end
   local sent, ok
+  if final then
+    ok, err = check()
+    if not ok then return nil, err, repaired end
+    local mark
+    mark, err = files.random_hex(8)
+    if not mark then return nil, err, repaired end
+    ok, err = files.write_atomic(dir .. '/final.md', batch.final(final, mark))
+    if not ok then return nil, err, repaired end
+  end
   if #drafts > 0 then
     if what == 'send' then
       sent, err = send_drafts(dir, session, check, nil)
@@ -194,7 +208,8 @@ function M.finish(dir, session, what, check)
   end
   ok, err = check()
   if not ok then return nil, err, repaired end
-  ok, err = append(dir, { type = 'finish' }, function() return finished(dir) end)
+  ok, err = append(dir, { type = 'finish', final = final and true or nil },
+    function() return finished(dir) end)
   if not ok then return nil, err, repaired end
   return { sent = sent, repaired = repaired }
 end

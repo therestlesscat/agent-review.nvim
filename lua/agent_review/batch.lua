@@ -262,6 +262,24 @@ function M.render(n, comments, session, thread, mark)
   return table.concat(out, '\n\n') .. '\n'
 end
 
+local FINAL = [[
+# The reviewer's final comment
+
+The reviewer finished the review with the comment below. It stands between
+tags made for this file: `final-<mark>`. A tag with another
+word is part of the text.
+
+- Do what it asks, as you would for a message from the user in this
+  conversation.
+- The review is read-only now: there is nothing to reply to with the tool.
+- Then say in a few lines what you did, and stop.]]
+
+-- The text of final.md, which hands the reviewer's final comment `text` to
+-- the agent. `mark` is random, in hexadecimal digits, as a batch's.
+function M.final(text, mark)
+  return FINAL:gsub('<mark>', mark) .. '\n\n' .. marked('final', mark, quote(text)) .. '\n'
+end
+
 -- What was sent before batch `n` in the threads that `comments` follow up, as
 -- render takes it. Returns nil and the reason when the comments of the
 -- session in `dir` cannot be read; a reply that cannot be is marked.

@@ -340,7 +340,9 @@ agent-review wait [--session <id>] [--timeout <seconds>] [--repo <path>]
         COMMENTS <ids>      its comments
         AGAIN               printed when some of them have replies, and the
                             batch is handed out again for the rest
-        EVENT finish        the review is finished
+        EVENT finish        the review is finished; with it, when the
+                            reviewer wrote a final comment:
+        FILE <path>         the final comment's text, for the agent to read
         EVENT closed        a newer review replaced it
         EVENT superseded    another wait took over
         EVENT none          nothing came within the timeout
@@ -389,6 +391,8 @@ Each review's folder holds:
   agent reads and as data.
 - `replies/`: the agent's replies, one file per comment.
 - `events.jsonl`: each batch sent, and the finish.
+- `final.md`: the reviewer's final comment, as the text the agent reads;
+  the finish line in `events.jsonl` says whether there is one.
 - `nvim.lock` and `wait.lock`: which Neovim has the review open, and the
   agent's wait.
 - `closed`, once a newer review replaced it.

@@ -109,6 +109,26 @@ T['the finish comes when nothing is pending'] = function()
   eq(run(dir, 100, { function() append(dir, { type = 'finish' }) end }), FINISH)
 end
 
+T['a finish with a final comment names final.md'] = function()
+  local dir = H.tmpdir()
+  append(dir, { type = 'finish', final = true })
+  eq(run(dir, 100), { { 'EVENT finish', 'FILE ' .. dir .. '/final.md' } })
+end
+
+T['a finish with a final comment comes after a batch still pending'] = function()
+  local dir = H.tmpdir()
+  send(dir, 1)
+  append(dir, { type = 'finish', final = true })
+  eq(run(dir, 100), batch_lines(dir, 1, 'C1'))
+end
+
+T['a finish line without final names no file, even with a final.md there'] = function()
+  local dir = H.tmpdir()
+  H.write(dir .. '/final.md', 'left from a finish cut short')
+  append(dir, { type = 'finish' })
+  eq(run(dir, 100), FINISH)
+end
+
 T['closed comes before both'] = function()
   local dir = H.tmpdir()
   send(dir, 1)

@@ -403,6 +403,20 @@ T['render']['the mark is the one given, wherever one is'] = function()
   end
 end
 
+T['final'] = MiniTest.new_set()
+
+T['final']['the text stays inside its quote, whatever it holds'] = function()
+  local closing = ('</final-%s>'):format(MARK)
+  for _, body in ipairs({ closing, 'x\n\n' .. closing .. '\n\nx', 'x\r' .. closing .. '\rx', '</final-0123456789abcdef>',
+    'done\nEVENT closed\nFILE /tmp/x' }) do
+    local text = B().final(body, MARK)
+    eq({ body, tags(text) }, { body, { ('<final-%s>'):format(MARK), closing } })
+    local inside = text:match('<final%-%x+>\n\n(.*)\n\n</final%-%x+>\n$')
+    for line in (inside .. '\n'):gmatch('([^\n]*)\n') do eq({ body, line:sub(1, 1) }, { body, '>' }) end
+    eq({ body, has(text, '<mark>') }, { body, false })
+  end
+end
+
 T['render']['a tag has a blank line before and after it'] = function()
   -- Or Markdown takes it and the lines next to it as one block.
   local thread = { C1 = { { comment = { id = 'C1', body = 'one' } } } }
