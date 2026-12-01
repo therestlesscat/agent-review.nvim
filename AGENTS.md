@@ -67,13 +67,34 @@ A proposed item says how it passed each.
 - **A window-local option set in a review window follows its buffer** into
   the user's next window, also after the review closes: Neovim gives a buffer
   the options it last had. They are taken off (`diffoff`, an empty bar)
-  before a buffer leaves a review window.
+  before a buffer leaves a review window. `'wrap'` cannot simply be left to
+  `:diffoff`: it turns `'wrap'` back on from the value saved at `:diffthis`
+  only when `'wrap'` is off at that moment, and when one side closes,
+  Neovim's `closeoff` runs `:diffoff!` in the other side before that side's
+  own close. So the review puts diff mode's `nowrap` back in every diff
+  window of its tab before diff mode goes off (`unwrap` in `ui/layout.lua`;
+  `ex_diffoff` in `src/nvim/diff.c`, `win_close` in `src/nvim/window.c`; 47
+  cases on all five Neovims, 2026-12-01).
+- **`nvim_win_text_height().all` counts the diff filler rows above a line,
+  and other plugins' virtual lines.** One line's own rows are `all` less its
+  `diff_filler()`: taking `all` alone put #10's padding a row off below every
+  added or deleted line (0.10.0 and 0.12.5, 2026-12-01).
+- **A namespace kept to windows with `marks.scope` holds one set of
+  windows.** On 0.11 and later `nvim__ns_set` replaces the windows, so each
+  review needs a namespace of its own; on 0.10 a mark shows in other windows
+  unless it carries `scoped = true` (seen on 0.10.0, 0.11.2 and 0.12.5,
+  2026-12-01).
+- **A sign column with `'signcolumn'` set to `auto` takes its width at the
+  next redraw.** A height measured right after a sign is placed uses the old
+  width: #10's padding was a row off after a draft was saved, and measuring
+  from `vim.schedule` fixed it (0.10.0, 0.11.2, 0.12.5, 2026-12-01).
 - **In a mini.test `pre_case` hook, `H.tmpdir()` and `H.repo()` are removed
   when the hook ends** (`MiniTest.finally` runs then). They are made in the
   case; `tests/test_keys.lua` and `tests/test_lock.lua` wrap each case for
   it.
 - **In Lua, `ok, err = a and f()` keeps one value and drops the error.** Call
-  `f()` by itself.
+  `f()` by itself. And `a and f() or c` gives `c` when `f()` returns nil:
+  #10's closed-fold skip never ran.
 - **A suite run is judged by the exit code of `tests/run`.** Each test file
   prints its own `Fails (0)` line, so grepping for those hid a test file that
   failed to load.
@@ -111,7 +132,10 @@ A proposed item says how it passed each.
 - **Inside a `BufWriteCmd` autocommand, Neovim runs no nested
   autocommands:** a file written from it skips its own `BufWritePost`. So
   Finish asks its questions before it opens the final comment window, not
-  in the window's save (run on 0.10.0, 0.11.3 and 0.12.5, 2026-11-30).
+  in the window's save (run on 0.10.0, 0.11.3 and 0.12.5, 2026-11-30). The
+  same holds for `OptionSet`: a `:diffoff!` run by `check_sides` from
+  `BufEnter` fires none, so a reset that depends on `OptionSet` misses it;
+  only a case that leaves a side by `:edit` showed this (2026-12-01).
 - **`BufModifiedSet` does not fire during `:s`,** so a buffer's modified
   flag cannot be reset between the change and an `:x` on the same command
   line: `:s/a/b/ | x` writes the buffer (measured on 0.10.0 and 0.12.5,

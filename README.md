@@ -149,6 +149,11 @@ independently.
   turn the environment given with `clear_env` into the form a process needs,
   which `lua/agent_review/process_env.lua` goes by, and that the `timeout`
   option of `vim.system` sends TERM, while `SystemObj:wait(ms)` sends KILL.
+  And from its source of `ex_diffoff` and `diff_win_options` (`diff.c`),
+  `win_close` (`window.c`), and `find_wininfo` and `get_winopts`
+  (`buffer.c`): how diff mode saves and restores `'wrap'`, `closeoff`, and
+  which saved window options a file takes in a new window, which the
+  `'wrap'` reset in `lua/agent_review/ui/layout.lua` goes by.
 - **lazy.nvim** - <https://github.com/folke/lazy.nvim> (Apache-2.0). A
   plugin manager for Neovim. Learned from its source (its docs task,
   `lua/lazy/manage/task/plugin.lua`): it runs `:helptags` on the `doc/`
