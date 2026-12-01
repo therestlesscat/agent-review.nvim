@@ -108,6 +108,14 @@ A proposed item says how it passed each.
   exited with status 1 and opened nothing (0.12.5, 2026-12-01). A live check
   there gives the Neovim no socket, and has it quit by itself
   (`vim.defer_fn`, then `qa!`).
+- **Inside a `BufWriteCmd` autocommand, Neovim runs no nested
+  autocommands:** a file written from it skips its own `BufWritePost`. So
+  Finish asks its questions before it opens the final comment window, not
+  in the window's save (run on 0.10.0, 0.11.3 and 0.12.5, 2026-11-30).
+- **`BufModifiedSet` does not fire during `:s`,** so a buffer's modified
+  flag cannot be reset between the change and an `:x` on the same command
+  line: `:s/a/b/ | x` writes the buffer (measured on 0.10.0 and 0.12.5,
+  2026-12-01). The final comment window's `:x` is left saving in that case.
 - **Leave nothing running.** Kill any server, watcher, headless Neovim or
   background job you start, in the turn you use it.
 
