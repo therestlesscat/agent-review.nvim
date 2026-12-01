@@ -103,6 +103,11 @@ A proposed item says how it passed each.
   matching line.** A test that checks each side's own cursor move needs
   lines added or deleted between the sides: with 3 lines deleted, the old
   side lands on 103 instead of its own 100.
+- **A Neovim started with `--listen` on a socket path over about 108 bytes
+  has no server.** A headless one under the scratchpad (a 110-byte path)
+  exited with status 1 and opened nothing (0.12.5, 2026-12-01). A live check
+  there gives the Neovim no socket, and has it quit by itself
+  (`vim.defer_fn`, then `qa!`).
 - **Leave nothing running.** Kill any server, watcher, headless Neovim or
   background job you start, in the turn you use it.
 
