@@ -211,10 +211,12 @@ while the cursor is in a review window that shows it.
 
 The wrap key acts on both sides at once, and its choice holds for every
 file shown after it, until the review's tab closes (|agent-review.wrap|
-starts a review wrapped). Below a long changed line that wraps onto more
-rows in one side than in the other, the lines under it are not side by side
-until it scrolls off. Each file leaves the review with the 'wrap' it had,
-unless 'diffopt' holds `followwrap` (|agent-review.wrap|).
+starts a review wrapped). While both sides wrap, by the key, the setting or
+by hand, blank lines under the shorter of each pair of lines keep the
+sides level. They are apart while the window's top line is a long added or
+deleted line, until the next line is at the top, and while a line is typed
+in Insert mode, until <Esc>. Each file leaves the review with the 'wrap' it
+had, unless 'diffopt' holds `followwrap` (|agent-review.wrap|).
 
 The file panel (`panel`):
 

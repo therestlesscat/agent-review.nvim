@@ -1524,4 +1524,192 @@ T['the wrap setting starts a review wrapped'] = function()
   eq({ fresh_wrap(top .. '/a.lua'), notes() }, { false, {} })
 end
 
+-- A file with a long changed line (3), a long added line (after 5) and a
+-- long deleted line (8): before and after.
+local function long_file(changes)
+  local lines = {}
+  for n = 1, 40 do lines[n] = 'line ' .. n end
+  for n, text in pairs(changes) do lines[n] = text end
+  return table.concat(vim.tbl_filter(function(line) return line ~= false end, lines), '\n') .. '\n'
+end
+local LONG = { ['a.txt'] = long_file({ [3] = ('old words '):rep(12), [8] = ('deleted line here '):rep(8) }) }
+local LONG_AFTER = { ['a.txt'] = long_file({ [3] = ('new longer words '):rep(14), [8] = false })
+  :gsub('line 5\n', 'line 5\n' .. ('added line that is long '):rep(7) .. '\n') }
+-- The lines under the changed, the added and the deleted line: old, new.
+local UNDER = { { 4, 4 }, { 6, 7 }, { 9, 9 } }
+
+-- The screen rows of the old and the new line of each of `pairs`, from the
+-- top of both sides, in the review of this tab.
+local function rows(pairs)
+  return child.lua([[
+    local w = wins()
+    for _, win in ipairs({ w.old, w.new }) do vim.api.nvim_win_call(win, function() vim.cmd('normal! gg') end) end
+    vim.cmd('redraw')
+    local out = {}
+    for _, p in ipairs(...) do
+      table.insert(out, { vim.fn.screenpos(w.old, p[1], 1).row, vim.fn.screenpos(w.new, p[2], 1).row })
+    end
+    return out
+  ]], { pairs or UNDER })
+end
+
+-- Whether each pair of `rows` stands on one screen row.
+local function level_rows(list)
+  for _, pair in ipairs(list) do
+    if pair[1] ~= pair[2] or pair[1] == 0 then return false end
+  end
+  return true
+end
+
+-- Waits until the sides are level, as padding put after a redraw comes a
+-- moment later; fails after a second.
+local function wait_level()
+  for _ = 1, 50 do
+    if level_rows(rows()) then return end
+    child.lua('vim.wait(20)')
+  end
+  eq(rows(), 'level')
+end
+
+-- The number of padding marks in the buffer the expression `buf` gives.
+local function padding(buf)
+  return child.lua([[
+    local n, buf = 0, ]] .. buf .. [[
+    for name, ns in pairs(vim.api.nvim_get_namespaces()) do
+      if name:find('^agent_review_level:') then n = n + #vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {}) end
+    end
+    return n
+  ]])
+end
+
+-- A review of the long file, in a screen that shows the lines of UNDER.
+local function opened_long()
+  child.o.columns, child.o.lines = 110, 60
+  return opened(LONG, LONG_AFTER)
+end
+
+T['the sides stand level under long changed, added and deleted lines'] = function()
+  opened_long()
+  local before = rows()
+  eq(level_rows(before), true)
+  go('new')
+  child.type_keys('\\w')
+  eq({ level_rows(rows()), notes() }, { true, {} })
+end
+
+T['sides wrapped by hand stand level'] = function()
+  opened_long()
+  child.cmd('windo setlocal wrap')
+  wait_level()
+  -- An option that draws the lines, set for all windows from the panel.
+  local before = padding('vim.api.nvim_win_get_buf(wins().old)')
+  go('panel')
+  child.cmd('set showbreak=>>>>>>')
+  wait_level()
+  eq(padding('vim.api.nvim_win_get_buf(wins().old)') > 0, before > 0)
+end
+
+T['an edit in the new side keeps the sides level'] = function()
+  opened_long()
+  go('new')
+  child.type_keys('\\w')
+  child.api.nvim_win_set_cursor(0, { 2, 0 })
+  child.type_keys('A', (' more'):rep(30), '<Esc>')
+  wait_level()
+  eq(level_rows(rows({ { 3, 3 } })), true)
+end
+
+T['a change of width keeps the sides level'] = function()
+  opened_long()
+  go('new')
+  child.type_keys('\\w')
+  go('old')
+  child.cmd('vertical resize -12')
+  wait_level()
+  -- From the panel, which comes first among the windows that changed.
+  go('panel')
+  child.cmd('vertical resize 50')
+  wait_level()
+end
+
+T['a comment on one side keeps the sides level'] = function()
+  opened_long()
+  go('new')
+  child.type_keys('\\w')
+  go('old')
+  child.api.nvim_win_set_cursor(0, { 2, 0 })
+  child.type_keys('\\c', 'hello', '<Esc>', ':w<CR>')
+  wait_level()
+  -- The draft's sign made the old side's text narrower than the new side's.
+  eq(child.lua('local w = wins() return vim.fn.getwininfo(w.old)[1].textoff > vim.fn.getwininfo(w.new)[1].textoff'), true)
+end
+
+T['two reviews stay level in both tabs'] = function()
+  child.o.columns, child.o.lines = 110, 60
+  local top = repo(LONG, LONG_AFTER)
+  local ids = { session(top), session(top) }
+  child.fn.chdir(top)
+  for _, id in ipairs(ids) do
+    child.cmd('AgentReview open ' .. id)
+    go('new')
+    child.type_keys('\\w')
+  end
+  eq(level_rows(rows()), true)
+  child.cmd('tabprevious')
+  eq({ look('panel').name, level_rows(rows()) }, { 'agent-review://' .. ids[1] .. '/files', true })
+end
+
+T['the padding is shown nowhere else and left nowhere'] = function()
+  local top = opened_long()
+  go('new')
+  child.type_keys('\\w')
+  local tab = child.api.nvim_get_current_tabpage()
+  -- In a window of another tab, the user's file takes as many rows as it has lines.
+  child.cmd('tabnew')
+  child.cmd('buffer ' .. top .. '/a.txt | setlocal nowrap')
+  eq(child.lua('return vim.api.nvim_win_text_height(0, {}).all'), child.fn.line('$'))
+  child.api.nvim_set_current_tabpage(tab)
+  eq(level_rows(rows()), true)
+  -- Another file in the new side: none left in the old side.
+  go('new')
+  eq(padding('vim.api.nvim_win_get_buf(wins().old)') > 0, true)
+  child.cmd('edit ' .. top .. '/other.txt')
+  eq(padding('vim.api.nvim_win_get_buf(wins().old)'), 0)
+  child.cmd('buffer #')
+  eq(level_rows(rows()), true)
+  -- The key off: none in either side.
+  child.type_keys('\\w')
+  eq({ padding('vim.api.nvim_win_get_buf(wins().old)'), padding('vim.api.nvim_win_get_buf(wins().new)') }, { 0, 0 })
+end
+
+T['the next file leaves no padding in the first'] = function()
+  local top = repo(LONG, vim.tbl_extend('force', LONG_AFTER, { ['b.txt'] = 'b\n' }))
+  session(top)
+  child.o.columns, child.o.lines = 110, 60
+  child.fn.chdir(top)
+  child.cmd('AgentReview open')
+  go('new')
+  child.type_keys('\\w')
+  local old_buf = child.lua('return vim.api.nvim_win_get_buf(wins().old)')
+  eq(padding(old_buf) > 0, true)
+  child.type_keys('\\]')
+  eq({ look('new').name, padding(old_buf), padding('vim.fn.bufnr("' .. top .. '/a.txt")') }, { top .. '/b.txt', 0, 0 })
+end
+
+T['an added file pads nothing'] = function()
+  local top = opened(TWO, vim.tbl_extend('force', TWO_AFTER, { ['c.txt'] = ('added file line '):rep(10) .. '\nshort\n' }))
+  press('c.txt', '<CR>')
+  go('new')
+  child.type_keys('\\w')
+  child.lua('vim.wait(50)')
+  eq({ look('new').name, wraps(), padding('vim.api.nvim_win_get_buf(wins().new)'),
+    padding('vim.api.nvim_win_get_buf(wins().old)'), notes(), child.v.errmsg }, { top .. '/c.txt', { true, true }, 0, 0, {}, '' })
+end
+
+T['nothing pads while the sides do not wrap'] = function()
+  opened_long()
+  child.lua('vim.wait(50)')
+  eq({ padding('vim.api.nvim_win_get_buf(wins().old)'), padding('vim.api.nvim_win_get_buf(wins().new)') }, { 0, 0 })
+end
+
 return T

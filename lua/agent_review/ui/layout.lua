@@ -447,6 +447,97 @@ local function set_bar(win, label)
   vim.wo[win][0].winbar = label:gsub('%%', '%%%%')
 end
 
+-- Whether a mark must say it is kept to its namespace's windows: on 0.10,
+-- as in marks.lua.
+local SCOPED = vim.api.nvim__win_add_ns ~= nil and vim.api.nvim__ns_set == nil
+
+-- The rows of the diff window `win` in the order Neovim lines them up with
+-- the other side's: a line's number, or false for a filler row.
+local function diff_rows(win)
+  return vim.api.nvim_win_call(win, function()
+    local rows, last = {}, vim.fn.line('$')
+    for line = 1, last + 1 do
+      for _ = 1, vim.fn.diff_filler(line) do table.insert(rows, false) end
+      if line <= last then table.insert(rows, line) end
+    end
+    return rows
+  end)
+end
+
+-- The screen rows the line `line` takes in `win`: without the filler rows
+-- above it, but with another plugin's virtual lines. A line in a closed fold,
+-- which both sides fold alike, counts as one.
+local function line_rows(win, line)
+  return vim.api.nvim_win_call(win, function()
+    if vim.fn.foldclosed(line) ~= -1 then return 1 end
+    local height = vim.api.nvim_win_text_height(win, { start_row = line - 1, end_row = line - 1 })
+    return height.all - vim.fn.diff_filler(line)
+  end)
+end
+
+-- Keeps the sides of `review` level while both wrap: under each line that
+-- takes fewer screen rows than its partner, as many blank virtual lines as
+-- it is short; for a filler row, under the line before it. Neovim lines the
+-- sides up by lines and filler rows only. The padding of the last call goes
+-- first, from every buffer it was put in.
+local function level(review)
+  local ns = review.level_ns
+  for _, win in ipairs({ review.old_win, review.new_win }) do
+    if vim.api.nvim_win_is_valid(win) then review.level_bufs[vim.api.nvim_win_get_buf(win)] = true end
+  end
+  for buf in pairs(review.level_bufs) do
+    if vim.api.nvim_buf_is_valid(buf) then vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1) end
+  end
+  review.level_bufs = {}
+  local wins = { review.old_win, review.new_win }
+  for _, win in ipairs(wins) do
+    if not (vim.api.nvim_win_is_valid(win) and vim.wo[win].diff and vim.wo[win].wrap) then return end
+  end
+  if vim.api.nvim_win_get_buf(review.old_win) ~= review.old_buf
+    or vim.api.nvim_win_get_buf(review.new_win) ~= review.new_buf
+    or review.empty.old or review.empty.new then
+    return
+  end
+  local sides = { diff_rows(review.old_win), diff_rows(review.new_win) }
+  if #sides[1] ~= #sides[2] then return end
+  -- The rows to add under each line of each side: line 0 is above line 1.
+  local pad, before = { {}, {} }, { 0, 0 }
+  for k = 1, #sides[1] do
+    local rows = {}
+    for s = 1, 2 do
+      -- A filler row takes one.
+      rows[s] = sides[s][k] and line_rows(wins[s], sides[s][k]) or 1
+    end
+    if rows[1] ~= rows[2] then
+      local s = rows[1] < rows[2] and 1 or 2
+      local under = sides[s][k] or before[s]
+      pad[s][under] = (pad[s][under] or 0) + math.abs(rows[1] - rows[2])
+    end
+    for s = 1, 2 do before[s] = sides[s][k] or before[s] end
+  end
+  for s = 1, 2 do
+    local buf = vim.api.nvim_win_get_buf(wins[s])
+    review.level_bufs[buf] = true
+    for under, count in pairs(pad[s]) do
+      local blank = {}
+      for _ = 1, count do table.insert(blank, { { '', '' } }) end
+      vim.api.nvim_buf_set_extmark(buf, ns, math.max(under, 1) - 1, 0,
+        { virt_lines = blank, virt_lines_above = under == 0 or nil, scoped = SCOPED or nil })
+    end
+  end
+end
+
+-- Runs level once, after Neovim's next redraw, however many asked before
+-- it: a sign column that just appeared has its width by then.
+local function level_soon(review)
+  if review.level_pending then return end
+  review.level_pending = true
+  vim.schedule(function()
+    review.level_pending = false
+    if reviews[review.tab] == review then level(review) end
+  end)
+end
+
 -- The rows of config.keys for the windows `where` whose action is in `actions`.
 local function built(where, actions)
   return vim.tbl_filter(function(key) return actions[key.action] ~= nil end, config.keys(where))
@@ -521,6 +612,7 @@ local DIFF_ACTIONS = {
     for _, win in ipairs({ review.old_win, review.new_win }) do
       if vim.api.nvim_win_is_valid(win) and vim.wo[win].diff then vim.wo[win][0].wrap = review.wrap end
     end
+    level(review)
   end,
 }
 
@@ -619,6 +711,7 @@ local function join(review)
   end
   set_bar(review.old_win, review.old_label)
   set_bar(review.new_win, review.new_label)
+  level(review)
 end
 
 -- Turns diff mode off when one of the sides is another file, and on again
@@ -634,6 +727,7 @@ local function check_sides(review)
   end
   -- In all windows: the file that is hidden now would still be compared.
   if old_on or new_on then diff(review.new_win, 'diffoff!') end
+  level(review)
 end
 
 -- Puts `buf` in `win`. An autocommand may report an error although it is
@@ -735,6 +829,8 @@ local function draw(review)
     local path = marked_file(review, buf)
     if path then draw_buf(review, buf, 'new', path, true) end
   end
+  -- A draft's sign narrows its side.
+  level_soon(review)
 end
 
 -- Adds `comment`, a draft, to `review`, and draws it. Returns true, or nil
@@ -1289,6 +1385,9 @@ local function forget(review)
   vim.api.nvim_del_augroup_by_id(review.group)
   sync_keys()
   for buf in pairs(review.marks) do marks.clear(buf, review.ns) end
+  for buf in pairs(review.level_bufs) do
+    if vim.api.nvim_buf_is_valid(buf) then vim.api.nvim_buf_clear_namespace(buf, review.level_ns, 0, -1) end
+  end
   for _, buf in pairs(review.bufs) do pcall(vim.api.nvim_buf_delete, buf, { force = true }) end
   pcall(vim.api.nvim_buf_delete, review.panel_buf, { force = true })
   if not next(reviews) then
@@ -1574,6 +1673,24 @@ local function watch_windows(review)
       vim.wo[0][0].wrap = false
     end
   end })
+  -- What changes how many rows a line of a side takes: its text, the
+  -- width of the side, and the options that draw it.
+  vim.api.nvim_create_autocmd('DiffUpdated', { group = review.group, callback = function()
+    if vim.api.nvim_get_current_tabpage() == review.tab then level_soon(review) end
+  end })
+  vim.api.nvim_create_autocmd('WinResized', { group = review.group, callback = function()
+    -- Its pattern names only the first window that changed.
+    for _, win in ipairs(vim.v.event.windows or {}) do
+      if win == review.old_win or win == review.new_win then return level_soon(review) end
+    end
+  end })
+  vim.api.nvim_create_autocmd('OptionSet', { group = review.group, pattern = {
+    'wrap', 'linebreak', 'number', 'relativenumber', 'numberwidth', 'signcolumn', 'foldcolumn', 'statuscolumn',
+    'breakindent', 'showbreak',
+  }, callback = function()
+    local win = vim.api.nvim_get_current_win()
+    if win == review.old_win or win == review.new_win or vim.v.option_type == 'global' then level_soon(review) end
+  end })
   vim.api.nvim_create_autocmd('BufEnter', { group = review.group, callback = function()
     tidy('BufEnter')
     check_sides(review)
@@ -1680,6 +1797,8 @@ function M.open(top, dir, force, quiet)
     -- Whether both sides wrap long lines: nil until the key or the setting
     -- says, so that nothing sets 'wrap' otherwise.
     wrap = config.get('wrap') or nil,
+    -- The padding that keeps wrapped sides level, and the buffers it is in.
+    level_ns = vim.api.nvim_create_namespace('agent_review_level:' .. dir), level_bufs = {},
   }
   local ok
   ok, err = make_panel(review)
@@ -1696,6 +1815,7 @@ function M.open(top, dir, force, quiet)
   end
   reviews[review.tab] = review
   marks.scope(review.ns, { review.old_win, review.new_win })
+  marks.scope(review.level_ns, { review.old_win, review.new_win })
   marks.colours()
   claim(review, force)
   review.replies_at, review.index, review.index_at = replies_at, index, index_at
