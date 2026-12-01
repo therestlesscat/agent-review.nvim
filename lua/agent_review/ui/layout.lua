@@ -715,8 +715,9 @@ local function save_comment(review, comment)
   return ok
 end
 
--- The review's buffer for the comment window, or for the thread window
--- (`what`). Returns nil and the reason when it cannot be made.
+-- The review's buffer for the comment window, the thread window or the
+-- final comment window (`what`). Returns nil and the reason when it cannot be
+-- made.
 local function float_buf(review, what)
   local name = ('agent-review://%s/%s'):format(review.id, what)
   local buf = review.bufs[name]
@@ -1181,10 +1182,12 @@ local function prepare(review, check)
 end
 
 -- Finishes `review`, its drafts dropped when `what` is 'drop', with `check`
--- before each write, turns it read-only and says how many comments still
--- wait for a reply. Returns true, or nil after saying why not.
-local function complete(review, what, check)
-  local result, err, repaired = send.finish(review.dir, review.session, what, check)
+-- before each write, and the final comment `text` when there is one; turns
+-- it read-only and says how many comments still wait for a reply. Returns
+-- true, or nil after saying why not.
+local function complete(review, what, check, text)
+  if review.read_only then return say(('this review is %s; it was not finished'):format(review.read_only)) end
+  local result, err, repaired = send.finish(review.dir, review.session, what, check, text)
   -- Finished, the review is read-only now.
   if result then look(review) end
   load_threads(review)
@@ -1201,32 +1204,38 @@ local function complete(review, what, check)
       waiting = waiting + 1
     end
   end
-  if waiting == 0 then
-    tell('the review is finished')
-  else
-    tell(('the review is finished; %d %s for a reply'):format(waiting,
-      waiting == 1 and 'comment still waits' or 'comments still wait'))
+  local line = 'the review is finished'
+  if waiting > 0 then
+    line = line .. ('; %d %s for a reply'):format(waiting, waiting == 1 and 'comment still waits' or 'comments still wait')
   end
+  if text then line = line .. '; your final comment was sent' end
+  tell(line)
   return true
 end
 
--- Finishes `review`, after the reviewer confirms, and turns it read-only.
--- Drafts left are sent, after the questions of Send, or dropped, as the
--- reviewer chooses. Returns true, or nil after saying why not, or when the
--- reviewer cancelled.
+-- Finishes `review`, and turns it read-only, once the reviewer saves the
+-- window it opens, with what is written there as the final comment for the
+-- agent, if anything. Drafts left are sent first, after the questions of
+-- Send, or dropped with the finish, as the reviewer chooses. Returns nil:
+-- nothing is finished yet when it returns.
 function M.finish(review)
   if review.read_only then return say(('this review is %s; it was not finished'):format(review.read_only)) end
   if writing() then return say('save or close the comment window first') end
-  if vim.fn.confirm('Finish the review? The agent stops once it has answered what was sent,\nand this review turns read-only.',
-    '&Finish\n&Cancel', 2) ~= 1 then return nil end
   local function check()
     local ok, why = may_write(review)
     if ok then return true end
     return nil, why .. '; it was not finished'
   end
+  -- A repair with nothing to do checks nothing: a review taken over is
+  -- refused here, before the reviewer writes in the window.
+  local ok, why = check()
+  if not ok then return say(why) end
   local ready, what = prepare(review, check)
   if not ready then return nil end
-  return complete(review, what, check)
+  local buf, err = float_buf(review, 'final')
+  if not buf then return say(err) end
+  comments.final({ buf = buf, save = function(text) return complete(review, what, check, text) end })
+  return nil
 end
 
 -- Gives up the lock of `review`. The lock file stays, for `status`.

@@ -136,9 +136,15 @@ update.
    is a draft, and goes with the next batch. `e` edits a draft and `d`
    deletes one.
 
-8. Press `<localleader>f`, or `F` in the file panel, and confirm, to finish
-   the review. The agent stops once it has answered what was sent, and the
-   review turns read-only.
+8. Press `<localleader>f`, or `F` in the file panel, to finish the review.
+   With drafts left, it asks first whether to send them or drop them. Then
+   a window opens for a final comment to the agent, about the review as a
+   whole; it may stay empty. `:w` or `<C-s>` there finishes the review, with
+   what it holds. `q` cancels, and asks first when something is typed.
+   Leaving the window finishes nothing, and puts what was typed in the
+   unnamed register; so do `:x` and `ZZ`, which save nothing there. The
+   agent answers what was sent, then reads the final comment and does what
+   it asks, and the review turns read-only.
 
 `?` in the file panel shows the keys of the file panel and of the two
 sides. |:AgentReview-comments| lists every
@@ -163,8 +169,8 @@ comment of the review in the quickfix list.
     `<localleader>s` (|agent-review-keys|).
 
 :AgentReview finish                                   *:AgentReview-finish*
-    Finishes the review in this tab, after asking to confirm. The same as
-    `<localleader>f`.
+    Opens the window that finishes the review in this tab, with a final
+    comment if one is written there. The same as `<localleader>f`.
 
 :AgentReview refresh                                 *:AgentReview-refresh*
     Reads the list of changed files again, and the sides of the file shown.
@@ -217,6 +223,9 @@ The comment window (`input`):
     keys.input.toggle_kind   <Tab>           Switch between change request
                                              and question
     keys.input.cancel        q               Cancel
+
+The window of the final comment, opened by Finish, takes the save and
+cancel keys of the comment window: save finishes the review.
 
 The thread window (`thread`):
 

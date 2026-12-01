@@ -69,8 +69,10 @@ to start when you name it, which has not been tried yet.
    again.
 7. `<localleader>t` opens the thread under the cursor, where `r` writes a
    follow-up to the reply; it goes with the next batch.
-8. Press `<localleader>f`, or `F` in the file list, and confirm to finish
-   the review. It turns read-only, and the agent stops waiting.
+8. Press `<localleader>f`, or `F` in the file list, to finish the review.
+   A window opens for a final comment to the agent; `:w` or `<C-s>` there
+   finishes, with the comment if one is written, and `q` cancels. The
+   review turns read-only, and the agent stops waiting.
 
 `?` in the file list shows its keys and those of the two sides.
 

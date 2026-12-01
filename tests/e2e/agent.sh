@@ -53,7 +53,11 @@ while :; do
       reply "$file" "${ids%% *}" fixed '--file a.lua --file b.lua --at a.lua:2' 'Renamed b to bee.' ||
         { echo UNEXPECTED; exit 1; }
       ;;
-    'EVENT finish')
+    'EVENT finish'*)
+      # With a final comment, the file quotes it; the test reads it back.
+      if [ -n "$file" ]; then
+        sed -n 's/^> /FINAL /p' "$file"
+      fi
       echo DONE
       exit 0
       ;;

@@ -72,7 +72,8 @@ local function start_child()
     require('agent-review').setup({ poll_interval_ms = 100 })
     _G.notes = {}
     vim.notify = function(msg) table.insert(_G.notes, msg) end
-    -- Finish asks to confirm; the first choice is Finish.
+    -- No question is expected: Finish opens a window, and Send finds no
+    -- unsaved file. One that comes all the same gets its first choice.
     vim.fn.confirm = function() return 1 end
     function _G.wins()
       local w = vim.tbl_filter(function(win) return vim.api.nvim_win_get_config(win).relative == '' end,
@@ -151,8 +152,9 @@ end
 local function go(name) child.lua('vim.api.nvim_set_current_win(wins()[...])', { name }) end
 
 -- What the user does once the review is open in the current tab of the
--- child, and what they see; then the agent's log, read in order.
-local function review(top, log)
+-- child, and what they see; then the agent's log, read in order. The review
+-- is finished with the `final` comment, when there is one.
+local function review(top, log, final)
   poll(log, "start's lines", function() return read_log(log):find('\nNEXT ', 1, true) ~= nil end)
   local id = read_log(log):match('^SESSION (%S+)\n')
   local dir = top .. '/.agent-review/' .. id
@@ -197,6 +199,8 @@ local function review(top, log)
   end)
   go('new')
   child.type_keys(',f')
+  if final then child.type_keys(final) end
+  child.type_keys('<C-s>')
   poll(log, 'the end of the agent script', function() return read_log(log):find('\nDONE\n', 1, true) ~= nil end)
 
   local said = {}
@@ -205,7 +209,7 @@ local function review(top, log)
     if word == 'OPEN' or word == 'OPENED' or word == 'AGAIN' or word == 'DONE' or word == 'FILE' then
       table.insert(said, word)
     elseif word == 'EVENT' or word == 'COMMENTS' or word == 'REPLIED' or word == 'STATE' or word == 'UNANSWERED'
-      or word == 'UNEXPECTED' then
+      or word == 'UNEXPECTED' or word == 'FINAL' then
       table.insert(said, line)
     end
   end
@@ -239,6 +243,20 @@ T['the agent in a terminal of its own: the review opens from the OPEN line'] = f
   start_child()
   open_line(log)
   eq(review(top, log), vim.list_extend({ 'OPEN' }, AFTER))
+  eq(agent:wait(5000).code, 0)
+end
+
+T['a final comment written when finishing reaches the agent'] = function()
+  local top, log = repo()
+  local agent = vim.system({ 'sh', AGENT, H.tool, log }, {
+    cwd = top, detach = true, clear_env = true, env = require('agent_review.process_env').exact(H.env()),
+  })
+  ends_with_case(agent.pid)
+  start_child()
+  open_line(log)
+  local after = vim.list_slice(AFTER, 1, #AFTER - 1)
+  vim.list_extend(after, { 'FILE', 'FINAL Looks good, commit it.', 'DONE' })
+  eq(review(top, log, 'Looks good, commit it.'), vim.list_extend({ 'OPEN' }, after))
   eq(agent:wait(5000).code, 0)
 end
 

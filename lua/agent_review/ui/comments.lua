@@ -237,13 +237,129 @@ function M.input(opts)
   return state
 end
 
+-- The text of the final comment window `state`, or nil when it holds nothing
+-- but blanks.
+local function final_text(state)
+  local lines = vim.api.nvim_buf_get_lines(state.buf, 0, -1, false)
+  while #lines > 0 and not lines[#lines]:find('%S') do table.remove(lines) end
+  local text = table.concat(lines, '\n')
+  return text:find('%S') and text or nil
+end
+
+-- Finishes the review from the final comment window `state`: closes it when
+-- the finish is done, and leaves it open with its text when it is refused.
+local function final_save(state)
+  if state.done or state.saving then return end
+  state.saving = true
+  -- A save that throws leaves the window to be left or cancelled.
+  local called, ok = pcall(state.opts.save, final_text(state))
+  state.saving = false
+  if not called then error(ok, 0) end
+  if ok then
+    state.done = true
+    vim.schedule(function() close(state) end)
+  end
+end
+
+-- Closes the final comment window `state` without finishing: saving it
+-- finishes the review, which cannot be undone, so leaving it does not. Its
+-- text goes to the unnamed register.
+local function final_leave(state)
+  if state.done or state.saving then return end
+  state.done = true
+  local text = final_text(state)
+  if text then
+    vim.fn.setreg('"', text)
+    vim.notify('agent-review: nothing was finished; the final comment is in the unnamed register',
+      vim.log.levels.WARN)
+  end
+  vim.schedule(function() close(state) end)
+end
+
+-- Opens the final comment window in `buf`, the review's buffer for it, in the
+-- middle of the editor. Saving it calls `save(text)`, `text` nil when the
+-- window holds nothing but blanks, which finishes the review and returns
+-- true, or returns nil after saying why not. Returns the state of the window.
+function M.final(opts)
+  if open then close(open) end
+  local buf = opts.buf
+  vim.bo[buf].buftype = 'acwrite'
+  vim.bo[buf].bufhidden = 'hide'
+  vim.bo[buf].swapfile = false
+  local undo = vim.bo[buf].undolevels
+  vim.bo[buf].undolevels = -1
+  local set, err = pcall(vim.api.nvim_buf_set_lines, buf, 0, -1, false, {})
+  vim.bo[buf].undolevels = undo
+  if not set then error(err, 0) end
+  vim.bo[buf].modified = false
+  if vim.bo[buf].filetype ~= 'markdown' then vim.bo[buf].filetype = 'markdown' end
+  local state = {
+    buf = buf, opts = opts, final = true, max = config.get('float_max_height'),
+    start = vim.api.nvim_buf_get_lines(buf, 0, -1, false),
+  }
+  local cancel
+  for _, key in ipairs(config.keys('input')) do
+    if key.action == 'cancel' and vim.tbl_contains(key.modes, 'n') then cancel = cancel or key.lhs end
+  end
+  local width = math.max(1, math.min(math.max(40, math.floor(vim.o.columns * 2 / 3)), 100, vim.o.columns - 2))
+  state.win = vim.api.nvim_open_win(buf, true, {
+    relative = 'editor', width = width, height = 3,
+    row = math.max(0, math.floor((vim.o.lines - 3) / 2) - 1), col = math.floor((vim.o.columns - width) / 2),
+    style = 'minimal', border = 'rounded',
+    title = ' Finish the review · final comment, optional ', title_pos = 'left',
+    footer = ' :w finish' .. (cancel and (' · %s cancel'):format(cancel) or '') .. ' ', footer_pos = 'right',
+  })
+  vim.wo[state.win][0].wrap = true
+  vim.wo[state.win][0].linebreak = true
+  open = state
+  state.group = vim.api.nvim_create_augroup('agent_review_comment', {})
+  -- With the flag on, :q and :qa are refused while the window is open; so
+  -- :x and ZZ write nothing, and leave it.
+  vim.api.nvim_create_autocmd({ 'TextChanged', 'TextChangedI' }, { group = state.group, buffer = buf, callback = function()
+    vim.bo[buf].modified = false
+    fit(state)
+  end })
+  vim.api.nvim_create_autocmd('BufWriteCmd', { group = state.group, buffer = buf, callback = function()
+    final_save(state)
+  end })
+  vim.api.nvim_create_autocmd('WinLeave', { group = state.group, buffer = buf, callback = function()
+    final_leave(state)
+  end })
+  local actions = {
+    save = function() final_save(state) end,
+    cancel = function()
+      if typed(state) and vim.fn.confirm('Throw away this comment?', '&Yes\n&No', 2) ~= 1 then return end
+      state.done = true
+      close(state)
+    end,
+  }
+  for _, map in ipairs(mapped[buf] or {}) do pcall(vim.api.nvim_buf_del_keymap, buf, map[1], map[2]) end
+  mapped[buf] = {}
+  for _, key in ipairs(config.keys('input')) do
+    if actions[key.action] then
+      local ok, map_err = pcall(vim.keymap.set, key.modes, key.lhs, actions[key.action],
+        { buffer = buf, nowait = true, desc = key.desc })
+      if ok then
+        for _, mode in ipairs(key.modes) do table.insert(mapped[buf], { mode, key.lhs }) end
+      elseif not told[key.lhs] then
+        told[key.lhs] = true
+        say(('keys.input.%s: %s'):format(key.action, sides.printable(tostring(map_err))))
+      end
+    end
+  end
+  fit(state)
+  vim.cmd('startinsert')
+  return state
+end
+
 -- The window open now, or nil.
 function M.current() return open end
 
 -- Saves the text of the window open, as Neovim leaves: :qa closes it without
--- leaving it.
+-- leaving it. The final comment window is not saved: that would finish the
+-- review.
 function M.leave()
-  if open and not open.done then
+  if open and not open.done and not open.final then
     save(open, true)
     open.done = true
   end
