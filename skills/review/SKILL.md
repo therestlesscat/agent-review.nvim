@@ -30,7 +30,10 @@ of this step.
 
 ## 2. Read what it printed
 
-- Exit 0, `SESSION`: a new review. Go to step 3.
+- Exit 0, `SESSION`: a new review. Go to step 3. A `CLOSED` line after
+  `NEXT` names, by its id, an earlier review that held nothing to send or
+  answer and that no Neovim had open; this start closed it. Tell the user in
+  one line.
 - Exit 2, `NO CHANGES`: tell the user there is nothing to review, and stop.
 - Exit 3, `OPEN SESSION`: a review is still open. Tell the user its `MODE`,
   its `DRAFTS` (comments not sent yet) and its `UNANSWERED` comments, and ask:
@@ -78,8 +81,9 @@ Act on its first line:
 - `EVENT superseded`: another wait took over. If you started it yourself, go on
   with that one; otherwise stop, and tell the user another agent took the
   review over.
-- `EVENT closed`: the review was replaced by a newer one. Stop, and tell the
-  user.
+- `EVENT closed`: the review was replaced by a newer one. If the `CLOSED`
+  line of your own latest start named this review, go on with the new
+  review's wait. Otherwise stop, and tell the user.
 - `EVENT finish`: the user finished the review. Say in a few lines what you
   did, and stop.
 - Exit 1: show the user the error, and stop.

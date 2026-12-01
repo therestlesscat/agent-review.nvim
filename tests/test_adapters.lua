@@ -172,6 +172,7 @@ end
 local KEYWORDS = {
   'NO CHANGES', 'OPEN SESSION', 'MODE', 'DRAFTS', 'UNANSWERED', 'OPEN', 'OPENED', 'NEXT', 'SESSION',
   'EVENT batch', 'FILE', 'COMMENTS', 'AGAIN', 'EVENT none', 'EVENT superseded', 'EVENT closed', 'EVENT finish',
+  'CLOSED',
 }
 
 -- The source of what the tool prints, cli.lua and wait.lua, without the

@@ -191,6 +191,37 @@ local function open_block(dir, id, top)
   return reasons
 end
 
+-- How long a lock still counts as held after it was last renewed. Its holder
+-- renews it once it is a minute old: a wait each second, a Neovim every 30
+-- seconds, so a live holder's lock is at most about 90 seconds old.
+local HELD_SECONDS = 150
+
+-- Whether the Neovim lock at `path` is held: there, not given up, and renewed
+-- lately. Its process id is not read: in a sandbox, process ids are the
+-- sandbox's own. A lock that cannot be read holds nothing, as it stops
+-- nothing else.
+local function held(path)
+  local owner = require('agent_review.files').lock_owner(path)
+  return owner ~= nil and not owner.released and os.time() - owner.time < HELD_SECONDS
+end
+
+-- Whether replacing the open review in `dir` loses nothing: no draft, no
+-- comment waiting for a reply or left marked sent by a Send cut short, and no
+-- Neovim holding its lock. The agent's wait holds nothing the user wrote, so
+-- its lock is not read. False when any of it cannot be read.
+local function idle(dir)
+  if not require('agent_review.session').load(dir) then return false end
+  local drafts, unanswered = summary(dir)
+  if not drafts or drafts > 0 or #unanswered > 0 then return false end
+  local sent = require('agent_review.batch').sent_in(dir)
+  local data = require('agent_review.store').load(dir)
+  if not sent or not data then return false end
+  for _, comment in ipairs(data.comments) do
+    if comment.state == 'sent' and not vim.list_contains(sent, comment.batch) then return false end
+  end
+  return not held(dir .. '/nvim.lock')
+end
+
 commands.start = function(args)
   local opts, err = parse(args, {
     ['--staged'] = 'flag', ['--base'] = 'value', ['--replace'] = 'flag', ['--repo'] = 'value',
@@ -211,12 +242,17 @@ commands.start = function(args)
   states, err = session.states(top)
   if not states then return fail(err) end
   -- The folders that --replace closes: the open reviews, and those whose
-  -- state is unknown, which may be open.
-  local replaces, unknown, damaged, found_open = {}, {}, {}, 0
+  -- state is unknown, which may be open. An open review that loses nothing
+  -- by it is closed without asking, and named after NEXT.
+  local replaces, unknown, damaged, found_open, emptied = {}, {}, {}, 0, {}
   for _, s in ipairs(states) do
     if s.state == 'open' and not opts['--replace'] then
-      vim.list_extend(damaged, open_block(s.dir, s.id, top))
-      found_open = found_open + 1
+      if idle(s.dir) then
+        table.insert(emptied, s.id)
+      else
+        vim.list_extend(damaged, open_block(s.dir, s.id, top))
+        found_open = found_open + 1
+      end
     end
     if not s.state then table.insert(unknown, s.error) end
     if not s.state or s.state == 'open' then table.insert(replaces, s.dir) end
@@ -225,8 +261,9 @@ commands.start = function(args)
     for _, message in ipairs(damaged) do fail(message) end
     for _, message in ipairs(unknown) do fail(message) end
     -- --replace closes every open review too, which the sentence says when
-    -- there is another to close.
-    if (damaged[1] or unknown[1]) and found_open + #unknown > 1 and found_open > 0 then
+    -- there is another to close, named or not.
+    local open = found_open + #emptied
+    if (damaged[1] or unknown[1]) and open + #unknown > 1 and open > 0 then
       fail(ASK_ALL)
     elseif damaged[1] or unknown[1] then
       fail(ASK_ONE)
@@ -265,6 +302,7 @@ commands.start = function(args)
     say('OPEN %s', open_command(id, top))
   end
   say('NEXT %s', next_command(id, top))
+  for _, old in ipairs(emptied) do say('CLOSED %s', old) end
   return 0
 end
 

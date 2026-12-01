@@ -465,7 +465,12 @@ T['the command']['NEXT of a review still open runs as printed, from any folder']
   local top = vim.uv.fs_realpath(H.tmpdir()) .. "/it's a"
   assert(vim.uv.fs_rename(H.repo(), top))
   H.write(top .. '/a.txt', 'one\n')
-  tool(top, 'start')
+  local id = select(2, tool(top, 'start')):match('^SESSION (%S+)\n')
+  -- A draft keeps it open: start would close a review that holds nothing.
+  assert(require('agent_review.store').add(top .. '/.agent-review/' .. id, {
+    kind = 'change', side = 'new', path = 'a.txt', line = 1, line_end = 1,
+    anchor = { before = {}, lines = { 'one' }, after = {} }, body = 'Why?',
+  }))
   local res = H.run({ H.tool, 'start' }, { cwd = top })
   eq(res.code, 3)
   local next_line = res.stdout:match('\nNEXT ([^\n]*)\n$')

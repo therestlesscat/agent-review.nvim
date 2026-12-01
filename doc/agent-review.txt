@@ -309,14 +309,22 @@ agent-review start [--staged | --base <ref>] [--replace] [--repo <path>]
                             the agent runs in; or else:
         OPEN <command>      the command that opens it, for the user
         NEXT <command>      the wait command for the agent to run
-    With no change to review it prints NO CHANGES and exits 2. When another
-    review is open, it starts none: for each open review it prints
-    OPEN SESSION <id>, its MODE, DRAFTS <n> (drafts not sent yet),
+        CLOSED <id>         an earlier open review this start closed, one
+                            line each
+    With no change to review it prints NO CHANGES and exits 2.
+    An open review that would lose nothing by being replaced is closed by
+    the new review's start and named on a CLOSED line: it has no draft, no
+    comment without a reply, no comment left sent by a Send cut short, and
+    no Neovim lock that is not given up and was renewed in the last 150
+    seconds. A Neovim that closed the review's tab gave its lock up. When
+    any other review is open, it starts none: for each such review it
+    prints OPEN SESSION <id>, its MODE, DRAFTS <n> (drafts not sent yet),
     UNANSWERED <ids> (sent and with no reply, or "none"), OPEN and NEXT,
     and exits 3. When a review's state cannot be read, it starts none,
-    says why on standard error, and exits 1. `--replace` closes every open
-    review, and every one whose state cannot be read, and starts a new
-    one.
+    says why on standard error, and exits 1. A start that starts none
+    closes none, not even a review that would lose nothing. `--replace`
+    closes every open review, and every one whose state cannot be read,
+    starts a new one, and prints no CLOSED line.
 
 agent-review list [--repo <path>]                    *agent-review-tool-list*
     Prints one line per review of the repository, newest first:

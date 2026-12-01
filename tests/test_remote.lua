@@ -73,6 +73,11 @@ T['the OPEN line of a review still open opens it from any folder'] = function()
   local top = repo_named("it's a")
   local _, out = start(top)
   local id = out[1]:match('^SESSION (%S+)$')
+  -- A draft keeps it open: start would close a review that holds nothing.
+  assert(require('agent_review.store').add(top .. '/.agent-review/' .. id, {
+    kind = 'change', side = 'new', path = 'a.txt', line = 1, line_end = 1,
+    anchor = { before = {}, lines = { 'two' }, after = {} }, body = 'Why?',
+  }))
   local res = H.run({ H.tool, 'start' }, { cwd = top })
   local lines = vim.split(res.stdout, '\n', { trimempty = true })
   eq({ res.code, lines[1], lines[5]:match('^OPEN ') ~= nil }, { 3, 'OPEN SESSION ' .. id, true })

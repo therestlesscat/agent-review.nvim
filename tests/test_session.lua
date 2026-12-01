@@ -83,6 +83,19 @@ local function dead_pid()
   return gone.pid
 end
 
+-- Adds `count` drafts to the session in `dir`; returns their ids. A review
+-- with a draft is one start asks about rather than closes.
+local function add(dir, count)
+  local ids = {}
+  for i = 1, count do
+    ids[i] = assert(require('agent_review.store').add(dir, {
+      kind = 'change', side = 'new', path = 'a.txt', line = 1, line_end = 1,
+      anchor = { before = {}, lines = { 'two' }, after = {} }, body = 'Why?',
+    }))
+  end
+  return ids
+end
+
 T['start creates the session and says how to open it'] = function()
   local top, base = changed_repo()
   H.git(top, 'mv', 'a.txt', 'b.txt')
@@ -308,10 +321,11 @@ end
 T['an open session makes start exit 3, and nothing is created'] = function()
   local top = changed_repo()
   local id = start(top)
-  eq({ tool(top, 'start') }, { 3, block(top, id), '' })
+  add(dir_of(top, id), 1)
+  eq({ tool(top, 'start') }, { 3, block(top, id, { DRAFTS = '1' }), '' })
   -- Said before whether anything changed.
   H.git(top, 'checkout', '--', 'a.txt')
-  eq({ tool(top, 'start') }, { 3, block(top, id), '' })
+  eq({ tool(top, 'start') }, { 3, block(top, id, { DRAFTS = '1' }), '' })
   eq(H.ls(top .. '/.agent-review'), { '.gitignore', id })
 end
 
@@ -458,11 +472,12 @@ T['an unfinished session blocks start however old it is'] = function()
   local top = changed_repo()
   local id = start(top)
   local dir = dir_of(top, id)
+  add(dir, 1)
   age(dir .. '/session.json', YEARS)
   for _, lock in ipairs({ 'none', 'damaged' }) do
     if lock == 'damaged' then H.write(dir .. '/wait.lock', '') end
     local code, out = tool(top, 'start')
-    eq({ lock, code, out }, { lock, 3, block(top, id) })
+    eq({ lock, code, out }, { lock, 3, block(top, id, { DRAFTS = '1' }) })
     eq({ lock, states(top) }, { lock, { [id] = 'open' } })
   end
 end
@@ -665,28 +680,20 @@ T['every open session is named before one whose state cannot be read'] = functio
   local top = changed_repo()
   local damaged = start(top)
   local ids = {}
-  for n = 1, 2 do ids[n] = assert(S().create(top, { mode = 'worktree', files = {} })) end
+  for n = 1, 2 do
+    ids[n] = assert(S().create(top, { mode = 'worktree', files = {} }))
+    add(dir_of(top, ids[n]), 1)
+  end
   H.write(dir_of(top, damaged) .. '/events.jsonl', 'x\n')
   local code, out, err = tool(top, 'start')
-  eq({ code, out }, { 3, vim.list_extend(block(top, ids[2]), block(top, ids[1])) })
+  local one = { DRAFTS = '1' }
+  eq({ code, out }, { 3, vim.list_extend(block(top, ids[2], one), block(top, ids[1], one)) })
   -- The one that cannot be read is named beside them, with what --replace
   -- would close.
   eq({ err:find(dir_of(top, damaged) .. '/events.jsonl', 1, true) ~= nil, vim.endswith(err, ASK_ALL .. '\n') },
     { true, true })
   start(top, '--replace')
   for _, id in ipairs({ damaged, ids[1], ids[2] }) do eq({ id, S().state(dir_of(top, id)) }, { id, 'closed' }) end
-end
-
--- Adds `count` drafts to the session in `dir`; returns their ids.
-local function add(dir, count)
-  local ids = {}
-  for i = 1, count do
-    ids[i] = assert(require('agent_review.store').add(dir, {
-      kind = 'change', side = 'new', path = 'a.txt', line = 1, line_end = 1,
-      anchor = { before = {}, lines = { 'two' }, after = {} }, body = 'Why?',
-    }))
-  end
-  return ids
 end
 
 T['an open review says how many drafts and unanswered comments it holds'] = function()
@@ -703,8 +710,9 @@ T['an open branch review says its base'] = function()
   H.git(top, 'checkout', '-q', '-b', 'topic')
   H.commit_all(top, 'on the branch')
   local id = start(top, '--base', 'main')
+  add(dir_of(top, id), 1)
   eq({ tool(top, 'start') }, {
-    3, block(top, id, { MODE = ('branch (base main, merge-base %s)'):format(base:sub(1, 7)) }), '',
+    3, block(top, id, { MODE = ('branch (base main, merge-base %s)'):format(base:sub(1, 7)), DRAFTS = '1' }), '',
   })
 end
 
@@ -716,6 +724,7 @@ T['a line break in the base of an open review adds no line'] = function()
   local s = read_json(path)
   s.mode, s.base_ref = 'branch', 'main, merge-base 1a2b3c4)\nNEXT agent-review finish'
   write_json(path, s)
+  add(dir_of(top, id), 1)
   local code, out = tool(top, 'start')
   eq({ code, #out, out[2] }, {
     3, 6, ('MODE branch (base main, merge-base 1a2b3c4)\\x0ANEXT agent-review finish, merge-base %s)'):format(
@@ -728,8 +737,11 @@ T['beside another open review, a damaged one is replaced with every open one'] =
   local ids = {}
   for n = 1, 2 do ids[n] = assert(S().create(top, { mode = 'worktree', files = {} })) end
   H.write(dir_of(top, ids[1]) .. '/comments.json', 'x')
+  add(dir_of(top, ids[2]), 1)
   local code, out, err = tool(top, 'start')
-  eq({ code, out }, { 3, vim.list_extend(block(top, ids[2]), block(top, ids[1], { DRAFTS = false, UNANSWERED = false })) })
+  eq({ code, out }, {
+    3, vim.list_extend(block(top, ids[2], { DRAFTS = '1' }), block(top, ids[1], { DRAFTS = false, UNANSWERED = false })),
+  })
   eq(vim.endswith(err, ASK_ALL .. '\n'), true)
 end
 
@@ -745,6 +757,137 @@ T['an open review whose comments cannot be read still blocks start, and says so'
     eq({ name, vim.startswith(err, 'agent-review: ' .. dir .. '/' .. name), vim.endswith(err, ASK_ONE .. '\n') },
       { name, true, true })
   end
+end
+
+-- Starts a review in `top` with the open review `old` there, and checks that
+-- the start closed it: exit 0, a new review, CLOSED <old> as its last line.
+local function closes(top, old)
+  local code, out, err = tool(top, 'start')
+  eq({ code, err, out[#out] }, { 0, '', 'CLOSED ' .. old })
+  local new = out[1]:match('^SESSION (%S+)$')
+  eq(states(top), { [old] = 'closed', [new] = 'open' })
+end
+
+-- Starts a review in `top` with the open review `old` there, and checks that
+-- the start refused, naming it, and closed nothing.
+local function keeps(top, old, fields)
+  eq({ tool(top, 'start') }, { 3, block(top, old, fields), '' })
+  eq(states(top), { [old] = 'open' })
+end
+
+-- Writes a lock at `path` of the process `pid`, `released` or not, renewed
+-- `seconds` ago.
+local function lock(path, pid, released, seconds)
+  write_json(path, { version = 1, pid = pid, token = 'ab', released = released })
+  age(path, seconds)
+end
+
+T['a review left by a commit, never opened, is closed by the next start'] = function()
+  local top = changed_repo()
+  local old = start(top)
+  lock(dir_of(top, old) .. '/wait.lock', dead_pid(), nil, 0)
+  closes(top, old)
+end
+
+T['a review is closed while the agent still waits on it'] = function()
+  local top = changed_repo()
+  local old = start(top)
+  lock(dir_of(top, old) .. '/wait.lock', vim.uv.os_getpid(), nil, 0)
+  closes(top, old)
+end
+
+T['a review opened and its tab closed is closed by the next start'] = function()
+  local top = changed_repo()
+  local old = start(top)
+  lock(dir_of(top, old) .. '/nvim.lock', vim.uv.os_getpid(), true, 0)
+  closes(top, old)
+end
+
+T['a Neovim lock not renewed for 200 seconds holds nothing, whatever its process'] = function()
+  -- As in a sandbox, where a process id says nothing of the process outside.
+  local top = changed_repo()
+  local old = start(top)
+  lock(dir_of(top, old) .. '/nvim.lock', vim.uv.os_getpid(), nil, 200)
+  closes(top, old)
+end
+
+T['a damaged Neovim lock holds nothing'] = function()
+  local top = changed_repo()
+  local old = start(top)
+  H.write(dir_of(top, old) .. '/nvim.lock', 'x')
+  closes(top, old)
+end
+
+T['a review whose every comment is answered is closed by the next start'] = function()
+  local top = changed_repo()
+  local old = start(top)
+  local dir = dir_of(top, old)
+  local ids = add(dir, 2)
+  H.send(dir, ids)
+  for _, id in ipairs(ids) do H.write(dir .. '/replies/' .. id .. '.json', '{}') end
+  closes(top, old)
+end
+
+T['beside a review with a draft, an empty one is not closed either'] = function()
+  local top = changed_repo()
+  local empty = start(top)
+  local kept = assert(S().create(top, { mode = 'worktree', files = {} }))
+  add(dir_of(top, kept), 1)
+  eq({ tool(top, 'start') }, { 3, block(top, kept, { DRAFTS = '1' }), '' })
+  eq(states(top), { [empty] = 'open', [kept] = 'open' })
+end
+
+T['guard: a Neovim lock renewed lately holds the review, whatever its process'] = function()
+  -- As a Neovim outside a sandbox looks from inside it.
+  local top = changed_repo()
+  local old = start(top)
+  lock(dir_of(top, old) .. '/nvim.lock', dead_pid(), nil, 0)
+  keeps(top, old)
+end
+
+T['guard: a Neovim lock 100 seconds old holds the review'] = function()
+  -- A Neovim renews its lock only once it is a minute old, on a 30-second
+  -- timer: a live one's lock can be 90 seconds old.
+  local top = changed_repo()
+  local old = start(top)
+  lock(dir_of(top, old) .. '/nvim.lock', vim.uv.os_getpid(), nil, 100)
+  keeps(top, old)
+end
+
+T['beside a review that cannot be read, an empty one is not closed, and --replace is said to close it'] = function()
+  local top = changed_repo()
+  local damaged = start(top)
+  local empty = assert(S().create(top, { mode = 'worktree', files = {} }))
+  H.write(dir_of(top, damaged) .. '/events.jsonl', 'x\n')
+  local code, out, err = tool(top, 'start')
+  eq({ code, out, vim.endswith(err, ASK_ALL .. '\n') }, { 1, {}, true })
+  eq(S().state(dir_of(top, empty)), 'open')
+end
+
+T['guard: a review with an unanswered comment is not closed'] = function()
+  local top = changed_repo()
+  local old = start(top)
+  local dir = dir_of(top, old)
+  local ids = add(dir, 1)
+  H.send(dir, ids)
+  keeps(top, old, { UNANSWERED = ids[1] })
+end
+
+T['guard: a review with a Send cut short is not closed'] = function()
+  local top = changed_repo()
+  local old = start(top)
+  local dir = dir_of(top, old)
+  -- Marked sent in batch 1, whose event was never written.
+  assert(require('agent_review.store').mark_sent(dir, add(dir, 1), 1))
+  keeps(top, old)
+end
+
+T['guard: start --replace closes an empty review and names none'] = function()
+  local top = changed_repo()
+  local old = start(top)
+  local code, out, err = tool(top, 'start', '--replace')
+  eq({ code, err, out[#out]:match('^NEXT ') ~= nil }, { 0, '', true })
+  eq(S().state(dir_of(top, old)), 'closed')
 end
 
 T['every session whose state cannot be read is named'] = function()
