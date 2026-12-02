@@ -51,13 +51,20 @@ end
 -- error text and the exit code (-1 when git could not start or was killed).
 -- Output is read as bytes, not text, so file contents keep their line
 -- endings.
-local function git(top, args)
-  local ok, job = pcall(vim.system, git_cmd(top, args), { env = git_env(), clear_env = true })
+-- `wait`, when given, waits first, as the spinner of :AgentReview open does:
+-- wait(done) returns once done() is true, or returns true when Ctrl-C ended
+-- it. Then the job is waited for as without it.
+local function git(top, args, wait)
+  local done = false
+  local ok, job = pcall(vim.system, git_cmd(top, args), { env = git_env(), clear_env = true },
+    wait and function() done = true end or nil)
   if not ok then
     local msg = tostring(job)
     if msg:find('ENOENT', 1, true) then return nil, 'git not found on PATH', -1 end
     return nil, 'could not start git: ' .. msg, -1
   end
+  -- Ctrl-C ends the job, as it does without `wait`.
+  if wait and wait(function() return done end) and not job:is_closing() then job:kill(9) end
   local res = job:wait()
   -- vim.system reports a process killed by a signal with code 0.
   if res.signal and res.signal ~= 0 then
@@ -272,7 +279,7 @@ end
 --   note      'submodule', 'nested repository' or, in staged mode,
 --             'merge conflict' for rows shown without a diff, else nil
 -- Returns nil and git's message if git fails.
-function M.changed_files(top, mode, base)
+function M.changed_files(top, mode, base, wait)
   local tree, err = base, nil
   if not tree then
     tree, err = M.empty_tree(top)
@@ -282,11 +289,11 @@ function M.changed_files(top, mode, base)
   -- --raw gives the status, the file modes and the full ids; the mode tells
   -- a submodule.
   local raw
-  raw, err = git(top, diff_args(mode, tree, { '--raw', '-z', '--no-abbrev', '--find-renames' }))
+  raw, err = git(top, diff_args(mode, tree, { '--raw', '-z', '--no-abbrev', '--find-renames' }), wait)
   if not raw then return nil, err end
   -- --numstat prints '-' for the line counts of a binary file.
   local numstat
-  numstat, err = git(top, diff_args(mode, tree, { '--numstat', '-z', '--find-renames' }))
+  numstat, err = git(top, diff_args(mode, tree, { '--numstat', '-z', '--find-renames' }), wait)
   if not numstat then return nil, err end
 
   local by_path, order, suspects = {}, {}, {}
@@ -371,7 +378,7 @@ function M.changed_files(top, mode, base)
     local others
     others, err = git(top, {
       'ls-files', '--others', '--exclude-standard', '--exclude=/.agent-review/', '-z',
-    })
+    }, wait)
     if not others then return nil, err end
     for _, path in ipairs(fields(others)) do
       local nested = path:sub(-1) == '/'

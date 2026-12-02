@@ -3,6 +3,7 @@ local git = require('agent_review.git')
 local layout = require('agent_review.ui.layout')
 local session = require('agent_review.session')
 local sides = require('agent_review.ui.sides')
+local spinner = require('agent_review.ui.spinner')
 
 local M = {}
 
@@ -41,20 +42,38 @@ end
 
 -- Opens the review `id` of the repository at `repo`, or the newest open one of
 -- the repository of the current folder. Returns true, or nil and the reason.
-local function open(id, repo, force, quiet)
+local function open(id, repo, force, quiet, wait)
   -- Full, so that a ~ is a home folder.
   local top, err = git.toplevel(repo and vim.fn.fnamemodify(repo, ':p') or vim.fn.getcwd())
   if not top then return nil, err end
   local dir
   if id then dir, err = session.resolve(top, id) else dir, err = session.newest_open(top) end
   if not dir then return nil, err end
-  return layout.open(top, dir, force, quiet)
+  return layout.open(top, dir, force, quiet, wait)
 end
 
 local function run(args, bang)
   local words, err = M.parse(args, bang)
   if not words then return nil, err end
-  if words.action == 'open' then return open(words.id, words.repo, words.force) end
+  if words.action == 'open' then
+    -- At startup (nvim -c), as before: a wait that draws would also run the
+    -- work Neovim's start has queued, in the middle of the open.
+    if vim.v.vim_did_enter == 0 then return open(words.id, words.repo, words.force) end
+    local tab = vim.api.nvim_get_current_tabpage()
+    local loading = spinner.start(('agent-review: opening %s'):format(
+      words.id and 'review ' .. words.id or 'the newest open review'), 100)
+    local called, ok, why = pcall(open, words.id, words.repo, words.force, true, loading.wait)
+    loading.stop()
+    if not called then error(ok, 0) end
+    -- After the line is cleared, so that it stays; only for a tab this open
+    -- made, as the notice of one that was open already was given.
+    local review = layout.current()
+    if review and review.tab ~= tab and review.notice then
+      vim.notify('agent-review: ' .. review.notice, vim.log.levels.WARN)
+      review.notice = nil
+    end
+    return ok, why
+  end
   local review = layout.current()
   if not review then return nil, 'no review in this tab' end
   if words.action == 'refresh' then return layout.refresh(review) end

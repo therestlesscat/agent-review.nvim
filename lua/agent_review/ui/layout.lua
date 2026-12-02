@@ -86,6 +86,9 @@ end
 -- The review of the current tab, or nil.
 function M.current() return reviews[vim.api.nvim_get_current_tabpage()] end
 
+-- The folders of the reviews whose file list is being read, by open.
+local opening = {}
+
 -- Why the review in `dir` cannot be written by its state; nil when it can.
 local function over(dir)
   local state, err = session.state(dir)
@@ -1758,7 +1761,7 @@ end
 -- its own, or goes to its tab. Returns true, or nil and the reason. When the
 -- review opens in a new tab, `review.notice` holds what version_notice says,
 -- and unless `quiet` it is shown.
-function M.open(top, dir, force, quiet)
+function M.open(top, dir, force, quiet, wait)
   -- Neovim makes no tab and deletes no buffer there.
   if vim.fn.getcmdwintype() ~= '' then return nil, 'close the command-line window first' end
   for tab, review in pairs(reviews) do
@@ -1787,8 +1790,14 @@ function M.open(top, dir, force, quiet)
   local replies_at = watch.signature(dir .. '/replies')
   local index = data.mode == 'staged' and git.index_path(top) or nil
   local index_at = index and watch.signature(index)
-  local rows
-  rows, err = git.changed_files(top, data.mode, data.base_commit)
+  -- While `wait` waits, Neovim runs other work, such as a request to open
+  -- this review from the agent's terminal.
+  if opening[dir] then return nil, 'the review is being opened' end
+  opening[dir] = true
+  local called, rows
+  called, rows, err = pcall(git.changed_files, top, data.mode, data.base_commit, wait)
+  opening[dir] = nil
+  if not called then error(rows, 0) end
   if not rows then return nil, err end
   local review = {
     top = top, dir = dir, id = vim.fs.basename(dir), session = data, rows = rows,

@@ -38,6 +38,26 @@ T['working tree: a staged change, an unstaged change and an untracked file'] = f
   eq(rows(top, 'worktree', head(top)), { 'A new.txt', 'M staged.txt', 'M unstaged.txt' })
 end
 
+T['a wait given to the listing waits for each of its three commands; after Ctrl-C git is stopped'] = function()
+  local top = H.repo()
+  H.write(top .. '/tracked.txt', 'one\n')
+  H.commit_all(top)
+  H.write(top .. '/tracked.txt', 'two\n')
+  H.write(top .. '/new.txt', 'new\n')
+  local base = head(top)
+  local calls = 0
+  local function wait(done)
+    calls = calls + 1
+    vim.wait(5000, done, 10)
+  end
+  eq(G().changed_files(top, 'worktree', base, wait), G().changed_files(top, 'worktree', base))
+  -- git diff --raw, git diff --numstat, git ls-files --others.
+  eq(calls, 3)
+  -- As after Ctrl-C: the wait returns true at once, while git runs.
+  eq({ G().changed_files(top, 'worktree', base, function() return true end) },
+    { nil, 'git was killed by signal 9' })
+end
+
 T['rows come back sorted by path, tracked and untracked together'] = function()
   local top = H.repo()
   H.write(top .. '/m.txt', 'm\n')
