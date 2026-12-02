@@ -139,13 +139,45 @@ A proposed item says how it passed each.
   exited with status 1 and opened nothing (0.12.5, 2026-12-01). A live check
   there gives the Neovim no socket, and has it quit by itself
   (`vim.defer_fn`, then `qa!`).
-- **Inside a `BufWriteCmd` autocommand, Neovim runs no nested
-  autocommands:** a file written from it skips its own `BufWritePost`. So
-  Finish asks its questions before it opens the final comment window, not
-  in the window's save (run on 0.10.0, 0.11.3 and 0.12.5, 2026-11-30). The
-  same holds for `OptionSet`: a `:diffoff!` run by `check_sides` from
-  `BufEnter` fires none, so a reset that depends on `OptionSet` misses it;
-  only a case that leaves a side by `:edit` showed this (2026-12-01).
+- **Inside an autocommand, Neovim runs no nested autocommands unless it is
+  made `nested`:** inside a `BufWriteCmd` one, a file written skips its own
+  `BufWritePost`. So Finish asks its questions before it opens the final
+  comment window, not in the window's save (run on 0.10.0, 0.11.3 and 0.12.5,
+  2026-11-30). The same holds for `OptionSet`: a `:diffoff!` run by
+  `check_sides` from `BufEnter` fires none, so a reset that depends on
+  `OptionSet` misses it; only a case that leaves a side by `:edit` showed this
+  (2026-12-01). And in `ExitPre`: closing a review's tab there fired no
+  `WinClosed`, so the quit's answer was lost, and closing the comment window
+  fired no `WinLeave`, so its draft went unsaved; the `ExitPre` autocommand is
+  made `nested = true` (#12 commit 3, 2026-12-02).
+- **Called from Lua, `confirm()` throws `Keyboard interrupt` on Ctrl-C, where
+  Esc returns 0** (the bare string, no prefix; in a key's callback, a user
+  command, a scheduled callback and an autocommand; 0.10.0 and 0.12.5,
+  2026-12-02). Every question goes through `question.confirm`
+  (`ui/question.lua`), which reads it as Esc; a new `vim.fn.confirm` call
+  brings #17's traceback back. A test stub that stands in for Ctrl-C throws
+  `error('Keyboard interrupt', 0)`: without level 0, Lua puts the file and
+  line first, and the error reads as another.
+- **On Neovim 0.11 and later, `confirm()` runs scheduled callbacks and timers
+  while it waits for a key; 0.10 runs them after.** After `:tabclose`, each of
+  a review's three `WinClosed` callbacks asked its own close question, nested
+  in the first (depth 3, 0.12.5; 0.10.0 asked once). So a question needs a
+  guard of its own (`review.asking`), and what runs on a timer holds off while
+  it is set. A test stub shows it by waiting in a plain `vim.wait` before it
+  answers; a flag it sets meanwhile is a count, as questions nest.
+- **`ExitPre` fires for `:qa`, `:qa!`, `:wqa` and `:xa`;** with a review's tab
+  open, no quit of one window reaches it. Closing the window the quit was
+  typed in stops the quit, with no message: a plain window is split first, so
+  a copy stays; a floating window typed in is closed (0.10.0 and 0.12.5,
+  2026-12-01 and 02). `:wqa` and `:xa` write after `ExitPre`, so a stopped one
+  has written nothing; `:wq` and `:x` write before it. `:cq` fires only
+  `VimLeavePre`.
+- **A mini.test child stops with `0cquit`, which fires no `ExitPre`.** Once a
+  child has quit by itself, `child.is_running()` still says true and
+  `child.type_keys` raises: a test tells by `vim.fn.jobwait({ child.job.id },
+  ms)[1] == -1`, and types a quit through `pcall`. `type_keys` also raises
+  when the keys set `v:errmsg`, so a stub's error reached by a key fails the
+  test (`deps/mini.test/lua/mini/test.lua`).
 - **`BufModifiedSet` does not fire during `:s`,** so a buffer's modified
   flag cannot be reset between the change and an `:x` on the same command
   line: `:s/a/b/ | x` writes the buffer (measured on 0.10.0 and 0.12.5,
