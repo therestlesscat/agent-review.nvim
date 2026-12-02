@@ -179,8 +179,13 @@ comment of the review in the quickfix list.
     The same as `R` in the file panel.
 
 :AgentReview close                                     *:AgentReview-close*
-    Closes the review's tab. The review stays as it is on disk, and opens
-    again with |:AgentReview-open|. The same as `q` in the file panel.
+    Closes the review's tab. A review that this Neovim can write, one not
+    finished, asks first: Finish finishes it as `<localleader>f` does, and
+    closes the tab once it is finished; Leave open closes the tab, and the
+    agent keeps waiting; Cancel, Enter, Esc and Ctrl-C keep the tab. A
+    review that is finished, replaced, or open in another Neovim closes
+    without asking. The review stays as it is on disk, and opens again with
+    |:AgentReview-open|. The same as `q` in the file panel.
 
 :AgentReview comments                               *:AgentReview-comments*
     Puts every comment of the review in this tab in the quickfix list, by

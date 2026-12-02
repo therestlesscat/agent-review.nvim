@@ -12,6 +12,8 @@ local T = MiniTest.new_set({
   hooks = {
     pre_case = function()
       child.restart({ '--cmd', 'set runtimepath^=' .. vim.fn.fnameescape(H.root) })
+      -- Closing an open review asks whether to finish it.
+      H.leave_open(child)
       child.o.columns, child.o.lines = 160, 30
       child.lua([[
         _G.notes = {}

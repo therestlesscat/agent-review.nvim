@@ -78,6 +78,11 @@ local function close(state)
   -- Deleted, not cleared: the next window makes the group again, with another
   -- id, so a close put off from this one cannot take its autocommands.
   pcall(vim.api.nvim_del_augroup_by_id, state.group)
+  -- Every way out of the final comment window ends here.
+  if state.final and not state.reported then
+    state.reported = true
+    if state.opts.closed then state.opts.closed(state.finished == true) end
+  end
 end
 
 -- Where the lines of the comment of `state` are now, in the side's buffer:
@@ -257,6 +262,7 @@ local function final_save(state)
   if not called then error(ok, 0) end
   if ok then
     state.done = true
+    state.finished = true
     vim.schedule(function() close(state) end)
   end
 end
@@ -279,7 +285,9 @@ end
 -- Opens the final comment window in `buf`, the review's buffer for it, in the
 -- middle of the editor. Saving it calls `save(text)`, `text` nil when the
 -- window holds nothing but blanks, which finishes the review and returns
--- true, or returns nil after saying why not. Returns the state of the window.
+-- true, or returns nil after saying why not. `closed(finished)`, when given,
+-- is called once the window has closed, with whether the review was
+-- finished. Returns the state of the window.
 function M.final(opts)
   if open then close(open) end
   local buf = opts.buf

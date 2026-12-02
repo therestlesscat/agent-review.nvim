@@ -11,6 +11,8 @@ local top, dir
 -- Starts `child` with the plugin, in the repository.
 local function start(child)
   child.restart({ '--cmd', 'set runtimepath^=' .. vim.fn.fnameescape(H.root) })
+  -- Closing an open review asks whether to finish it.
+  H.leave_open(child)
   child.lua([[
     _G.notes = {}
     vim.notify = function(msg) table.insert(_G.notes, msg) end

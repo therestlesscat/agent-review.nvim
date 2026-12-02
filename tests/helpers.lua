@@ -131,6 +131,21 @@ function H.ls(dir)
   return names
 end
 
+-- Makes `child` answer Leave open when closing a review asks whether to
+-- finish it. Any other question goes to the confirm() there is now, so a
+-- test file that answers questions itself calls this after its own.
+function H.leave_open(child)
+  child.lua([[
+    local before = vim.fn.confirm
+    vim.fn.confirm = function(msg, ...)
+      if type(msg) == 'string' and msg:find('is not finished: the agent keeps waiting for it.', 1, true) then
+        return 2
+      end
+      return before(msg, ...)
+    end
+  ]])
+end
+
 -- Sends the drafts `ids` of the session in `dir` as Send does: the batch
 -- files of the next batch, the marks, then its event. A comment marked sent
 -- with no event is a Send cut short, which opening the review repairs.

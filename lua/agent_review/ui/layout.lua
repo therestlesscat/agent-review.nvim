@@ -1352,10 +1352,25 @@ end
 -- window it opens, with what is written there as the final comment for the
 -- agent, if anything. Drafts left are sent first, after the questions of
 -- Send, or dropped with the finish, as the reviewer chooses. Returns nil:
--- nothing is finished yet when it returns.
-function M.finish(review)
-  if review.read_only then return say(('this review is %s; it was not finished'):format(review.read_only)) end
-  if writing() then return say('save or close the comment window first') end
+-- nothing is finished yet when it returns. `done(finished)`, when given, is
+-- called once: when it stops before the window opens, and when the window
+-- closes, with whether the review was finished.
+function M.finish(review, done)
+  local told = false
+  local function stop(finished)
+    if done and not told then
+      told = true
+      done(finished)
+    end
+  end
+  if review.read_only then
+    stop(false)
+    return say(('this review is %s; it was not finished'):format(review.read_only))
+  end
+  if writing() then
+    stop(false)
+    return say('save or close the comment window first')
+  end
   local function check()
     local ok, why = may_write(review)
     if ok then return true end
@@ -1364,12 +1379,30 @@ function M.finish(review)
   -- A repair with nothing to do checks nothing: a review taken over is
   -- refused here, before the reviewer writes in the window.
   local ok, why = check()
-  if not ok then return say(why) end
-  local ready, what = prepare(review, check)
-  if not ready then return nil end
+  if not ok then
+    stop(false)
+    return say(why)
+  end
+  -- Ctrl-C at its questions throws.
+  local called, ready, what = pcall(prepare, review, check)
+  if not called then
+    stop(false)
+    error(ready, 0)
+  end
+  if not ready then return stop(false) end
   local buf, err = float_buf(review, 'final')
-  if not buf then return say(err) end
-  comments.final({ buf = buf, save = function(text) return complete(review, what, check, text) end })
+  if not buf then
+    stop(false)
+    return say(err)
+  end
+  review.final = comments.final({
+    buf = buf,
+    save = function(text) return complete(review, what, check, text) end,
+    closed = function(finished)
+      review.final = nil
+      stop(finished)
+    end,
+  })
   return nil
 end
 
@@ -1401,9 +1434,9 @@ local function forget(review)
   end
 end
 
--- Closes the tab of `review`. The user's buffers stay, with unsaved text.
-function M.close(review)
-  if reviews[review.tab] ~= review then return end
+-- Closes the tab of `review` and forgets it. The user's buffers stay, with
+-- unsaved text.
+local function shut(review)
   if vim.api.nvim_tabpage_is_valid(review.tab) then
     if #vim.api.nvim_list_tabpages() == 1 then vim.cmd('tabnew') end
     -- With '!': 'nohidden' would refuse it while there is unsaved text. The
@@ -1411,6 +1444,35 @@ function M.close(review)
     vim.cmd(('%dtabclose!'):format(vim.api.nvim_tabpage_get_number(review.tab)))
   end
   forget(review)
+end
+
+-- The close question. It ends in a line break, so that noice.nvim draws it
+-- apart from its buttons.
+local UNFINISHED = 'Review %s is not finished: the agent keeps waiting for it.\n'
+
+-- Closes the tab of `review`. A review that can be written asks first:
+-- Finish runs Finish and closes the tab once the review is finished, Leave
+-- open closes it, Cancel (also Enter and Esc) keeps it. `after` is set when
+-- a window of the tab is already gone; such a close asks nothing yet.
+function M.close(review, after)
+  if reviews[review.tab] ~= review or review.asking then return end
+  -- Being finished in its own window, the review is left as that window
+  -- leaves it.
+  if after or (review.final and not review.final.done) then return shut(review) end
+  look(review)
+  if review.read_only then return shut(review) end
+  -- On Neovim 0.11 and later, scheduled work runs while the question waits.
+  review.asking = true
+  local asked, choice = pcall(vim.fn.confirm, UNFINISHED:format(review.id), '&Finish\n&Leave open\n&Cancel', 3)
+  review.asking = false
+  -- Ctrl-C throws where Esc returns 0: both cancel.
+  if not asked then choice = 0 end
+  if reviews[review.tab] ~= review then return end
+  if choice == 2 then return shut(review) end
+  if choice ~= 1 then return end
+  M.finish(review, function(finished)
+    if finished and reviews[review.tab] == review then shut(review) end
+  end)
 end
 
 -- Looks at the lock and the session of every review, says what changed, and
@@ -1663,7 +1725,7 @@ local function watch_windows(review)
     end
     -- Closing the tab within the command that closed the window makes that
     -- command fail.
-    vim.schedule(function() M.close(review) end)
+    vim.schedule(function() M.close(review, true) end)
   end })
   -- A :diffoff typed in a window of the review: Neovim turns 'diff' off
   -- before it turns 'wrap' back on, so diff mode's 'nowrap', put back now,
