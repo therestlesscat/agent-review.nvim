@@ -153,7 +153,15 @@ independently.
   `win_close` (`window.c`), and `find_wininfo` and `get_winopts`
   (`buffer.c`): how diff mode saves and restores `'wrap'`, `closeoff`, and
   which saved window options a file takes in a new window, which the
-  `'wrap'` reset in `lua/agent_review/ui/layout.lua` goes by.
+  `'wrap'` reset in `lua/agent_review/ui/layout.lua` goes by. And from its
+  source of `vim.system`'s `wait` (`lua/vim/_system.lua`): it waits fast
+  only, so no scheduled callback, redraw or request runs while git runs,
+  which the `wait` argument in `lua/agent_review/git.lua` and
+  `lua/agent_review/ui/spinner.lua` go around.
+- **noice.nvim** - <https://github.com/folke/noice.nvim> (Apache-2.0). A
+  Neovim plugin that replaces the message area. Learned from running it:
+  it shows a message in a narrow box and cuts its end, the reason the
+  loading line of `:AgentReview open` draws its mark first.
 - **lazy.nvim** - <https://github.com/folke/lazy.nvim> (Apache-2.0). A
   plugin manager for Neovim. Learned from its source (its docs task,
   `lua/lazy/manage/task/plugin.lua`): it runs `:helptags` on the `doc/`

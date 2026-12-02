@@ -98,11 +98,21 @@ A proposed item says how it passed each.
 - **A suite run is judged by the exit code of `tests/run`.** Each test file
   prints its own `Fails (0)` line, so grepping for those hid a test file that
   failed to load.
-- **A child Neovim answers requests while it waits in `vim.wait`,** so a test
-  can read its state halfway through a command that waits. Such a test waits
-  for the command's effect, such as a message, not for a fixed time.
-  `vim.system():wait()` also waits through `vim.wait`, so a test that wraps
-  `vim.wait` filters for its own call.
+- **A child Neovim answers requests while it waits in a plain `vim.wait`,**
+  so a test can read its state halfway through a command that waits. Such a
+  test waits for the command's effect, such as a message, not for a fixed
+  time. `vim.system():wait()` also calls `vim.wait`, so a test that wraps
+  `vim.wait` filters for its own call; but it waits fast only
+  (`vim.wait(ms, fn, nil, true)` in `lua/vim/_system.lua`): no request is
+  answered, no `vim.schedule` callback runs and nothing is redrawn until the
+  job ends, and Ctrl-C kills the job (signal 9). During a plain wait, keys
+  typed run after the command ends, and a request answered in the middle of
+  a typed command reads mode `n` (#14; 0.10.0, 0.11.3, 0.12.5; 2026-12-01).
+- **In a message the plugin shows, what changes goes first.** Under noice,
+  at 80 columns, a message shows in a box at the top right cut to about 31
+  characters with "…": #14's mark at the end of
+  `agent-review: opening review <id> /` never showed; drawn first, it turned
+  (seen in tmux under noice, 2026-12-02).
 - **To run keys with nothing scheduled running between them, a test uses a
   macro (`@q`).** `nvim_input` hands the keys over in turn, and callbacks put
   off with `vim.schedule` run between them, so a bug that needs them to wait
