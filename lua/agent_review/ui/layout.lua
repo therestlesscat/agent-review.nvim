@@ -89,6 +89,11 @@ function M.current() return reviews[vim.api.nvim_get_current_tabpage()] end
 -- The folders of the reviews whose file list is being read, by open.
 local opening = {}
 
+-- The reviews being finished after a window of their tab closed, by folder:
+-- their tab is gone, and they stay loaded, with their lock, until their
+-- final comment window closes.
+local finishing = {}
+
 -- Why the review in `dir` cannot be written by its state; nil when it can.
 local function over(dir)
   local state, err = session.state(dir)
@@ -1352,15 +1357,17 @@ end
 -- window it opens, with what is written there as the final comment for the
 -- agent, if anything. Drafts left are sent first, after the questions of
 -- Send, or dropped with the finish, as the reviewer chooses. Returns nil:
--- nothing is finished yet when it returns. `done(finished)`, when given, is
--- called once: when it stops before the window opens, and when the window
--- closes, with whether the review was finished.
-function M.finish(review, done)
+-- nothing is finished yet when it returns. `done(finished, kept)`, when
+-- given, is called once: when it stops before the window opens, and when the
+-- window closes, with whether the review was finished, and whether the text
+-- typed there went to the unnamed register. With `quiet`, leaving the window
+-- says nothing: `done` says it.
+function M.finish(review, done, quiet)
   local told = false
-  local function stop(finished)
+  local function stop(finished, kept)
     if done and not told then
       told = true
-      done(finished)
+      done(finished, kept)
     end
   end
   if review.read_only then
@@ -1396,11 +1403,11 @@ function M.finish(review, done)
     return say(err)
   end
   review.final = comments.final({
-    buf = buf,
+    buf = buf, quiet = quiet,
     save = function(text) return complete(review, what, check, text) end,
-    closed = function(finished)
+    closed = function(finished, kept)
       review.final = nil
-      stop(finished)
+      stop(finished, kept)
     end,
   })
   return nil
@@ -1415,6 +1422,7 @@ end
 -- Removes what belonged to `review`, whose tab is closed.
 local function forget(review)
   reviews[review.tab] = nil
+  if finishing[review.dir] == review then finishing[review.dir] = nil end
   release(review)
   review.timer:close()
   if review.poll then review.poll.stop() end
@@ -1434,16 +1442,62 @@ local function forget(review)
   end
 end
 
--- Closes the tab of `review` and forgets it. The user's buffers stay, with
--- unsaved text.
-local function shut(review)
-  if vim.api.nvim_tabpage_is_valid(review.tab) then
-    if #vim.api.nvim_list_tabpages() == 1 then vim.cmd('tabnew') end
-    -- With '!': 'nohidden' would refuse it while there is unsaved text. The
-    -- text stays, in its buffer.
-    vim.cmd(('%dtabclose!'):format(vim.api.nvim_tabpage_get_number(review.tab)))
+-- Closes the tab of `review`, if it is still there. The user's buffers stay,
+-- with unsaved text. Returns the empty tab it made when that tab was the only
+-- one.
+local function close_tab(review)
+  if not vim.api.nvim_tabpage_is_valid(review.tab) then return nil end
+  local made
+  if #vim.api.nvim_list_tabpages() == 1 then
+    vim.cmd('tabnew')
+    made = vim.api.nvim_get_current_tabpage()
   end
+  -- With '!': 'nohidden' would refuse it while there is unsaved text. The
+  -- text stays, in its buffer.
+  vim.cmd(('%dtabclose!'):format(vim.api.nvim_tabpage_get_number(review.tab)))
+  return made
+end
+
+-- Closes the tab of `review` and forgets it. Returns what close_tab returns.
+local function shut(review)
+  local made = close_tab(review)
   forget(review)
+  return made
+end
+
+-- Opens `review` again after a window of its tab closed: what is left of the
+-- tab closes, and the review opens in a new tab at the place the old one had
+-- in the tab line, at the file that was shown. Its lock is given up and taken
+-- again; nothing runs in between.
+local function reopen(review)
+  local place, path = review.place, review.row and review.row.path
+  local made = shut(review)
+  local ok, err = M.open(review.top, review.dir, nil, true, nil, { place = place, path = path })
+  -- The tab that stood in for the review's, when it was the only one.
+  if made and vim.api.nvim_tabpage_is_valid(made) and #vim.api.nvim_list_tabpages() > 1 then
+    vim.cmd(('%dtabclose!'):format(vim.api.nvim_tabpage_get_number(made)))
+  end
+  if not ok then say(err) end
+end
+
+-- Finishes `review` after a window of its tab closed: the tab closes, and the
+-- review stays loaded in `finishing`, with its lock, its 30-second timer and
+-- its autocommands, until its final comment window closes. Its reply watch
+-- stops: there is no window to draw a reply in.
+local function finish_after(review)
+  close_tab(review)
+  if review.poll then review.poll.stop() end
+  review.poll = nil
+  reviews[review.tab] = nil
+  finishing[review.dir] = review
+  sync_keys()
+  M.finish(review, function(finished, kept)
+    if not finished then
+      vim.notify(('agent-review: review %s was left open; the agent keeps waiting%s'):format(review.id,
+        kept and '; the final comment is in the unnamed register' or ''), vim.log.levels.WARN)
+    end
+    forget(review)
+  end, true)
 end
 
 -- The close question. It ends in a line break, so that noice.nvim draws it
@@ -1453,12 +1507,13 @@ local UNFINISHED = 'Review %s is not finished: the agent keeps waiting for it.\n
 -- Closes the tab of `review`. A review that can be written asks first:
 -- Finish runs Finish and closes the tab once the review is finished, Leave
 -- open closes it, Cancel (also Enter and Esc) keeps it. `after` is set when
--- a window of the tab is already gone; such a close asks nothing yet.
+-- a window of the tab is already gone: then Cancel opens the review again,
+-- and Finish closes the tab and finishes the review without it.
 function M.close(review, after)
   if reviews[review.tab] ~= review or review.asking then return end
   -- Being finished in its own window, the review is left as that window
   -- leaves it.
-  if after or (review.final and not review.final.done) then return shut(review) end
+  if review.final and not review.final.done then return shut(review) end
   look(review)
   if review.read_only then return shut(review) end
   -- On Neovim 0.11 and later, scheduled work runs while the question waits.
@@ -1469,6 +1524,7 @@ function M.close(review, after)
   if not asked then choice = 0 end
   if reviews[review.tab] ~= review then return end
   if choice == 2 then return shut(review) end
+  if after then return (choice == 1 and finish_after or reopen)(review) end
   if choice ~= 1 then return end
   M.finish(review, function(finished)
     if finished and reviews[review.tab] == review then shut(review) end
@@ -1481,15 +1537,23 @@ end
 -- one much older while its Neovim runs.
 function M.check()
   for _, review in pairs(reviews) do
-    local changed, news = look(review)
-    if news then say('this review is ' .. news) end
-    -- It can write again: what it placed while it could not is written now.
-    if changed and not review.read_only then
-      reread(review)
-      draw(review)
+    -- Asked whether to finish it, it is looked at once answered.
+    if not review.asking then
+      local changed, news = look(review)
+      if news then say('this review is ' .. news) end
+      -- It can write again: what it placed while it could not is written now.
+      if changed and not review.read_only then
+        reread(review)
+        draw(review)
+      end
+      if changed then render(review) end
     end
-    if changed then render(review) end
+    -- Also while asked: a question left up keeps the lock.
     if review.token then files.renew_lock(lock_path(review)) end
+  end
+  -- Being finished with no tab: only its lock, while it is its own.
+  for _, review in pairs(finishing) do
+    if M.owns(review) then files.renew_lock(lock_path(review)) end
   end
 end
 
@@ -1500,6 +1564,7 @@ vim.api.nvim_create_autocmd('VimLeavePre', {
     -- First: the save needs the lock.
     comments.leave()
     for _, review in pairs(reviews) do release(review) end
+    for _, review in pairs(finishing) do release(review) end
   end,
 })
 
@@ -1693,7 +1758,8 @@ end
 -- closed, the command-line window is open (Neovim changes no window then),
 -- or another look is at work; the next look tries again.
 local function poll(review)
-  if reviews[review.tab] ~= review or review.looking or vim.fn.getcmdwintype() ~= '' then return end
+  -- While it is asked whether to finish it, a side may be gone.
+  if reviews[review.tab] ~= review or review.looking or review.asking or vim.fn.getcmdwintype() ~= '' then return end
   review.looks = review.looks + 1
   local now = watch.signature(review.dir .. '/replies')
   local index = review.index and watch.signature(review.index)
@@ -1723,6 +1789,10 @@ local function watch_windows(review)
       -- A file that was never shown elsewhere would take its bar along.
       set_bar(win, '')
     end
+    -- Its place in the tab line, to open it again there: after :tabclose,
+    -- the tab is gone by the time M.close runs.
+    if vim.api.nvim_tabpage_is_valid(review.tab) then review.place = vim.api.nvim_tabpage_get_number(review.tab) end
+    review.closing = true
     -- Closing the tab within the command that closed the window makes that
     -- command fail.
     vim.schedule(function() M.close(review, true) end)
@@ -1778,9 +1848,10 @@ local function watch_windows(review)
   end })
 end
 
--- Makes the tab of `review` and its three windows.
-local function make_tab(review)
-  vim.cmd('tabnew')
+-- Makes the tab of `review` and its three windows: at `place` in the tab line
+-- when given, after the current tab otherwise.
+local function make_tab(review, place)
+  vim.cmd(place and ('%dtabnew'):format(math.min(place - 1, #vim.api.nvim_list_tabpages())) or 'tabnew')
   review.tab = vim.api.nvim_get_current_tabpage()
   local empty = vim.api.nvim_get_current_buf()
   review.panel_win = vim.api.nvim_get_current_win()
@@ -1822,13 +1893,16 @@ end
 -- Opens the review in the folder `dir` of the repository `top` in a tab of
 -- its own, or goes to its tab. Returns true, or nil and the reason. When the
 -- review opens in a new tab, `review.notice` holds what version_notice says,
--- and unless `quiet` it is shown.
-function M.open(top, dir, force, quiet, wait)
+-- and unless `quiet` it is shown. `at`, when given, says where the new tab
+-- goes in the tab line (`place`) and the file it shows first (`path`).
+function M.open(top, dir, force, quiet, wait, at)
   -- Neovim makes no tab and deletes no buffer there.
   if vim.fn.getcmdwintype() ~= '' then return nil, 'close the command-line window first' end
+  if finishing[dir] then return nil, 'the review is being finished' end
   for tab, review in pairs(reviews) do
     if not vim.api.nvim_tabpage_is_valid(tab) then
-      forget(review)
+      -- One whose close is under way is left to that close: it asks first.
+      if not (review.closing or review.asking) then forget(review) end
     elseif review.dir == dir then
       vim.api.nvim_set_current_tabpage(tab)
       -- From a tab that is read-only, as its panel says, open tries again.
@@ -1877,7 +1951,7 @@ function M.open(top, dir, force, quiet, wait)
 
   if not next(reviews) then scrollopt = vim.go.scrollopt end
   local empty
-  ok, empty = pcall(make_tab, review)
+  ok, empty = pcall(make_tab, review, at and at.place)
   if not ok then
     -- Not all of it may have been made.
     if review.tab then vim.cmd(('%dtabclose!'):format(vim.api.nvim_tabpage_get_number(review.tab))) end
@@ -1900,6 +1974,9 @@ function M.open(top, dir, force, quiet, wait)
   watch_windows(review)
   ok, err = show_nothing(review)
   local row = first_shown(rows)
+  for _, r in ipairs(at and at.path and rows or {}) do
+    if r.path == at.path and sides.shown(r) then row = r end
+  end
   if ok and row then ok, err = M.show(review, row) end
   pcall(vim.api.nvim_buf_delete, empty, {})
   local _, _, line = panel.lines(review)

@@ -187,6 +187,15 @@ comment of the review in the quickfix list.
     without asking. The review stays as it is on disk, and opens again with
     |:AgentReview-open|. The same as `q` in the file panel.
 
+    A window of the review closed by a Neovim command, as `:q`, `:close`,
+    `:only` or `:tabclose`, asks the same once the window is gone. Finish
+    closes the tab and runs Finish over the tab left: the drafts question,
+    if drafts are left, then the final comment window. The review keeps
+    its lock until Finish ends, and does not open again meanwhile. Leave
+    open closes the tab. Cancel, Enter, Esc and Ctrl-C close the tab and
+    open the review again at its place in the tab line, at the file that
+    was shown, with its folds and cursors afresh.
+
 :AgentReview comments                               *:AgentReview-comments*
     Puts every comment of the review in this tab in the quickfix list, by
     file and line, with its id, kind, state and first line. A comment on the
@@ -350,7 +359,9 @@ agent-review start [--staged | --base <ref>] [--replace] [--repo <path>]
     the new review's start and named on a CLOSED line: it has no draft, no
     comment without a reply, no comment left sent by a Send cut short, and
     no Neovim lock that is not given up and was renewed in the last 150
-    seconds. A Neovim that closed the review's tab gave its lock up. When
+    seconds. A Neovim that closed the review's tab gave its lock up; one
+    that finishes it after a window closed (|:AgentReview-close|) gives it
+    up when Finish ends. When
     any other review is open, it starts none: for each such review it
     prints OPEN SESSION <id>, its MODE, DRAFTS <n> (drafts not sent yet),
     UNANSWERED <ids> (sent and with no reply, or "none"), OPEN and NEXT,

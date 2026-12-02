@@ -81,7 +81,7 @@ local function close(state)
   -- Every way out of the final comment window ends here.
   if state.final and not state.reported then
     state.reported = true
-    if state.opts.closed then state.opts.closed(state.finished == true) end
+    if state.opts.closed then state.opts.closed(state.finished == true, state.kept == true) end
   end
 end
 
@@ -276,8 +276,11 @@ local function final_leave(state)
   local text = final_text(state)
   if text then
     vim.fn.setreg('"', text)
-    vim.notify('agent-review: nothing was finished; the final comment is in the unnamed register',
-      vim.log.levels.WARN)
+    state.kept = true
+    if not state.opts.quiet then
+      vim.notify('agent-review: nothing was finished; the final comment is in the unnamed register',
+        vim.log.levels.WARN)
+    end
   end
   vim.schedule(function() close(state) end)
 end
@@ -285,9 +288,11 @@ end
 -- Opens the final comment window in `buf`, the review's buffer for it, in the
 -- middle of the editor. Saving it calls `save(text)`, `text` nil when the
 -- window holds nothing but blanks, which finishes the review and returns
--- true, or returns nil after saying why not. `closed(finished)`, when given,
--- is called once the window has closed, with whether the review was
--- finished. Returns the state of the window.
+-- true, or returns nil after saying why not. `closed(finished, kept)`, when
+-- given, is called once the window has closed, with whether the review was
+-- finished, and whether the text typed went to the unnamed register. With
+-- `quiet`, leaving the window says nothing: `closed` says it. Returns the
+-- state of the window.
 function M.final(opts)
   if open then close(open) end
   local buf = opts.buf
