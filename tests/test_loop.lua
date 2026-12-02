@@ -20,12 +20,15 @@ local T = MiniTest.new_set({
         vim.notify = function(msg) table.insert(_G.notes, msg) end
         vim.g.maplocalleader = ','
         -- confirm() takes its answers in order, and notes what it asked; with
-        -- none left it answers as <Esc> does.
+        -- none left it answers as <Esc> does. 'interrupt' throws, as Ctrl-C
+        -- makes confirm() do.
         _G.asked, _G.answers, _G.defaults = {}, {}, {}
         vim.fn.confirm = function(msg, _, default)
           table.insert(_G.asked, msg)
           table.insert(_G.defaults, default)
-          return table.remove(_G.answers, 1) or 0
+          local choice = table.remove(_G.answers, 1)
+          if choice == 'interrupt' then error('Keyboard interrupt', 0) end
+          return choice or 0
         end
         function _G.review() return require('agent_review.ui.layout').current() end
         function _G.wins()
@@ -168,19 +171,20 @@ T['a draft on an unsaved file: Save writes it first, and the batch has the lines
   answer(1)
   go('panel')
   child.type_keys('S')
-  eq({ asked(), defaults() }, { { 'a.lua holds drafts and has unsaved changes.' }, { 1 } })
+  eq({ asked(), defaults() }, { { 'a.lua holds drafts and has unsaved changes.\n' }, { 1 } })
   eq(notes(), { 'agent-review: batch 1 sent: C1' })
   eq(H.read(top .. '/a.lua'), '-- new\n' .. table.concat(A, '\n') .. '\n')
   local sent = vim.json.decode(H.read(dir .. '/batches/1.json')).comments[1]
   eq({ sent.line, sent.line_end, sent.anchor.lines }, { 4, 4, { 'local c = 3' } })
 end
 
-T['a draft on an unsaved file: Cancel sends nothing and leaves it unsaved'] = function()
+T['a draft on an unsaved file: Cancel'] = MiniTest.new_set({ parametrize = { { 2 }, { 'interrupt' } } })
+T['a draft on an unsaved file: Cancel']['or Ctrl-C sends nothing and leaves it unsaved'] = function(choice)
   local top, dir = repo()
   comment(dir, 'a.lua', A, 3)
   open(top)
   edit_unsaved('-- new')
-  answer(2)
+  answer(choice)
   go('panel')
   child.type_keys('S')
   eq(#asked(), 1)
@@ -216,7 +220,7 @@ T['two unsaved files with drafts: one question for both'] = function()
   answer(1)
   go('panel')
   child.type_keys('S')
-  eq(asked(), { '2 files with drafts have unsaved changes: a.lua, b.lua' })
+  eq(asked(), { '2 files with drafts have unsaved changes: a.lua, b.lua\n' })
   eq(notes(), { 'agent-review: batch 1 sent: C1 C2' })
 end
 
@@ -490,7 +494,7 @@ T['Finish with drafts: Send them sends first'] = function()
   go('panel')
   child.type_keys('F')
   save_final()
-  eq(asked(), { '2 drafts are not sent: C1 C2.' })
+  eq(asked(), { '2 drafts are not sent: C1 C2.\n' })
   eq(notes(), { 'agent-review: batch 1 sent: C1 C2', 'agent-review: the review is finished; 2 comments still wait for a reply' })
   eq(log(dir), { 'batch 1', 'finish' })
 end
@@ -516,7 +520,7 @@ T['Finish with drafts: Drop them removes them, and the review is finished'] = fu
   go('panel')
   child.type_keys('F')
   save_final()
-  eq({ asked(), defaults() }, { { '1 draft is not sent: C1.' }, { 3 } })
+  eq({ asked(), defaults() }, { { '1 draft is not sent: C1.\n' }, { 3 } })
   eq(notes(), { 'agent-review: the review is finished' })
   eq({ assert(store.load(dir)).comments, log(dir) }, { {}, { 'finish' } })
   eq({ panel()[2], child.lua('return bars()') }, { '', {} })
@@ -545,16 +549,20 @@ T[':AgentReview finish typed in the comment window is refused'] = function()
 end
 
 
-T['Finish with drafts, Cancel at the drafts question: nothing written, nothing said'] = function()
+T['Finish with drafts, Cancel at the drafts question'] = MiniTest.new_set({ parametrize = { { 3 }, { 'interrupt' } } })
+T['Finish with drafts, Cancel at the drafts question']['or Ctrl-C: nothing written, nothing said'] = function(choice)
   local top, dir = repo()
   comment(dir, 'a.lua', A, 2)
   open(top)
-  answer(3)
+  answer(choice)
   go('panel')
   child.type_keys('F')
-  eq(asked(), { '1 draft is not sent: C1.' })
+  eq(asked(), { '1 draft is not sent: C1.\n' })
   eq({ notes(), exists(dir .. '/events.jsonl'), states(dir) }, { {}, false, { C1 = { 'draft', nil } } })
   eq(child.lua_get('require("agent_review.ui.comments").current()'), vim.NIL)
+  -- And Finish asks again.
+  child.type_keys('F')
+  eq(asked(), { '1 draft is not sent: C1.\n' })
 end
 
 -- The final comment window, when it is open: whether it is that window,
@@ -630,7 +638,7 @@ T['the final comment window']['q, then Yes, closes it and finishes nothing'] = f
   answer(1)
   child.type_keys(',f', 'Not yet.', '<Esc>', 'q')
   eq({ asked(), notes(), exists(dir .. '/events.jsonl'), final_window() },
-    { { 'Throw away this comment?' }, {}, false, vim.NIL })
+    { { 'Throw away this comment?\n' }, {}, false, vim.NIL })
   eq(child.lua_get('review().read_only'), vim.NIL)
 end
 
@@ -672,7 +680,7 @@ T['the final comment window']['drafts left, Drop them, then q: the drafts stay']
   answer(2)
   go('panel')
   child.type_keys('F')
-  eq({ asked(), final_window() ~= vim.NIL }, { { '1 draft is not sent: C1.' }, true })
+  eq({ asked(), final_window() ~= vim.NIL }, { { '1 draft is not sent: C1.\n' }, true })
   child.type_keys('<Esc>', 'q')
   eq({ states(dir), exists(dir .. '/events.jsonl'), final_window() }, { { C1 = { 'draft', nil } }, false, vim.NIL })
 end
@@ -782,7 +790,7 @@ T['the final comment window'][':AgentReview send and finish typed in it are refu
   child.cmd('AgentReview send')
   child.cmd('AgentReview finish')
   eq(notes(), { 'agent-review: save or close the comment window first', 'agent-review: save or close the comment window first' })
-  eq({ asked(), exists(dir .. '/batches'), final_window() ~= vim.NIL }, { { '1 draft is not sent: C1.' }, false, true })
+  eq({ asked(), exists(dir .. '/batches'), final_window() ~= vim.NIL }, { { '1 draft is not sent: C1.\n' }, false, true })
 end
 
 T['the line after Finish counts only the comments without a reply'] = function()
@@ -956,9 +964,20 @@ T['Finish repairs first, so the drafts question names the comments a repair put 
   answer(3)
   go('panel')
   child.type_keys('F')
-  eq(asked(), { '1 draft is not sent: C1.' })
+  eq(asked(), { '1 draft is not sent: C1.\n' })
   eq(notes(), { 'agent-review: C1 was marked sent in a batch that was never handed over; it is a draft again' })
   eq(exists(dir .. '/events.jsonl'), false)
+end
+
+T['the final comment window']['q, then Ctrl-C at the question: it stays, with its text'] = function()
+  local top, dir = repo()
+  open(top)
+  go('new')
+  answer('interrupt')
+  child.type_keys(',f', 'Not yet.', '<Esc>', 'q')
+  eq({ asked(), notes(), exists(dir .. '/events.jsonl'), final_window() ~= vim.NIL },
+    { { 'Throw away this comment?\n' }, {}, false, true })
+  eq(child.api.nvim_buf_get_lines(0, 0, -1, false), { 'Not yet.' })
 end
 
 return T

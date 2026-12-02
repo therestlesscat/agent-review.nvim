@@ -8,6 +8,7 @@ local git = require('agent_review.git')
 local keys = require('agent_review.ui.keys')
 local marks = require('agent_review.ui.marks')
 local panel = require('agent_review.ui.panel')
+local question = require('agent_review.ui.question')
 local reply = require('agent_review.reply')
 local send = require('agent_review.send')
 local session = require('agent_review.session')
@@ -1027,7 +1028,7 @@ show_thread = function()
         if refused() then return end
         local c = draft_of(state, id, 'delete')
         if not c then return end
-        if vim.fn.confirm(('Delete %s?'):format(c.id), '&Yes\n&No', 2) ~= 1 then return end
+        if question.confirm(('Delete %s?'):format(c.id), '&Yes\n&No', 2) ~= 1 then return end
         if not change_draft(review, c.id, nil) then return end
         thread.fill(state, threads_at(review, side, path, line))
       end,
@@ -1220,9 +1221,9 @@ local function save_first(review)
   local list = unsaved_with_drafts(review)
   if #list == 0 then return true end
   local names = table.concat(vim.tbl_map(function(entry) return entry.path end, list), ', ')
-  local question = #list == 1 and ('%s holds drafts and has unsaved changes.'):format(names)
+  local asked = #list == 1 and ('%s holds drafts and has unsaved changes.'):format(names)
     or ('%d files with drafts have unsaved changes: %s'):format(#list, names)
-  if vim.fn.confirm(sides.printable(question), '&Save and send\n&Cancel', 1) ~= 1 then return nil end
+  if question.confirm(sides.printable(asked), '&Save and send\n&Cancel', 1) ~= 1 then return nil end
   for _, entry in ipairs(list) do
     local ok, err = pcall(vim.api.nvim_buf_call, entry.buf, function() vim.cmd('write') end)
     if not ok then
@@ -1308,7 +1309,7 @@ local function prepare(review, check)
   end
   local what
   if #ids > 0 then
-    local choice = vim.fn.confirm(('%d %s not sent: %s.'):format(#ids, #ids == 1 and 'draft is' or 'drafts are',
+    local choice = question.confirm(('%d %s not sent: %s.'):format(#ids, #ids == 1 and 'draft is' or 'drafts are',
       table.concat(ids, ' ')), '&Send them\n&Drop them\n&Cancel', 3)
     if choice == 1 then
       if not M.send(review) then return nil end
@@ -1392,7 +1393,8 @@ function M.finish(review, done, quiet)
     stop(false)
     return say(why)
   end
-  -- Ctrl-C at its questions throws.
+  -- An error in it, as from a question, is raised again once done() is
+  -- told; Ctrl-C at its questions answers Cancel.
   local called, ready, what = pcall(prepare, review, check)
   if not called then
     stop(false)
@@ -1504,17 +1506,16 @@ local function finish_after(review)
   end, true)
 end
 
--- The close question. It ends in a line break, so that noice.nvim draws it
--- apart from its buttons.
-local UNFINISHED = 'Review %s is not finished: the agent keeps waiting for it.\n'
+-- The close question.
+local UNFINISHED = 'Review %s is not finished: the agent keeps waiting for it.'
 
 -- Asks whether to finish `review`: 1 Finish, 2 Leave open, 3 or 0 Cancel.
 local function ask(review)
   -- On Neovim 0.11 and later, scheduled work runs while the question waits.
   review.asking = true
-  local asked, choice = pcall(vim.fn.confirm, UNFINISHED:format(review.id), '&Finish\n&Leave open\n&Cancel', 3)
+  local asked, choice = pcall(question.confirm, UNFINISHED:format(review.id), '&Finish\n&Leave open\n&Cancel', 3)
   review.asking = false
-  -- Ctrl-C throws where Esc returns 0: both cancel.
+  -- Any error cancels, as Esc and Ctrl-C do: `asking` is always set back.
   return asked and choice or 0
 end
 

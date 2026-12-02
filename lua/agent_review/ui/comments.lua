@@ -3,6 +3,7 @@
 local anchor = require('agent_review.anchor')
 local config = require('agent_review.config')
 local marks = require('agent_review.ui.marks')
+local question = require('agent_review.ui.question')
 local sides = require('agent_review.ui.sides')
 
 local M = {}
@@ -153,7 +154,7 @@ local ACTIONS = {
     })
   end,
   cancel = function(state)
-    if typed(state) and vim.fn.confirm('Throw away this comment?', '&Yes\n&No', 2) ~= 1 then return end
+    if typed(state) and question.confirm('Throw away this comment?', '&Yes\n&No', 2) ~= 1 then return end
     close(state)
   end,
 }
@@ -353,7 +354,7 @@ function M.final(opts)
   local actions = {
     save = function() final_save(state) end,
     cancel = function()
-      if typed(state) and vim.fn.confirm('Throw away this comment?', '&Yes\n&No', 2) ~= 1 then return end
+      if typed(state) and question.confirm('Throw away this comment?', '&Yes\n&No', 2) ~= 1 then return end
       state.done = true
       close(state)
     end,

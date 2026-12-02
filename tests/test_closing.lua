@@ -37,6 +37,8 @@ local T = MiniTest.new_set({
           local choice = table.remove(_G.answers, 1)
           -- Ctrl-C makes confirm() throw.
           if choice == 'interrupt' then error('Keyboard interrupt', 0) end
+          -- Another error, as nothing here makes confirm() give.
+          if choice == 'error' then error('E999: another error', 0) end
           return choice or 0
         end
         function _G.review() return require('agent_review.ui.layout').current() end
@@ -138,10 +140,11 @@ T['q in the panel']['asks once; Cancel keeps the tab, the lock and the review'] 
   eq({ lock(dir).token, notes() }, { token, {} })
 end
 
-T['Ctrl-C at the question keeps the tab, and q asks again'] = function()
+T['Ctrl-C at the question'] = MiniTest.new_set({ parametrize = { { 'interrupt' }, { 'error' } } })
+T['Ctrl-C at the question']['or another error keeps the tab, and q asks again'] = function(how)
   local top, dir, id = repo()
   open(top)
-  answer('interrupt')
+  answer(how)
   go('panel')
   press('q')
   eq({ asked(), after(dir) }, { { { question(id), BUTTONS, 3 } }, { true, 2, false, 'open' } })
@@ -186,7 +189,7 @@ T['Finish with a draft left, Cancel at the drafts question: the tab and the revi
   answer(1, 3)
   go('panel')
   press('q')
-  eq(vim.tbl_map(function(q) return q[1] end, asked()), { question(id), '1 draft is not sent: C1.' })
+  eq(vim.tbl_map(function(q) return q[1] end, asked()), { question(id), '1 draft is not sent: C1.\n' })
   eq({ final_open(), after(dir) }, { false, { true, 2, false, 'open' } })
 end
 
@@ -410,17 +413,18 @@ T[':q, Finish: leaving Neovim gives the lock up'] = function()
   eq(lock(dir).released, true)
 end
 
-T[':q, Finish, a draft left'] = MiniTest.new_set({ parametrize = { { 3 }, { 'interrupt' } } })
-T[':q, Finish, a draft left']['Cancel or Ctrl-C at the drafts question: left open, and the lock given up'] = function(at_drafts)
+T[':q, Finish, a draft left'] = MiniTest.new_set({ parametrize = { { 3 }, { 'interrupt' }, { 'error' } } })
+T[':q, Finish, a draft left']['Cancel, Ctrl-C or an error at the drafts question: left open, and the lock given up'] = function(at_drafts)
   local top, dir, id = repo()
   comment(dir, 2)
   open(top)
   answer(1, at_drafts)
   go('new')
   close_by(':q<CR>')
-  -- Ctrl-C's error is Neovim's to show, as from <localleader>f.
-  child.lua('vim.wait(200, function() return false end)')
-  eq(vim.tbl_map(function(q) return q[1] end, asked()), { question(id), '1 draft is not sent: C1.' })
+  eq(vim.tbl_map(function(q) return q[1] end, asked()), { question(id), '1 draft is not sent: C1.\n' })
+  -- Ctrl-C answers Cancel; another error is raised, after the review is left.
+  -- Raised as it was, with no place put before it.
+  eq(child.v.errmsg:find('callback: E999: another error', 1, true) ~= nil, at_drafts == 'error')
   eq({ has_tab(dir), final_open(), session.state(dir), lock(dir).released },
     { false, false, 'open', true })
   eq(notes(), { ('agent-review: review %s was left open; the agent keeps waiting'):format(id) })

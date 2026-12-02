@@ -14,9 +14,14 @@ local T = MiniTest.new_set({
         _G.notes = {}
         vim.notify = function(msg) table.insert(_G.notes, msg) end
         vim.g.maplocalleader = ','
-        -- confirm() answers what _G.answer says, and notes that it asked.
+        -- confirm() answers what _G.answer says, and notes that it asked;
+        -- 'interrupt' throws, as Ctrl-C makes confirm() do.
         _G.asked, _G.answer = {}, 2
-        vim.fn.confirm = function(msg) table.insert(_G.asked, msg) return _G.answer end
+        vim.fn.confirm = function(msg)
+          table.insert(_G.asked, msg)
+          if _G.answer == 'interrupt' then error('Keyboard interrupt', 0) end
+          return _G.answer
+        end
         function _G.review() return require('agent_review.ui.layout').current() end
         function _G.wins()
           local w = vim.tbl_filter(function(win) return vim.api.nvim_win_get_config(win).relative == '' end,
@@ -187,10 +192,10 @@ T['<Tab> switches the kind and the title; q asks when text was typed'] = functio
   eq(floats()[1][1], ' New change request · new side · line 1 ')
   -- No: the window stays, with its text.
   child.type_keys('q')
-  eq({ asked(), #floats(), child.api.nvim_buf_get_lines(0, 0, -1, false) }, { { 'Throw away this comment?' }, 1, { 'Why?' } })
+  eq({ asked(), #floats(), child.api.nvim_buf_get_lines(0, 0, -1, false) }, { { 'Throw away this comment?\n' }, 1, { 'Why?' } })
   child.lua('_G.answer = 1')
   child.type_keys('q')
-  eq({ asked(), floats() }, { { 'Throw away this comment?' }, {} })
+  eq({ asked(), floats() }, { { 'Throw away this comment?\n' }, {} })
   -- Nothing typed: closed without asking.
   go('new')
   child.type_keys(',c', '<Esc>', 'q')
@@ -241,6 +246,15 @@ T['the buffer of the window is gone once the review is closed'] = function()
   eq(child.fn.bufnr(name) > 0, true)
   child.cmd('AgentReview close')
   eq(child.fn.bufnr(name), -1)
+end
+
+T['q, then Ctrl-C at the question: the window stays, with its text'] = function()
+  local top = repo()
+  open(top)
+  go('new')
+  child.lua('_G.answer = "interrupt"')
+  child.type_keys(',c', 'Why?', '<Esc>', 'q')
+  eq({ asked(), #floats(), child.api.nvim_buf_get_lines(0, 0, -1, false) }, { { 'Throw away this comment?\n' }, 1, { 'Why?' } })
 end
 
 return T

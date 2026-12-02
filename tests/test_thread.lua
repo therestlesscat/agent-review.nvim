@@ -17,8 +17,13 @@ local T = MiniTest.new_set({
         _G.notes = {}
         vim.notify = function(msg) table.insert(_G.notes, msg) end
         vim.g.maplocalleader = ','
+        -- 'interrupt' throws, as Ctrl-C makes confirm() do.
         _G.asked, _G.answer = {}, 1
-        vim.fn.confirm = function(msg) table.insert(_G.asked, msg) return _G.answer end
+        vim.fn.confirm = function(msg)
+          table.insert(_G.asked, msg)
+          if _G.answer == 'interrupt' then error('Keyboard interrupt', 0) end
+          return _G.answer
+        end
         function _G.review() return require('agent_review.ui.layout').current() end
         function _G.wins()
           local w = vim.tbl_filter(function(win) return vim.api.nvim_win_get_config(win).relative == '' end,
@@ -225,7 +230,7 @@ T['d removes a draft after yes and keeps it after no; a save of the file then wr
   child.lua('_G.answer = 2')
   thread_at(3)
   child.type_keys('d')
-  eq({ child.lua_get('_G.asked'), #saved(dir), float() ~= vim.NIL }, { { 'Delete C2?' }, 2, true })
+  eq({ child.lua_get('_G.asked'), #saved(dir), float() ~= vim.NIL }, { { 'Delete C2?\n' }, 2, true })
   child.lua('_G.answer = 1')
   child.type_keys('d')
   settle()
@@ -303,7 +308,7 @@ T['the window opens on the thread\'s draft, which d then deletes'] = function()
   eq(child.fn.getline('.'), 'C4 follow-up · question · draft')
   child.type_keys('d')
   settle()
-  eq({ child.lua_get('_G.asked'), #saved(dir) }, { { 'Delete C4?' }, 3 })
+  eq({ child.lua_get('_G.asked'), #saved(dir) }, { { 'Delete C4?\n' }, 3 })
 end
 
 T['a draft in a second thread on the line leaves the cursor on the first'] = function()
@@ -324,6 +329,15 @@ T['in a read-only review r, e and d refuse with the reason'] = function()
   for _, key in ipairs({ 'r', 'e', 'd' }) do child.type_keys(key) end
   eq(notes(), vim.fn['repeat']({ 'agent-review: this review is finished; it takes no comments' }, 3))
   eq({ #saved(dir), float()[1], float()[3] }, { 2, ' C2 · new side · line 3 ', ' q close ' })
+end
+
+T['d, then Ctrl-C at the question: the draft is kept'] = function()
+  local top, dir = repo()
+  open(top)
+  child.lua('_G.answer = "interrupt"')
+  thread_at(3)
+  child.type_keys('d')
+  eq({ child.lua_get('_G.asked'), #saved(dir), float() ~= vim.NIL }, { { 'Delete C2?\n' }, 2, true })
 end
 
 return T

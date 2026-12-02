@@ -4,7 +4,7 @@
 local M = {}
 
 -- Nothing is tagged before v1 is done; "-dev" marks an untagged build.
-M.version = '0.1.0-dev.12'
+M.version = '0.1.0-dev.13'
 
 -- Returns nil when the running Neovim is 0.10 or later. Otherwise returns
 -- the reason it is not enough, naming it as `name`.
