@@ -74,6 +74,8 @@ to start when you name it, which has not been tried yet.
    A window opens for a final comment to the agent; `:w` or `<C-s>` there
    finishes, with the comment if one is written, and `q` cancels. The
    review turns read-only, and the agent stops waiting.
+   Closing the review's tab or quitting Neovim before that asks whether to
+   finish it, leave it open, or cancel.
 
 `?` in the file list shows its keys and those of the two sides.
 

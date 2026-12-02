@@ -1349,6 +1349,8 @@ local function complete(review, what, check, text)
     line = line .. ('; %d %s for a reply'):format(waiting, waiting == 1 and 'comment still waits' or 'comments still wait')
   end
   if text then line = line .. '; your final comment was sent' end
+  -- A quit that Finish stopped.
+  if review.then_say then line = line .. review.then_say end
   tell(line)
   return true
 end
@@ -1451,6 +1453,8 @@ local function close_tab(review)
   if #vim.api.nvim_list_tabpages() == 1 then
     vim.cmd('tabnew')
     made = vim.api.nvim_get_current_tabpage()
+    -- For a close that goes on later, as one that stopped a quit.
+    review.stand_in = made
   end
   -- With '!': 'nohidden' would refuse it while there is unsaved text. The
   -- text stays, in its buffer.
@@ -1471,7 +1475,7 @@ end
 -- again; nothing runs in between.
 local function reopen(review)
   local place, path = review.place, review.row and review.row.path
-  local made = shut(review)
+  local made = shut(review) or review.stand_in
   local ok, err = M.open(review.top, review.dir, nil, true, nil, { place = place, path = path })
   -- The tab that stood in for the review's, when it was the only one.
   if made and vim.api.nvim_tabpage_is_valid(made) and #vim.api.nvim_list_tabpages() > 1 then
@@ -1504,6 +1508,16 @@ end
 -- apart from its buttons.
 local UNFINISHED = 'Review %s is not finished: the agent keeps waiting for it.\n'
 
+-- Asks whether to finish `review`: 1 Finish, 2 Leave open, 3 or 0 Cancel.
+local function ask(review)
+  -- On Neovim 0.11 and later, scheduled work runs while the question waits.
+  review.asking = true
+  local asked, choice = pcall(vim.fn.confirm, UNFINISHED:format(review.id), '&Finish\n&Leave open\n&Cancel', 3)
+  review.asking = false
+  -- Ctrl-C throws where Esc returns 0: both cancel.
+  return asked and choice or 0
+end
+
 -- Closes the tab of `review`. A review that can be written asks first:
 -- Finish runs Finish and closes the tab once the review is finished, Leave
 -- open closes it, Cancel (also Enter and Esc) keeps it. `after` is set when
@@ -1514,15 +1528,15 @@ function M.close(review, after)
   -- Being finished in its own window, the review is left as that window
   -- leaves it.
   if review.final and not review.final.done then return shut(review) end
-  look(review)
-  if review.read_only then return shut(review) end
-  -- On Neovim 0.11 and later, scheduled work runs while the question waits.
-  review.asking = true
-  local asked, choice = pcall(vim.fn.confirm, UNFINISHED:format(review.id), '&Finish\n&Leave open\n&Cancel', 3)
-  review.asking = false
-  -- Ctrl-C throws where Esc returns 0: both cancel.
-  if not asked then choice = 0 end
-  if reviews[review.tab] ~= review then return end
+  -- Answered already, by a quit that closed its tab to stop.
+  local choice = review.answer
+  review.answer = nil
+  if not choice then
+    look(review)
+    if review.read_only then return shut(review) end
+    choice = ask(review)
+    if reviews[review.tab] ~= review then return end
+  end
   if choice == 2 then return shut(review) end
   if after then return (choice == 1 and finish_after or reopen)(review) end
   if choice ~= 1 then return end
@@ -1567,6 +1581,82 @@ vim.api.nvim_create_autocmd('VimLeavePre', {
     for _, review in pairs(finishing) do release(review) end
   end,
 })
+
+-- The review whose tab holds the window `win`, or nil.
+local function review_of(win)
+  for _, review in pairs(reviews) do
+    if win == review.panel_win or win == review.old_win or win == review.new_win then return review end
+  end
+end
+
+-- Stops the quit typed in the window `win`: Neovim refuses a quit whose
+-- window its autocommands closed. A plain window is split first, so a copy
+-- of it stays; a floating window is closed. A window of a review closes the
+-- review's tab instead, and the review goes on as after a window close, with
+-- `answer` as its answer, or Leave open when it was not asked.
+local function stop_quit(win, answer)
+  local review = review_of(win)
+  if review then
+    review.answer = answer or 2
+    return close_tab(review)
+  end
+  if vim.api.nvim_win_get_config(win).relative == '' then pcall(vim.cmd, 'split') end
+  pcall(vim.api.nvim_win_close, win, true)
+end
+
+-- Before Neovim quits (:qa, :qa!, :wqa, :xa): asks about each review this
+-- Neovim can write, the current tab's first, and stops the quit on Cancel or
+-- Finish. Leave open goes on to the next; after the last, Neovim quits.
+local function quitting()
+  local win = vim.api.nvim_get_current_win()
+  local open = comments.current()
+  if open and open.final and not open.done then
+    if open.win == win then comments.reshow(open) else stop_quit(win) end
+    return vim.notify('agent-review: finish or leave the final comment window first; Neovim did not quit',
+      vim.log.levels.WARN)
+  end
+  local current = reviews[vim.api.nvim_get_current_tabpage()]
+  local list = {}
+  for tab, review in pairs(reviews) do
+    if vim.api.nvim_tabpage_is_valid(tab) and review ~= current then table.insert(list, review) end
+  end
+  table.sort(list, function(a, b)
+    return vim.api.nvim_tabpage_get_number(a.tab) < vim.api.nvim_tabpage_get_number(b.tab)
+  end)
+  if current then table.insert(list, 1, current) end
+  local mine = review_of(win)
+  for _, review in ipairs(list) do
+    if reviews[review.tab] == review and not review.asking then
+      look(review)
+      local choice = not review.read_only and ask(review) or 2
+      if reviews[review.tab] == review and choice ~= 2 then
+        -- The review of the window the quit was typed in goes on as after
+        -- a window close; its own answer, when it was the one asked.
+        stop_quit(win, review == mine and choice or nil)
+        if choice == 1 then
+          review.then_say = '; quit again'
+          if review ~= mine then
+            vim.schedule(function()
+              if reviews[review.tab] ~= review then return end
+              vim.api.nvim_set_current_tabpage(review.tab)
+              M.finish(review, function(finished)
+                review.then_say = nil
+                if finished and reviews[review.tab] == review then shut(review) end
+              end)
+            end)
+          end
+        else
+          vim.notify('agent-review: Neovim did not quit', vim.log.levels.WARN)
+        end
+        return
+      end
+    end
+  end
+end
+
+-- Nested: closing a window there fires what closing it fires anywhere, as
+-- the review's WinClosed and the comment window's WinLeave.
+vim.api.nvim_create_autocmd('ExitPre', { group = 'agent_review_leave', nested = true, callback = quitting })
 
 -- Draws the marks of `buf`, the user's own file at `path`, whether it is shown
 -- or not, and the panel's counts.

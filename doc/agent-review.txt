@@ -196,6 +196,18 @@ comment of the review in the quickfix list.
     open the review again at its place in the tab line, at the file that
     was shown, with its folds and cursors afresh.
 
+    Quitting Neovim (`:qa`, `:qa!`, `:wqa`, `:xa`) asks the same of each
+    review this Neovim can write, the current tab's first. Leave open goes
+    on to the next, and after the last Neovim quits. Cancel, Enter, Esc
+    and Ctrl-C keep Neovim running; a `:wqa` or `:xa` stopped this way has
+    written nothing. Finish keeps Neovim running and runs Finish in the
+    review's tab; once it is finished, quit again. To stop a quit, the
+    window it was typed in is replaced by a copy of it, or closed when it
+    floats. A quit typed in a window of a review goes on for that review
+    as a window close does. While a final comment window is open, a quit
+    is refused and nothing is asked. `:cq`, a closed terminal and a signal
+    quit without asking.
+
 :AgentReview comments                               *:AgentReview-comments*
     Puts every comment of the review in this tab in the quickfix list, by
     file and line, with its id, kind, state and first line. A comment on the

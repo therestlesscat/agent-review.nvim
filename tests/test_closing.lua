@@ -505,4 +505,273 @@ T['Esc after :q: a lock another Neovim took meanwhile is not taken from it'] = f
     { true, 'other', ('open in another Neovim (process %d)'):format(vim.fn.getpid()) })
 end
 
+-- Whether the child Neovim still runs: its job has not ended.
+local function running() return vim.fn.jobwait({ child.job.id }, 50)[1] == -1 end
+
+-- Types the quit `keys`; Neovim may leave meanwhile. When it stays, waits
+-- until the `n` questions (1 by default) were answered.
+local function quit_by(keys, n)
+  pcall(child.type_keys, keys)
+  for _ = 1, 100 do
+    if not running() then return end
+    local ok, done = pcall(child.lua, 'return #_G.asked >= ... and _G.waiting == 0', { n or 1 })
+    if ok and done then return end
+    vim.uv.sleep(10)
+  end
+end
+
+T[':qa with an open review, Cancel'] = MiniTest.new_set({ parametrize = { { 3 }, { 0 }, { 'interrupt' } } })
+T[':qa with an open review, Cancel']['Neovim stays, and so does the review'] = function(choice)
+  local top, dir, id = repo()
+  open(top)
+  child.cmd('tabfirst')
+  if choice ~= 0 then answer(choice) end
+  quit_by(':qa<CR>')
+  eq(running(), true)
+  eq({ asked(), notes(), after(dir) },
+    { { { question(id), BUTTONS, 3 } }, { 'agent-review: Neovim did not quit' }, { true, 2, false, 'open' } })
+end
+
+-- Waits until the child Neovim has ended; returns whether it did.
+local function ended() return vim.wait(5000, function() return not running() end, 20) end
+
+-- A second review of the repository at `top`: its folder and id.
+local function second(top)
+  local id = assert(session.create(top, {
+    mode = 'worktree', base_commit = require('agent_review.git').base_commit(top, 'worktree'), files = {},
+  }))
+  return top .. '/.agent-review/' .. id, id
+end
+
+T[':qa with an open review, Leave open: Neovim quits and gives the lock up'] = function()
+  local top, dir, id = repo()
+  open(top)
+  child.cmd('tabfirst')
+  answer(2)
+  -- The child is gone when the check reads: it notes the question in a file.
+  local mark = H.tmpdir() .. '/asked'
+  child.lua('local m = ... _G.during = function() vim.fn.writefile({ (_G.asked[#_G.asked][1]:gsub(string.char(10), "")) }, m) end',
+    { mark })
+  quit_by(':qa<CR>')
+  eq({ ended(), lock(dir).released, session.state(dir), H.read(mark) },
+    { true, true, 'open', question(id):gsub('\n', '') .. '\n' })
+end
+
+T[':wqa with a changed file and an open review, Cancel: nothing written'] = function()
+  local top, dir = repo()
+  H.write(top .. '/notes.txt', 'before\n')
+  open(top)
+  child.cmd('tabfirst')
+  child.cmd('edit ' .. vim.fn.fnameescape(top .. '/notes.txt'))
+  child.api.nvim_buf_set_lines(0, 0, -1, false, { 'after' })
+  answer(3)
+  quit_by(':wqa<CR>')
+  eq({ running(), H.read(top .. '/notes.txt'), has_tab(dir) }, { true, 'before\n', true })
+end
+
+T[':qa outside two open reviews: Leave open for one, Cancel for the next'] = function()
+  local top, dir, id = repo()
+  local dir2, id2 = second(top)
+  child.fn.chdir(top)
+  child.cmd('AgentReview open ' .. id)
+  child.cmd('AgentReview open ' .. id2)
+  notes()
+  child.cmd('tabfirst')
+  answer(2, 3)
+  quit_by(':qa<CR>', 2)
+  eq(running(), true)
+  eq(vim.tbl_map(function(q) return q[1] end, asked()), { question(id), question(id2) })
+  eq({ has_tab(dir), has_tab(dir2), notes() }, { true, true, { 'agent-review: Neovim did not quit' } })
+end
+
+T[':qa outside the review, Finish: finished in its tab, then quit again'] = function()
+  local top, dir, id = repo()
+  open(top)
+  child.cmd('tabfirst')
+  answer(1)
+  quit_by(':qa<CR>')
+  child.lua('vim.wait(1000, function() return require("agent_review.ui.comments").current() ~= nil end, 10)')
+  eq({ running(), final_open(), child.fn.tabpagenr() }, { true, true, 2 })
+  child.type_keys('Done.', '<Esc>', ':w<CR>')
+  until_closed(dir)
+  eq({ running(), session.state(dir), has_tab(dir), lock(dir).released }, { true, 'finished', false, true })
+  eq(notes(), { 'agent-review: the review is finished; your final comment was sent; quit again' })
+end
+
+T[':qa typed in a side of the review, Cancel'] = MiniTest.new_set({ parametrize = { { false }, { true } } })
+T[':qa typed in a side of the review, Cancel']['its tab opens again'] = function(only)
+  local top, dir, id = repo(true)
+  open(top)
+  -- Its tab the only one: the tab that stands in for it while it closes goes.
+  if only then child.cmd('1tabclose') end
+  show_b()
+  answer(3)
+  go('new')
+  quit_by(':qa<CR>')
+  child.lua('local d = ... vim.wait(1000, function() return require("agent_review.ui.layout").find(d) ~= nil end, 10)',
+    { dir })
+  eq({ running(), asked(), reopened(dir), child.fn.tabpagenr('$') },
+    { true, { { question(id), BUTTONS, 3 } }, { only and 1 or 2, 'b.lua', true }, only and 1 or 2 })
+  eq(notes(), { 'agent-review: Neovim did not quit' })
+end
+
+T[':qa with only a finished review quits, asking nothing'] = function()
+  local top, dir = repo()
+  open(top)
+  go('panel')
+  child.type_keys('F', '<Esc>', ':w<CR>')
+  eq(session.state(dir), 'finished')
+  asked()
+  child.cmd('tabfirst')
+  quit_by(':qa<CR>')
+  eq(ended(), true)
+end
+
+T[':cq with an open review quits, asking nothing, and gives the lock up'] = function()
+  local top, dir = repo()
+  open(top)
+  child.cmd('tabfirst')
+  pcall(child.type_keys, ':cq<CR>')
+  eq({ ended(), lock(dir).released }, { true, true })
+end
+
+T[':qa typed in a side of review B with A open: B first, Leave open, then Cancel for A'] = function()
+  local top, dir, id = repo()
+  local dir2, id2 = second(top)
+  child.fn.chdir(top)
+  child.cmd('AgentReview open ' .. id)
+  child.cmd('AgentReview open ' .. id2)
+  notes()
+  answer(2, 3)
+  go('new')
+  quit_by(':qa<CR>', 2)
+  -- Its tab is gone at once; the close that gives the lock up comes after.
+  vim.wait(1000, function() return lock(dir2).released == true end, 10)
+  eq(running(), true)
+  eq(vim.tbl_map(function(q) return q[1] end, asked()), { question(id2), question(id) })
+  eq({ has_tab(dir), has_tab(dir2), lock(dir2).released, session.state(dir2) }, { true, false, true, 'open' })
+end
+
+T[':qa while the final comment window is open'] = MiniTest.new_set({ parametrize = { { 'in it' }, { 'elsewhere' } } })
+T[':qa while the final comment window is open']['is refused, and asks nothing'] = function(where)
+  local top, dir = repo()
+  open(top)
+  answer(1)
+  go('new')
+  close_by(':q<CR>')
+  asked()
+  child.type_keys('Not yet', '<Esc>')
+  if where == 'elsewhere' then child.cmd('noautocmd wincmd p') end
+  quit_by(':qa<CR>', 0)
+  child.lua('vim.wait(200, function() return false end)')
+  eq({ running(), asked(), final_open(), session.state(dir), lock(dir).released == true }, { true, {}, true, 'open', false })
+  eq(child.lua('return vim.api.nvim_buf_get_lines(require("agent_review.ui.comments").current().buf, 0, -1, false)'),
+    { 'Not yet' })
+  eq(notes(), { 'agent-review: finish or leave the final comment window first; Neovim did not quit' })
+end
+
+T[':qa typed in the comment window, Cancel: Neovim stays, and the text is a draft'] = function()
+  local top, dir = repo()
+  open(top)
+  answer(3)
+  go('new')
+  child.type_keys('2G', ',c', 'Why?', '<Esc>')
+  quit_by(':qa<CR>')
+  child.lua('vim.wait(200, function() return false end)')
+  local drafts = vim.tbl_map(function(c) return c.body end, assert(store.load(dir)).comments)
+  eq({ running(), drafts, child.lua('return require("agent_review.ui.comments").current() == nil') }, { true, { 'Why?' }, true })
+  eq({ #asked(), notes() }, { 1, { 'agent-review: Neovim did not quit' } })
+end
+
+T[':qa outside two open reviews, Cancel for the first: the next is not asked'] = function()
+  local top, dir, id = repo()
+  local dir2, id2 = second(top)
+  child.fn.chdir(top)
+  child.cmd('AgentReview open ' .. id)
+  child.cmd('AgentReview open ' .. id2)
+  notes()
+  child.cmd('tabfirst')
+  answer(3, 2)
+  quit_by(':qa<CR>')
+  child.lua('vim.wait(100, function() return false end)')
+  eq({ running(), vim.tbl_map(function(q) return q[1] end, asked()), has_tab(dir), has_tab(dir2) },
+    { true, { question(id) }, true, true })
+end
+
+T[':qa outside the review, Finish, the window cancelled: a later Finish does not say quit again'] = function()
+  local top, dir = repo()
+  open(top)
+  child.cmd('tabfirst')
+  answer(1)
+  quit_by(':qa<CR>')
+  child.lua('vim.wait(1000, function() return require("agent_review.ui.comments").current() ~= nil end, 10)')
+  child.type_keys('<Esc>', 'q')
+  child.lua('vim.wait(200, function() return false end)')
+  eq({ final_open(), session.state(dir) }, { false, 'open' })
+  notes()
+  go('panel')
+  child.type_keys('F', '<Esc>', ':w<CR>')
+  child.lua('vim.wait(1000, function() return require("agent_review.ui.comments").current() == nil end, 10)')
+  eq({ session.state(dir), notes() }, { 'finished', { 'agent-review: the review is finished' } })
+end
+
+T[':qa while the final comment window is open, typed in a side the move left without leaving it'] = function()
+  local top, dir = repo()
+  open(top)
+  go('panel')
+  child.type_keys('F', 'Not yet', '<Esc>')
+  -- A move that fires no WinLeave, as check 27's "elsewhere".
+  child.cmd('noautocmd wincmd p')
+  quit_by(':qa<CR>', 0)
+  child.lua('vim.wait(200, function() return false end)')
+  eq({ running(), asked(), final_open(), child.fn.getreg('"') }, { true, {}, false, 'Not yet' })
+  eq(notes(), {
+    'agent-review: nothing was finished; the final comment is in the unnamed register',
+    'agent-review: finish or leave the final comment window first; Neovim did not quit',
+  })
+  -- Not stuck: the next quit goes on.
+  quit_by(':qa<CR>', 0)
+  eq(ended(), true)
+end
+
+T[':qa with a review another Neovim took since the last look: nothing asked'] = function()
+  local top, dir = repo()
+  open(top)
+  child.cmd('tabfirst')
+  H.write(dir .. '/nvim.lock', vim.json.encode({ version = 1, pid = vim.fn.getpid(), token = 'other' }))
+  local mark = H.tmpdir() .. '/asked'
+  child.lua('local m = ... _G.during = function() vim.fn.writefile({ "asked" }, m) end', { mark })
+  quit_by(':qa<CR>', 0)
+  eq({ ended(), vim.uv.fs_stat(mark) == nil }, { true, true })
+end
+
+T[':qa typed in a side of the review, Finish: Finish runs over the tab left'] = function()
+  local top, dir = repo()
+  open(top)
+  answer(1)
+  go('new')
+  quit_by(':qa<CR>')
+  child.lua('vim.wait(1000, function() return require("agent_review.ui.comments").current() ~= nil end, 10)')
+  eq({ running(), has_tab(dir), child.fn.tabpagenr('$'), final_open() }, { true, false, 1, true })
+  child.type_keys('Done.', '<Esc>', ':w<CR>')
+  child.lua('vim.wait(1000, function() return require("agent_review.ui.comments").current() == nil end, 10)')
+  eq({ running(), session.state(dir), lock(dir).released }, { true, 'finished', true })
+  eq(notes(), { 'agent-review: the review is finished; your final comment was sent; quit again' })
+end
+
+T[':qa asks the reviews in the order of their tabs, after a :tabmove'] = function()
+  local top, dir, id = repo()
+  local dir2, id2 = second(top)
+  child.fn.chdir(top)
+  child.cmd('AgentReview open ' .. id)
+  child.cmd('AgentReview open ' .. id2)
+  notes()
+  -- The second review's tab before the first's.
+  child.cmd('tabmove 1')
+  child.cmd('tabfirst')
+  answer(2, 3)
+  quit_by(':qa<CR>', 2)
+  eq(vim.tbl_map(function(q) return q[1] end, asked()), { question(id2), question(id) })
+end
+
 return T

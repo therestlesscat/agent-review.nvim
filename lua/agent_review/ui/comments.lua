@@ -271,7 +271,7 @@ end
 -- finishes the review, which cannot be undone, so leaving it does not. Its
 -- text goes to the unnamed register.
 local function final_leave(state)
-  if state.done or state.saving then return end
+  if state.done or state.saving or state.moving then return end
   state.done = true
   local text = final_text(state)
   if text then
@@ -283,6 +283,26 @@ local function final_leave(state)
     end
   end
   vim.schedule(function() close(state) end)
+end
+
+-- Opens the window of the final comment window `state`, in the middle of the
+-- editor, and goes to it.
+local function show_final(state)
+  local cancel
+  for _, key in ipairs(config.keys('input')) do
+    if key.action == 'cancel' and vim.tbl_contains(key.modes, 'n') then cancel = cancel or key.lhs end
+  end
+  local width = math.max(1, math.min(math.max(40, math.floor(vim.o.columns * 2 / 3)), 100, vim.o.columns - 2))
+  state.win = vim.api.nvim_open_win(state.buf, true, {
+    relative = 'editor', width = width, height = 3,
+    row = math.max(0, math.floor((vim.o.lines - 3) / 2) - 1), col = math.floor((vim.o.columns - width) / 2),
+    style = 'minimal', border = 'rounded',
+    title = ' Finish the review · final comment, optional ', title_pos = 'left',
+    footer = ' :w finish' .. (cancel and (' · %s cancel'):format(cancel) or '') .. ' ', footer_pos = 'right',
+  })
+  vim.wo[state.win][0].wrap = true
+  vim.wo[state.win][0].linebreak = true
+  fit(state)
 end
 
 -- Opens the final comment window in `buf`, the review's buffer for it, in the
@@ -310,20 +330,7 @@ function M.final(opts)
     buf = buf, opts = opts, final = true, max = config.get('float_max_height'),
     start = vim.api.nvim_buf_get_lines(buf, 0, -1, false),
   }
-  local cancel
-  for _, key in ipairs(config.keys('input')) do
-    if key.action == 'cancel' and vim.tbl_contains(key.modes, 'n') then cancel = cancel or key.lhs end
-  end
-  local width = math.max(1, math.min(math.max(40, math.floor(vim.o.columns * 2 / 3)), 100, vim.o.columns - 2))
-  state.win = vim.api.nvim_open_win(buf, true, {
-    relative = 'editor', width = width, height = 3,
-    row = math.max(0, math.floor((vim.o.lines - 3) / 2) - 1), col = math.floor((vim.o.columns - width) / 2),
-    style = 'minimal', border = 'rounded',
-    title = ' Finish the review · final comment, optional ', title_pos = 'left',
-    footer = ' :w finish' .. (cancel and (' · %s cancel'):format(cancel) or '') .. ' ', footer_pos = 'right',
-  })
-  vim.wo[state.win][0].wrap = true
-  vim.wo[state.win][0].linebreak = true
+  show_final(state)
   open = state
   state.group = vim.api.nvim_create_augroup('agent_review_comment', {})
   -- With the flag on, :q and :qa are refused while the window is open; so
@@ -337,6 +344,11 @@ function M.final(opts)
   end })
   vim.api.nvim_create_autocmd('WinLeave', { group = state.group, buffer = buf, callback = function()
     final_leave(state)
+  end })
+  -- Closed without being left, as with its tab after a move that fired no
+  -- WinLeave: it was left all the same.
+  vim.api.nvim_create_autocmd('WinClosed', { group = state.group, callback = function(event)
+    if tonumber(event.match) == state.win and not state.moving then final_leave(state) end
   end })
   local actions = {
     save = function() final_save(state) end,
@@ -360,9 +372,20 @@ function M.final(opts)
       end
     end
   end
-  fit(state)
   vim.cmd('startinsert')
   return state
+end
+
+-- Closes the final comment window `state`, which stays open as far as the
+-- review knows, and opens it again at once with its text: Neovim refuses a
+-- quit typed in a window that its autocommands closed.
+function M.reshow(state)
+  state.moving = true
+  pcall(vim.api.nvim_win_close, state.win, true)
+  state.moving = false
+  vim.schedule(function()
+    if open == state and not state.done then show_final(state) end
+  end)
 end
 
 -- The window open now, or nil.
