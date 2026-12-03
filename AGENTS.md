@@ -97,7 +97,9 @@ A proposed item says how it passed each.
   #10's closed-fold skip never ran.
 - **A suite run is judged by the exit code of `tests/run`.** Each test file
   prints its own `Fails (0)` line, so grepping for those hid a test file that
-  failed to load.
+  failed to load. Its output keeps its ANSI colour codes, also in a file: a
+  grep for `FAIL` runs after `sed 's/\x1b\[[0-9;]*m//g'` (#4's first break
+  run counted no failing case for any of its 11 breaks, 2026-12-02).
 - **A child Neovim answers requests while it waits in a plain `vim.wait`,**
   so a test can read its state halfway through a command that waits. Such a
   test waits for the command's effect, such as a message, not for a fixed
@@ -150,6 +152,11 @@ A proposed item says how it passed each.
   `WinClosed`, so the quit's answer was lost, and closing the comment window
   fired no `WinLeave`, so its draft went unsaved; the `ExitPre` autocommand is
   made `nested = true` (#12 commit 3, 2026-12-02).
+- **A message at error level from inside a `BufWriteCmd` autocommand shows
+  Neovim's `Error in BufWriteCmd Autocommands for "<buffer=N>":` line above
+  it;** one at warning or info level shows alone. The final comment window's
+  save runs there, so its refusals show that way (seen in tmux on 0.10.0 and
+  0.12.5, #4, 2026-12-02).
 - **Called from Lua, `confirm()` throws `Keyboard interrupt` on Ctrl-C, where
   Esc returns 0** (the bare string, no prefix; in a key's callback, a user
   command, a scheduled callback and an autocommand; 0.10.0 and 0.12.5,
