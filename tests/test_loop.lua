@@ -1088,4 +1088,88 @@ T['the final comment window']['finished by another Neovim while it is open']['th
   eq(child.api.nvim_buf_get_lines(0, 0, -1, false), { text })
 end
 
+-- With ask_on_send off, turned off once the review is open: Send saves the
+-- files that hold drafts unasked.
+local function send_unasked() child.lua('require("agent-review").setup({ ask_on_send = false })') end
+
+T['ask_on_send off: a draft on an unsaved file is saved unasked, and sent with the lines as saved'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 3)
+  open(top)
+  edit_unsaved('-- new')
+  send_unasked()
+  go('panel')
+  child.type_keys('S')
+  eq({ asked(), notes() }, { {}, { 'agent-review: batch 1 sent: C1' } })
+  eq(H.read(top .. '/a.lua'), '-- new\n' .. table.concat(A, '\n') .. '\n')
+  local sent = vim.json.decode(H.read(dir .. '/batches/1.json')).comments[1]
+  eq({ sent.line, sent.line_end }, { 4, 4 })
+end
+
+T['ask_on_send off: two unsaved files with drafts are both saved unasked'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 3)
+  comment(dir, 'b.lua', B, 1)
+  open(top)
+  edit_unsaved('-- new')
+  show('b.lua')
+  edit_unsaved('-- new')
+  send_unasked()
+  go('panel')
+  child.type_keys('S')
+  eq({ asked(), notes() }, { {}, { 'agent-review: batch 1 sent: C1 C2' } })
+  eq({ H.read(top .. '/a.lua'):sub(1, 7), H.read(top .. '/b.lua'):sub(1, 7) }, { '-- new\n', '-- new\n' })
+end
+
+T['ask_on_send off: a file that cannot be written sends nothing'] = function()
+  if vim.uv.getuid() == 0 then
+    MiniTest.skip('root writes a read-only file')
+  end
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 3)
+  open(top)
+  edit_unsaved('-- new')
+  vim.uv.fs_chmod(top .. '/a.lua', tonumber('444', 8))
+  MiniTest.finally(function() vim.uv.fs_chmod(top .. '/a.lua', tonumber('644', 8)) end)
+  send_unasked()
+  go('panel')
+  child.type_keys('S')
+  eq({ asked(), notes() }, { {}, { ('agent-review: E505: "%s/a.lua" is read-only (add ! to override)'):format(top) } })
+  eq({ states(dir), exists(dir .. '/batches') }, { { C1 = { 'draft', nil } }, false })
+end
+
+T['ask_on_send off: a file the agent changed meanwhile, n at Neovim\'s question, sends nothing'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 3)
+  open(top)
+  edit_unsaved('-- mine')
+  H.write(top .. '/a.lua', '-- the agent\n' .. table.concat(A, '\n') .. '\n')
+  local later = os.time() + 10
+  vim.uv.fs_utime(top .. '/a.lua', later, later)
+  send_unasked()
+  go('panel')
+  -- The n answers Neovim's own question; with no question, it is a search,
+  -- and fails with E35.
+  child.type_keys('S', 'n')
+  eq({ asked(), notes() }, { {}, { 'agent-review: a.lua was not saved; nothing was sent' } })
+  eq({ states(dir), exists(dir .. '/batches') }, { { C1 = { 'draft', nil } }, false })
+  eq(H.read(top .. '/a.lua'), '-- the agent\n' .. table.concat(A, '\n') .. '\n')
+end
+
+T['ask_on_send off: Finish, Send them, saves the file unasked and sends before the final comment window'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  edit_unsaved('-- new')
+  send_unasked()
+  answer(1)
+  go('panel')
+  child.type_keys('F')
+  eq({ asked(), notes() }, { { '1 draft is not sent: C1.\n' }, { 'agent-review: batch 1 sent: C1' } })
+  eq(H.read(top .. '/a.lua'), '-- new\n' .. table.concat(A, '\n') .. '\n')
+  eq(final_window() ~= nil, true)
+  save_final()
+  eq(log(dir), { 'batch 1', 'finish' })
+end
+
 return T

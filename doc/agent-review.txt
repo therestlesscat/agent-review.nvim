@@ -340,6 +340,16 @@ ask_on_discard                                   *agent-review.ask_on_discard*
     register, with a message saying so; the final comment window finishes
     nothing, as when it is left. Read at each press.
 
+ask_on_send                                         *agent-review.ask_on_send*
+    Whether Send asks "<path> holds drafts and has unsaved changes." (Save
+    and send, Cancel), or for several files "<n> files with drafts have
+    unsaved changes: ...", when a file that holds drafts has unsaved changes
+    in the review. `true` or `false`; default `true`. With `false`, Send
+    saves those files without asking, then sends; so does Finish's Send
+    them, also after a close or a quit. Neovim's own question about a file
+    changed on disk still shows, and a file not saved sends nothing. Read at
+    each Send.
+
 ==============================================================================
 7. HIGHLIGHTS                                       *agent-review-highlights*
 

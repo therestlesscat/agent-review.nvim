@@ -1222,15 +1222,18 @@ local function vim_message(err)
 end
 
 -- Offers to save the files with unsaved text that hold drafts of `review`,
--- and saves them. Returns true when there were none, or all of them were
--- saved; nil after saying why not, or when the reviewer cancelled.
+-- unless `ask_on_send` is off, and saves them. Returns true when there were
+-- none, or all of them were saved; nil after saying why not, or when the
+-- reviewer cancelled.
 local function save_first(review)
   local list = unsaved_with_drafts(review)
   if #list == 0 then return true end
   local names = table.concat(vim.tbl_map(function(entry) return entry.path end, list), ', ')
   local asked = #list == 1 and ('%s holds drafts and has unsaved changes.'):format(names)
     or ('%d files with drafts have unsaved changes: %s'):format(#list, names)
-  if question.confirm(sides.printable(asked), '&Save and send\n&Cancel', 1) ~= 1 then return nil end
+  if config.get('ask_on_send') and question.confirm(sides.printable(asked), '&Save and send\n&Cancel', 1) ~= 1 then
+    return nil
+  end
   for _, entry in ipairs(list) do
     local ok, err = pcall(vim.api.nvim_buf_call, entry.buf, function() vim.cmd('write') end)
     if not ok then

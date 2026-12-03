@@ -168,6 +168,9 @@ require('agent-review').setup({
   -- asks first. false does it at once, and puts the text in the unnamed
   -- register. Read at each press.
   ask_on_discard = true,
+  -- Whether Send asks before it saves the files that hold drafts and have
+  -- unsaved changes. false saves them unasked, then sends. Read at each Send.
+  ask_on_send = true,
   -- The keys, by the window they work in: a key, a list of keys, or false
   -- for none. The diff keys are read each time the cursor goes into a side,
   -- the comment and thread windows' each time one opens, and the file

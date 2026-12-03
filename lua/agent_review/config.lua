@@ -69,6 +69,13 @@ local OTHERS = {
     ok = function(v) return type(v) == 'boolean' end,
     must = 'true or false',
   },
+  -- Whether Send asks before it saves the files that hold drafts and have
+  -- unsaved changes. false saves them unasked.
+  ask_on_send = {
+    default = true,
+    ok = function(v) return type(v) == 'boolean' end,
+    must = 'true or false',
+  },
 }
 
 -- What was set: the keys of an action by its name, such as diff.send, and the
