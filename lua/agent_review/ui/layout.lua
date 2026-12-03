@@ -1322,12 +1322,27 @@ local function prepare(review, check)
   return true, what
 end
 
+-- Says why Finish did not finish `review`: `why`, or that the review is
+-- read-only and why, as an error. A review found finished already is told as
+-- news, since nothing was lost; with the final comment `text` that did not
+-- go, as a warning that says so.
+local function not_finished(review, why, text)
+  if review.read_only ~= 'finished' then
+    return say(why or ('this review is %s; it was not finished'):format(review.read_only))
+  end
+  if text then
+    return vim.notify('agent-review: your final comment was not sent; this review is already finished',
+      vim.log.levels.WARN)
+  end
+  tell('this review is already finished')
+end
+
 -- Finishes `review`, its drafts dropped when `what` is 'drop', with `check`
 -- before each write, and the final comment `text` when there is one; turns
 -- it read-only and says how many comments still wait for a reply. Returns
 -- true, or nil after saying why not.
 local function complete(review, what, check, text)
-  if review.read_only then return say(('this review is %s; it was not finished'):format(review.read_only)) end
+  if review.read_only then return not_finished(review, nil, text) end
   local result, err, repaired = send.finish(review.dir, review.session, what, check, text)
   -- Finished, the review is read-only now.
   if result then look(review) end
@@ -1336,7 +1351,7 @@ local function complete(review, what, check, text)
   render(review)
   if not result then
     if repaired then tell_repair(repaired) end
-    return say(err)
+    return not_finished(review, err, text)
   end
   if result.repaired then tell_repair(result.repaired) end
   local waiting = 0
@@ -1375,7 +1390,7 @@ function M.finish(review, done, quiet)
   end
   if review.read_only then
     stop(false)
-    return say(('this review is %s; it was not finished'):format(review.read_only))
+    return not_finished(review)
   end
   if writing() then
     stop(false)
@@ -1391,7 +1406,7 @@ function M.finish(review, done, quiet)
   local ok, why = check()
   if not ok then
     stop(false)
-    return say(why)
+    return not_finished(review, why)
   end
   -- An error in it, as from a question, is raised again once done() is
   -- told; Ctrl-C at its questions answers Cancel.
@@ -1498,7 +1513,10 @@ local function finish_after(review)
   finishing[review.dir] = review
   sync_keys()
   M.finish(review, function(finished, kept)
-    if not finished then
+    -- Found finished, it is not left open: not_finished said so.
+    if review.read_only == 'finished' and kept then
+      vim.notify('agent-review: the final comment is in the unnamed register', vim.log.levels.WARN)
+    elseif not finished and review.read_only ~= 'finished' then
       vim.notify(('agent-review: review %s was left open; the agent keeps waiting%s'):format(review.id,
         kept and '; the final comment is in the unnamed register' or ''), vim.log.levels.WARN)
     end

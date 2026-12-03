@@ -778,4 +778,34 @@ T[':qa asks the reviews in the order of their tabs, after a :tabmove'] = functio
   eq(vim.tbl_map(function(q) return q[1] end, asked()), { question(id2), question(id) })
 end
 
+T[':q, Finish, the review finished by another Neovim before the save'] = MiniTest.new_set({
+  parametrize = { { 'Done.' }, { '' } },
+})
+
+T[':q, Finish, the review finished by another Neovim before the save']['is not said to be left open'] = function(text)
+  local top, dir = repo()
+  open(top)
+  finish_after_q(dir)
+  -- As another Neovim's open! and Finish leave it.
+  H.write(dir .. '/nvim.lock', vim.json.encode({ version = 1, pid = vim.fn.getpid(), token = 'other' }))
+  assert(require('agent_review.events').append(dir, { type = 'finish' }))
+  notes()
+  -- Each message with its level; the stub keeps only the last level.
+  child.lua('_G.heard = {} local shown = vim.notify vim.notify = function(m, l) table.insert(_G.heard, { m, l }) shown(m, l) end')
+  if text ~= '' then child.type_keys(text) end
+  child.type_keys('<Esc>', ':w<CR>', '<C-w>w')
+  child.lua('vim.wait(2000, function() return not require("agent_review.ui.comments").current() end, 10)')
+  local WARN = vim.log.levels.WARN
+  if text ~= '' then
+    eq(child.lua('return _G.heard'), {
+      { 'agent-review: your final comment was not sent; this review is already finished', WARN },
+      { 'agent-review: the final comment is in the unnamed register', WARN },
+    })
+    eq(child.fn.getreg('"'), 'Done.')
+  else
+    eq(child.lua('return _G.heard'), { { 'agent-review: this review is already finished', vim.log.levels.INFO } })
+  end
+  eq({ has_tab(dir), final_open(), session.state(dir) }, { false, false, 'finished' })
+end
+
 return T

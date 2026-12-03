@@ -17,7 +17,8 @@ local T = MiniTest.new_set({
       child.o.columns, child.o.lines = 120, 30
       child.lua([[
         _G.notes = {}
-        vim.notify = function(msg) table.insert(_G.notes, msg) end
+        -- Each message with its level, in the order shown.
+        vim.notify = function(msg, level) table.insert(_G.notes, { msg, level }) end
         vim.g.maplocalleader = ','
         -- confirm() takes its answers in order, and notes what it asked; with
         -- none left it answers as <Esc> does. 'interrupt' throws, as Ctrl-C
@@ -54,7 +55,13 @@ local T = MiniTest.new_set({
   },
 })
 
-local function notes() return child.lua('local n = _G.notes _G.notes = {} return n') end
+-- The messages shown since the last call, taken off the list: notes() gives
+-- their text, heard() each text with its level.
+local function notes()
+  return child.lua('local n = _G.notes _G.notes = {} return vim.tbl_map(function(m) return m[1] end, n)')
+end
+local function heard() return child.lua('local n = _G.notes _G.notes = {} return n') end
+local ERROR, WARN, INFO = vim.log.levels.ERROR, vim.log.levels.WARN, vim.log.levels.INFO
 local function asked() return child.lua('local a = _G.asked _G.asked = {} return a') end
 local function defaults() return child.lua('local d = _G.defaults _G.defaults = {} return d') end
 local function answer(...) child.lua('_G.answers = { ... }', { ... }) end
@@ -533,7 +540,9 @@ T['Finish in a review open in another Neovim is refused'] = function()
   notes()
   go('panel')
   child.type_keys('F')
-  eq(notes(), { ('agent-review: this review is open in another Neovim (process %d); it was not finished'):format(vim.fn.getpid()) })
+  eq(heard(), {
+    { ('agent-review: this review is open in another Neovim (process %d); it was not finished'):format(vim.fn.getpid()), ERROR },
+  })
   eq({ asked(), exists(dir .. '/events.jsonl') }, { {}, false })
 end
 
@@ -693,7 +702,7 @@ T['the final comment window']['taken over while it is open: the save is refused,
   H.write(dir .. '/nvim.lock', vim.json.encode({ version = 1, pid = vim.fn.getpid(), token = 'other' }))
   child.type_keys('<C-s>')
   local why = ('taken over by another Neovim (process %d)'):format(vim.fn.getpid())
-  eq(notes(), { 'agent-review: this review is ' .. why .. '; it was not finished' })
+  eq(heard(), { { 'agent-review: this review is ' .. why .. '; it was not finished', ERROR } })
   eq({ exists(dir .. '/events.jsonl'), final_window() ~= vim.NIL }, { false, true })
   eq(child.api.nvim_buf_get_lines(0, 0, -1, false), { 'Done.' })
 end
@@ -766,7 +775,7 @@ T['the final comment window']['a review replaced while it is open: the save is r
   child.lua('require("agent_review.ui.layout").check()')
   notes()
   child.type_keys('<C-s>')
-  eq(notes(), { 'agent-review: this review is replaced by a newer review; it was not finished' })
+  eq(heard(), { { 'agent-review: this review is replaced by a newer review; it was not finished', ERROR } })
   eq({ exists(dir .. '/events.jsonl'), final_window() ~= vim.NIL }, { false, true })
 end
 
@@ -813,7 +822,7 @@ T['a review taken over a moment before F finishes nothing, and turns read-only']
   go('panel')
   child.type_keys('F')
   local why = ('taken over by another Neovim (process %d)'):format(vim.fn.getpid())
-  eq(notes(), { 'agent-review: this review is ' .. why .. '; it was not finished' })
+  eq(heard(), { { 'agent-review: this review is ' .. why .. '; it was not finished', ERROR } })
   eq({ exists(dir .. '/events.jsonl'), child.lua_get('review().read_only') }, { false, why })
   eq(child.lua_get('require("agent_review.ui.comments").current()'), vim.NIL)
 end
@@ -978,6 +987,91 @@ T['the final comment window']['q, then Ctrl-C at the question: it stays, with it
   eq({ asked(), notes(), exists(dir .. '/events.jsonl'), final_window() ~= vim.NIL },
     { { 'Throw away this comment?\n' }, {}, false, true })
   eq(child.api.nvim_buf_get_lines(0, 0, -1, false), { 'Not yet.' })
+end
+
+-- Finishes the review in `dir` as another Neovim would, after `open!`: its
+-- lock and the finish line.
+local function finish_elsewhere(dir)
+  H.write(dir .. '/nvim.lock', vim.json.encode({ version = 1, pid = vim.fn.getpid(), token = 'other' }))
+  assert(events.append(dir, { type = 'finish' }))
+end
+
+T['Finish again on a finished review'] = MiniTest.new_set({
+  parametrize = { { 'panel', 'F' }, { 'new', ',f' }, { 'new', ':AgentReview finish<CR>' } },
+})
+
+T['Finish again on a finished review']['says it is already finished, as news, and does nothing'] = function(win, keys)
+  local top, dir = repo()
+  open(top)
+  go('panel')
+  child.type_keys('F')
+  save_final()
+  eq(notes(), { 'agent-review: the review is finished' })
+  go(win)
+  child.type_keys(keys)
+  eq(heard(), { { 'agent-review: this review is already finished', INFO } })
+  eq({ asked(), final_window(), log(dir) }, { {}, vim.NIL, { 'finish' } })
+end
+
+T['Finish on a review another Neovim finished before this one looked: already finished'] = function()
+  local top, dir = repo()
+  open(top)
+  notes()
+  finish_elsewhere(dir)
+  -- Not looked at yet: F finds it finished in its own check.
+  eq(child.lua_get('review().read_only'), vim.NIL)
+  go('panel')
+  child.type_keys('F')
+  eq(heard(), { { 'agent-review: this review is already finished', INFO } })
+  eq({ asked(), final_window(), log(dir) }, { {}, vim.NIL, { 'finish' } })
+end
+
+T['Finish with comments.json missing says so, as an error'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  notes()
+  os.remove(dir .. '/comments.json')
+  go('panel')
+  child.type_keys('F')
+  -- Finish waits half a second for the file in a plain vim.wait, answering
+  -- requests meanwhile: wait for its message.
+  vim.wait(3000, function() return #child.lua_get('_G.notes') > 0 end, 50)
+  eq(heard(), { { 'agent-review: ' .. dir .. '/comments.json is missing; it was not finished', ERROR } })
+  eq({ asked(), exists(dir .. '/events.jsonl') }, { {}, false })
+end
+
+T['the final comment window']['finished by another Neovim while it is open'] = MiniTest.new_set({
+  parametrize = {
+    { 'a look first, with text', true, 'Done.' },
+    { 'no look, with text', false, 'Done.' },
+    { 'a look first, empty', true, '' },
+  },
+})
+
+T['the final comment window']['finished by another Neovim while it is open']['the save says so'] = function(_, looked, text)
+  local top, dir = repo()
+  open(top)
+  go('new')
+  child.type_keys(',f')
+  if text ~= '' then child.type_keys(text) end
+  notes()
+  finish_elsewhere(dir)
+  if looked then
+    child.lua('require("agent_review.ui.layout").check()')
+    eq(heard(), { { 'agent-review: this review is finished', ERROR } })
+  else
+    -- The save's own check finds it.
+    eq(child.lua_get('review().read_only'), vim.NIL)
+  end
+  child.type_keys('<C-s>')
+  if text ~= '' then
+    eq(heard(), { { 'agent-review: your final comment was not sent; this review is already finished', WARN } })
+  else
+    eq(heard(), { { 'agent-review: this review is already finished', INFO } })
+  end
+  eq({ final_window() ~= vim.NIL, exists(dir .. '/final.md'), log(dir) }, { true, false, { 'finish' } })
+  eq(child.api.nvim_buf_get_lines(0, 0, -1, false), { text })
 end
 
 return T
