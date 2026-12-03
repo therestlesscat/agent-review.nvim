@@ -264,6 +264,17 @@ T['wrap is true or false'] = function()
   end
 end
 
+T['ask_on_close is true or false'] = function()
+  eq({ setup('{}'), get('ask_on_close') }, { {}, true })
+  eq({ setup('{ ask_on_close = false }'), get('ask_on_close') }, { {}, false })
+  eq({ setup('{ ask_on_close = true }'), get('ask_on_close') }, { {}, true })
+  for _, value in ipairs({ '"no"', '0', '{}' }) do
+    eq({ value, setup('{ ask_on_close = ' .. value .. ' }') },
+      { value, { 'agent-review: ask_on_close must be true or false' } })
+    eq(get('ask_on_close'), true)
+  end
+end
+
 T['a table given to setup can change afterwards'] = function()
   child.lua([[
     local list = { 'Z' }

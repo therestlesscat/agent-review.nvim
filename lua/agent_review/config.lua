@@ -55,6 +55,13 @@ local OTHERS = {
     ok = function(n) return type(n) == 'number' and n >= 100 and n < math.huge and n == math.floor(n) end,
     must = 'a whole number of 100 or more',
   },
+  -- Whether closing a review's tab, or quitting Neovim, asks whether to
+  -- finish a review that is not finished. false leaves it open unasked.
+  ask_on_close = {
+    default = true,
+    ok = function(v) return type(v) == 'boolean' end,
+    must = 'true or false',
+  },
 }
 
 -- What was set: the keys of an action by its name, such as diff.send, and the

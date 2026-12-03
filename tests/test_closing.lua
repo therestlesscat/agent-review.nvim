@@ -808,4 +808,108 @@ T[':q, Finish, the review finished by another Neovim before the save']['is not s
   eq({ has_tab(dir), final_open(), session.state(dir) }, { false, false, 'finished' })
 end
 
+-- With ask_on_close off: a close or a quit leaves the review open, asking
+-- nothing; a close says so.
+local function off() child.lua('require("agent-review").setup({ ask_on_close = false })') end
+local function left(id) return ('agent-review: review %s was left open; the agent keeps waiting'):format(id) end
+
+T['ask_on_close off, q or :AgentReview close'] = MiniTest.new_set({ parametrize = { { 'q' }, { 'AgentReview close' } } })
+T['ask_on_close off, q or :AgentReview close']['closes the tab unasked, with one note'] = function(how)
+  local top, dir, id = repo()
+  off()
+  open(top)
+  if how == 'q' then
+    go('panel')
+    press('q')
+  else
+    child.cmd(how)
+  end
+  eq({ asked(), after(dir) }, { {}, { false, 1, true, 'open' } })
+  eq({ notes(), child.lua('return _G.level') }, { { left(id) }, vim.log.levels.INFO })
+end
+
+T['ask_on_close off, a window close'] = MiniTest.new_set({ parametrize = CLOSES })
+T['ask_on_close off, a window close']['closes the tab unasked, with one note'] = function(win, keys)
+  local top, dir, id = repo()
+  off()
+  open(top)
+  go(win)
+  child.type_keys(keys)
+  until_closed(dir)
+  eq({ asked(), after(dir), notes(), child.v.errmsg }, { {}, { false, 1, true, 'open' }, { left(id) }, '' })
+end
+
+T['ask_on_close off, :qa'] = MiniTest.new_set({ parametrize = { { 1 }, { 2 } } })
+T['ask_on_close off, :qa']['with open reviews quits unasked, and leaves each open'] = function(n)
+  local top, dir, id = repo()
+  local dirs = { dir }
+  child.fn.chdir(top)
+  child.cmd('AgentReview open ' .. id)
+  if n == 2 then
+    local dir2, id2 = second(top)
+    child.cmd('AgentReview open ' .. id2)
+    table.insert(dirs, dir2)
+  end
+  -- Turned off once the reviews are open: read at the quit.
+  off()
+  child.cmd('tabfirst')
+  -- The child is gone when the check reads: a question would leave a file.
+  local mark = H.tmpdir() .. '/asked'
+  child.lua('local m = ... _G.during = function() vim.fn.writefile({ "asked" }, m) end', { mark })
+  quit_by(':qa<CR>', 0)
+  eq({ ended(), vim.fn.filereadable(mark) }, { true, 0 })
+  for _, d in ipairs(dirs) do eq({ lock(d).released, session.state(d) }, { true, 'open' }) end
+end
+
+T['ask_on_close off, a finished review closes without the note'] = function()
+  local top, dir = repo()
+  off()
+  open(top)
+  go('panel')
+  child.type_keys('F', '<Esc>', ':w<CR>')
+  eq(session.state(dir), 'finished')
+  notes()
+  go('panel')
+  press('q')
+  eq({ asked(), has_tab(dir), notes() }, { {}, false, {} })
+end
+
+T['ask_on_close is read at each close'] = function()
+  local top, dir, id = repo()
+  open(top)
+  off()
+  go('panel')
+  press('q')
+  eq({ asked(), after(dir) }, { {}, { false, 1, true, 'open' } })
+  child.lua('require("agent-review").setup({})')
+  open(top)
+  answer(2)
+  go('panel')
+  press('q')
+  eq({ asked(), after(dir) }, { { { question(id), BUTTONS, 3 } }, { false, 1, true, 'open' } })
+end
+
+T['ask_on_close off, :qa while the final comment window is open'] = MiniTest.new_set({
+  parametrize = { { 'in it' }, { 'elsewhere' } },
+})
+T['ask_on_close off, :qa while the final comment window is open']['is refused, as with the question'] = function(where)
+  local top, dir = repo()
+  off()
+  open(top)
+  go('panel')
+  child.type_keys('F', 'Not yet', '<Esc>')
+  if where == 'elsewhere' then child.cmd('noautocmd wincmd p') end
+  quit_by(':qa<CR>', 0)
+  child.lua('vim.wait(200, function() return false end)')
+  local refused = 'agent-review: finish or leave the final comment window first; Neovim did not quit'
+  if where == 'in it' then
+    eq({ running(), asked(), final_open(), session.state(dir), lock(dir).released == true },
+      { true, {}, true, 'open', false })
+    eq(notes(), { refused })
+  else
+    eq({ running(), asked(), final_open(), child.fn.getreg('"') }, { true, {}, false, 'Not yet' })
+    eq(notes(), { 'agent-review: nothing was finished; the final comment is in the unnamed register', refused })
+  end
+end
+
 return T

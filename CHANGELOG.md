@@ -4,10 +4,11 @@ Every version of agent-review, newest first. Before the first release, a version
 
 ## 0.1 - The first version
 
-*27 November - 2 December 2026*
+*27 November - 3 December 2026*
 
 Review what Claude Code or Codex changed, side by side in Neovim, and have the agent answer each comment: change the code, or reply. Not released yet: each line below is a development version.
 
+- **0.1.0-dev.16** - A new setting, `ask_on_close`: set to `false`, closing a review's tab or quitting Neovim no longer asks whether to finish a review that is not finished. The review is left open, as Leave open leaves it, and the agent keeps waiting; a close says so in a message, "review <id> was left open; the agent keeps waiting". The default, `true`, asks as before (#24).
 - **0.1.0-dev.15** - Finish pressed in a review that is already finished says "this review is already finished", as a message; when a final comment had been typed, it warns "your final comment was not sent; this review is already finished". Before, it said "this review is finished; it was not finished", as an error, also when another Neovim had finished the review first. A Finish that runs after a window of the review's tab closed no longer adds "review <id> was left open" for a review found finished at the save (#4).
 - **0.1.0-dev.14** - When the agent starts a review from a terminal of your Neovim while the command-line window (`q:`, or Ctrl-F on a command line) is open there, its request to open the review is refused as busy before anything is tried; `start` prints the line that opens the review, as it did. Before, the request tried to open it and ended with an E11 error, which Neovim did not show (#2).
 - **0.1.0-dev.13** - Under noice.nvim, a question is drawn apart from its buttons; it was drawn inside its first button. Ctrl-C at a question answers Cancel, as Esc does: at the drafts question it cancels Finish, at the question about unsaved files it cancels the Send, and at "Delete C<n>?" and "Throw away this comment?" it keeps the draft and the text. Before, at the drafts question, it ended Finish with an E5108 error and a stack trace (#8, #17).

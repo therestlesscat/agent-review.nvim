@@ -1528,7 +1528,9 @@ end
 local UNFINISHED = 'Review %s is not finished: the agent keeps waiting for it.'
 
 -- Asks whether to finish `review`: 1 Finish, 2 Leave open, 3 or 0 Cancel.
+-- With `ask_on_close` off, nothing is asked, and the answer is Leave open.
 local function ask(review)
+  if not config.get('ask_on_close') then return 2 end
   -- On Neovim 0.11 and later, scheduled work runs while the question waits.
   review.asking = true
   local asked, choice = pcall(question.confirm, UNFINISHED:format(review.id), '&Finish\n&Leave open\n&Cancel', 3)
@@ -1553,6 +1555,11 @@ function M.close(review, after)
   if not choice then
     look(review)
     if review.read_only then return shut(review) end
+    if not config.get('ask_on_close') then
+      vim.notify(('agent-review: review %s was left open; the agent keeps waiting'):format(review.id),
+        vim.log.levels.INFO)
+      return shut(review)
+    end
     choice = ask(review)
     if reviews[review.tab] ~= review then return end
   end

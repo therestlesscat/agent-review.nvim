@@ -185,28 +185,33 @@ comment of the review in the quickfix list.
     agent keeps waiting; Cancel, Enter, Esc and Ctrl-C keep the tab. A
     review that is finished, replaced, or open in another Neovim closes
     without asking. The review stays as it is on disk, and opens again with
-    |:AgentReview-open|. The same as `q` in the file panel.
+    |:AgentReview-open|. The same as `q` in the file panel. With
+    |agent-review.ask_on_close| set to `false`, nothing is asked: the tab
+    closes as with Leave open, and a message says the review was left open.
 
     A window of the review closed by a Neovim command, as `:q`, `:close`,
-    `:only` or `:tabclose`, asks the same once the window is gone. Finish
-    closes the tab and runs Finish over the tab left: the drafts question,
-    if drafts are left, then the final comment window. The review keeps
-    its lock until Finish ends, and does not open again meanwhile. Leave
-    open closes the tab. Cancel, Enter, Esc and Ctrl-C close the tab and
-    open the review again at its place in the tab line, at the file that
-    was shown, with its folds and cursors afresh.
+    `:only` or `:tabclose`, asks the same once the window is gone, unless
+    |agent-review.ask_on_close| is `false`: then the tab closes as with
+    Leave open, with the same message. Finish closes the tab and runs Finish
+    over the tab left: the drafts question, if drafts are left, then the
+    final comment window. The review keeps its lock until Finish ends, and
+    does not open again meanwhile. Leave open closes the tab. Cancel, Enter,
+    Esc and Ctrl-C close the tab and open the review again at its place in
+    the tab line, at the file that was shown, with its folds and cursors
+    afresh.
 
     Quitting Neovim (`:qa`, `:qa!`, `:wqa`, `:xa`) asks the same of each
-    review this Neovim can write, the current tab's first. Leave open goes
-    on to the next, and after the last Neovim quits. Cancel, Enter, Esc
-    and Ctrl-C keep Neovim running; a `:wqa` or `:xa` stopped this way has
-    written nothing. Finish keeps Neovim running and runs Finish in the
-    review's tab; once it is finished, quit again. To stop a quit, the
-    window it was typed in is replaced by a copy of it, or closed when it
-    floats. A quit typed in a window of a review goes on for that review
-    as a window close does. While a final comment window is open, a quit
-    is refused and nothing is asked. `:cq`, a closed terminal and a signal
-    quit without asking.
+    review this Neovim can write, the current tab's first; with
+    |agent-review.ask_on_close| set to `false`, it asks nothing, and Neovim
+    quits leaving each review open. Leave open goes on to the next, and
+    after the last Neovim quits. Cancel, Enter, Esc and Ctrl-C keep Neovim
+    running; a `:wqa` or `:xa` stopped this way has written nothing. Finish
+    keeps Neovim running and runs Finish in the review's tab; once it is
+    finished, quit again. To stop a quit, the window it was typed in is
+    replaced by a copy of it, or closed when it floats. A quit typed in a
+    window of a review goes on for that review as a window close does. While
+    a final comment window is open, a quit is refused and nothing is asked.
+    `:cq`, a closed terminal and a signal quit without asking.
 
 :AgentReview comments                               *:AgentReview-comments*
     Puts every comment of the review in this tab in the quickfix list, by
@@ -313,6 +318,14 @@ wrap                                                       *agent-review.wrap*
     Read when a review opens: a review already open keeps its own. With
     `followwrap` in 'diffopt', a file shown wrapped stays wrapped after the
     review, as when 'wrap' is set by hand in a side.
+
+ask_on_close                                       *agent-review.ask_on_close*
+    Whether closing a review's tab, or quitting Neovim, asks whether to
+    finish a review that is not finished (|:AgentReview-close|). `true` or
+    `false`; default `true`. With `false`, nothing is asked: the review is
+    left open, as Leave open does, and the agent keeps waiting; a close
+    says so in a message. Read at each close and each quit, so it also
+    applies to a review already open.
 
 ==============================================================================
 7. HIGHLIGHTS                                       *agent-review-highlights*

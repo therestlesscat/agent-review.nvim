@@ -159,6 +159,11 @@ require('agent-review').setup({
   -- How often a review looks for the agent's replies, in milliseconds: a
   -- whole number of 100 or more. Read when a review opens.
   poll_interval_ms = 1000,
+  -- Whether closing a review's tab, or quitting Neovim, asks whether to
+  -- finish a review that is not finished. false does what Leave open does:
+  -- the tab closes and the agent keeps waiting. Read at each close and
+  -- each quit.
+  ask_on_close = true,
   -- The keys, by the window they work in: a key, a list of keys, or false
   -- for none. The diff keys are read each time the cursor goes into a side,
   -- the comment and thread windows' each time one opens, and the file
