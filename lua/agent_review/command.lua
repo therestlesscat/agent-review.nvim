@@ -98,6 +98,8 @@ end
 function M.remote(id, top)
   local mode = vim.api.nvim_get_mode().mode
   if mode ~= 'n' and mode ~= 'nt' and mode ~= 't' then return 'busy: mode ' .. mode end
+  -- Its mode is n, but Neovim makes no tab there and changes none (E11).
+  if vim.fn.getcmdwintype() ~= '' then return 'busy: command-line window' end
   -- Going back to the tab takes the cursor back to its window.
   local tab = vim.api.nvim_get_current_tabpage()
   -- The version notice joins the one message below.

@@ -158,7 +158,7 @@ T['OPEN when that Neovim has no plugin, answers nothing, or is not there'] = fun
 end
 
 T['a Neovim where text is being typed opens nothing'] = MiniTest.new_set({
-  parametrize = { { 'i' }, { ':' }, { 'v' } },
+  parametrize = { { 'i' }, { ':' }, { 'v' }, { 'q:' } },
 })
 T['a Neovim where text is being typed opens nothing']['in'] = function(keys)
   local top = repo_named('busy')
@@ -166,6 +166,38 @@ T['a Neovim where text is being typed opens nothing']['in'] = function(keys)
   child.type_keys(keys)
   local _, out = start(top, { NVIM = address })
   eq({ vim.startswith(out[4], 'OPEN nvim'), child.fn.tabpagenr('$') }, { true, 1 })
+end
+
+-- Its mode is n, as outside it, but Neovim makes no tab there and changes
+-- none: a switch back to the user's own tab raised E11. It also opens with
+-- Ctrl-F from input() and from an expression typed after Ctrl-R =.
+T['in the command-line window, remote says busy and tries nothing'] = MiniTest.new_set({
+  parametrize = {
+    { 'q:', ':' }, { 'q/', '/' }, { 'q?', '?' }, { ':call input("x")<CR><C-f>', '@' }, { 'i<C-r>=<C-f>', '=' },
+  },
+})
+T['in the command-line window, remote says busy and tries nothing']['in'] = function(keys, kind)
+  local top = repo_named('window')
+  local _, out = start(top)
+  local id = out[1]:match('^SESSION (%S+)$')
+  start_child()
+  child.lua([[
+    local layout = require('agent_review.ui.layout')
+    local open = layout.open
+    _G.opens = 0
+    layout.open = function(...)
+      _G.opens = _G.opens + 1
+      return open(...)
+    end
+  ]])
+  -- A tab of the user's own, besides the one the window is in.
+  child.cmd('tabnew')
+  child.type_keys(keys)
+  eq(child.fn.getcmdwintype(), kind)
+  local win = child.api.nvim_get_current_win()
+  eq(child.lua('return require("agent_review.command").remote(...)', { id, top }), 'busy: command-line window')
+  eq({ child.lua_get('_G.opens'), child.fn.tabpagenr('$'), child.lua_get('_G.notes'), child.api.nvim_get_current_win() },
+    { 0, 2, {}, win })
 end
 
 T['keys typed to a terminal just after OPENED stay in the terminal'] = MiniTest.new_set({
