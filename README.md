@@ -26,7 +26,8 @@ The same, in full, is in `:help agent-review`.
 
 **Neovim.** Install this repository with your plugin manager, as any
 plugin. `require('agent-review').setup({...})` is optional: it changes the
-keys and the settings, and the defaults work without it.
+keys and the settings (see Configuration below), and the defaults work
+without it.
 
 **Claude Code** (the plugin passes the plugin validator of Claude Code
 2.1.332). In Claude Code:
@@ -47,6 +48,177 @@ the `agent-review` command on the PATH of the commands Claude runs.
 then start a new session. The skill is `$agent-review:review`. Codex is kept
 from starting it on its own (`skills/review/agents/openai.yaml`); it is meant
 to start when you name it, which has not been tried yet.
+
+### Configuration
+
+With lazy.nvim:
+
+```lua
+{ 'therestlesscat/agent-review.nvim', main = 'agent-review', opts = { panel_width = 40 } }
+```
+
+`main` names the module whose `setup()` lazy.nvim calls with `opts`.
+Without it, lazy.nvim guesses the module from the plugin's name, and finds
+two that fit: `agent-review`, and the folder `agent_review`, which has no
+`setup()`. When it picks the folder, the configuration fails.
+
+With any other plugin manager:
+
+```lua
+require('agent-review').setup({ panel_width = 40 })
+```
+
+Each call to `setup()` replaces the settings of the call before; a setting
+it leaves out has its default. A value that cannot be used keeps its
+default, and Neovim warns about it. The whole configuration, every setting
+and key with what it does, is below the tables of keys.
+
+**Keys.** Each action's key is set under `keys`, by the window it works
+in, as the tables below list them. For example:
+
+```lua
+require('agent-review').setup({
+  keys = {
+    diff = { send = '<localleader>S' },
+    panel = { help = false },
+  },
+})
+```
+
+A value is a key, a list of keys (`{ 'q', '<Esc>' }`), or `false` for none.
+Two actions of one window given one key: the one you set keeps it (of two
+you set, the one lower in its table below), and Neovim warns. A key
+written at its default counts as set too: in a copy of the whole
+configuration, to give an action a key another action of its window has,
+change that other one as well. The diff
+keys, and the local leader they use, are read each time the cursor goes
+into a side; the keys of the comment and thread windows each time one
+opens; the file panel's when a review opens, so a review already open keeps
+its own until its tab is closed and it is opened again.
+
+The old and the new side, the review's two editor windows (`diff`). These
+keys work only there: in the file panel, move to a file and press its open
+key.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `keys.diff.change` | `<localleader>c` | New change request (Normal and Visual mode) |
+| `keys.diff.question` | `<localleader>q` | New question (Normal and Visual mode) |
+| `keys.diff.thread` | `<localleader>t` | Open the thread under the cursor |
+| `keys.diff.next_comment` | `<localleader>n` | Next comment in this file |
+| `keys.diff.prev_comment` | `<localleader>p` | Previous comment in this file |
+| `keys.diff.next_file` | `<localleader>]` | Next file |
+| `keys.diff.prev_file` | `<localleader>[` | Previous file |
+| `keys.diff.send` | `<localleader>s` | Send all drafts |
+| `keys.diff.finish` | `<localleader>f` | Finish the review |
+| `keys.diff.wrap` | `<localleader>w` | Turn line wrapping on or off in both sides |
+
+The file panel (`panel`):
+
+| Setting | Default | What it does |
+|---|---|---|
+| `keys.panel.open` | `<CR>` | Open the file under the cursor |
+| `keys.panel.refresh` | `R` | Refresh the file list |
+| `keys.panel.send` | `S` | Send all drafts |
+| `keys.panel.finish` | `F` | Finish the review |
+| `keys.panel.close` | `q` | Close the review tab |
+| `keys.panel.help` | `?` | Show these keys |
+
+The comment window (`input`). The window of the final comment, opened by
+Finish, takes its save and cancel keys.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `keys.input.save` | `<C-s>` | Save the comment as a draft (Normal and Insert mode); in the final comment window, finish the review, with the final comment if one is written |
+| `keys.input.toggle_kind` | `<Tab>` | Switch between change request and question |
+| `keys.input.cancel` | `q` | Cancel |
+
+The thread window (`thread`):
+
+| Setting | Default | What it does |
+|---|---|---|
+| `keys.thread.reply` | `r` | Write a follow-up |
+| `keys.thread.edit` | `e` | Edit a draft |
+| `keys.thread.delete` | `d` | Delete a draft |
+| `keys.thread.close` | `q` | Close the window |
+
+**The whole configuration.** Every setting and key at its default, with
+what it does, to copy and edit:
+
+```lua
+require('agent-review').setup({
+  -- The width of the file panel, in columns: a whole number of 10 or more.
+  -- Read when a review's tab is made: a tab already open keeps its width.
+  panel_width = 32,
+  -- The most lines the comment and thread windows grow to: a whole number
+  -- of 3 or more. Read each time one of them opens.
+  float_max_height = 12,
+  -- Whether a review starts with long lines wrapped in both sides, as
+  -- <localleader>w does. Read when a review opens.
+  wrap = false,
+  -- How often a review looks for the agent's replies, in milliseconds: a
+  -- whole number of 100 or more. Read when a review opens.
+  poll_interval_ms = 1000,
+  -- The keys, by the window they work in: a key, a list of keys, or false
+  -- for none. The diff keys are read each time the cursor goes into a side,
+  -- the comment and thread windows' each time one opens, and the file
+  -- panel's when a review opens.
+  keys = {
+    -- The old and the new side, the review's two editor windows.
+    diff = {
+      change = '<localleader>c', -- New change request (Normal and Visual mode)
+      question = '<localleader>q', -- New question (Normal and Visual mode)
+      thread = '<localleader>t', -- Open the thread under the cursor
+      next_comment = '<localleader>n', -- Next comment in this file
+      prev_comment = '<localleader>p', -- Previous comment in this file
+      next_file = '<localleader>]', -- Next file
+      prev_file = '<localleader>[', -- Previous file
+      send = '<localleader>s', -- Send all drafts
+      finish = '<localleader>f', -- Finish the review
+      wrap = '<localleader>w', -- Turn line wrapping on or off in both sides
+    },
+    -- The file panel.
+    panel = {
+      open = '<CR>', -- Open the file under the cursor
+      refresh = 'R', -- Refresh the file list
+      send = 'S', -- Send all drafts
+      finish = 'F', -- Finish the review
+      close = 'q', -- Close the review tab
+      help = '?', -- Show these keys
+    },
+    -- The comment window, and the window of the final comment that Finish
+    -- opens, which takes its save and cancel keys.
+    input = {
+      -- Save the comment as a draft (Normal and Insert mode); in the final
+      -- comment window, finish the review.
+      save = '<C-s>',
+      toggle_kind = '<Tab>', -- Switch between change request and question
+      cancel = 'q', -- Cancel
+    },
+    -- The thread window.
+    thread = {
+      reply = 'r', -- Write a follow-up
+      edit = 'e', -- Edit a draft
+      delete = 'd', -- Delete a draft
+      close = 'q', -- Close the window
+    },
+  },
+})
+```
+
+**Highlights.** Each group is linked to one of Neovim's own when a review
+opens, unless it is set already: set your own with `:highlight` or
+`nvim_set_hl()`.
+
+| Group | Linked to | What it colours |
+|---|---|---|
+| `AgentReviewDraft` | `DiagnosticHint` | A draft |
+| `AgentReviewWaiting` | `DiagnosticWarn` | A comment sent and waiting for a reply |
+| `AgentReviewDone` | `DiagnosticOk` | A comment fixed or answered |
+| `AgentReviewRefused` | `DiagnosticError` | A comment refused, or whose lines the agent could not find |
+| `AgentReviewOpenFile` | `Visual` | The file panel's row of the file shown in the sides |
+
+`:help agent-review-settings` has the same in full.
 
 ### A review, step by step
 
@@ -91,7 +263,8 @@ with `codex plugin marketplace upgrade agent-review` and then
 review was started by a copy at another version than your Neovim's, Neovim
 says so when the review opens, and which side to update. Before the release,
 each change to the tool or the skill raises the last number of its version
-(`0.1.0-dev.1`, `0.1.0-dev.2`, ...), so these commands fetch it.
+(`0.1.0-dev.1`, `0.1.0-dev.2`, ...), so these commands fetch it. What
+changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 ### Known limits
 
@@ -138,7 +311,9 @@ independently.
   same owner's model manager for SD WebUI Forge. Its `WORKFLOW.md`, the loop
   its changes go through from an issue to a commit, is the source of this
   repository's `WORKFLOW.md`: its steps, numbered rules and most of their
-  wording, adapted to a Neovim plugin.
+  wording, adapted to a Neovim plugin. Its `CHANGELOG.md` is the source of
+  this repository's changelog format: a heading per minor version with its
+  dates and a paragraph, and a line per version under it.
 - **git** - <https://git-scm.com/docs> (GPL-2.0). Its documentation of the
   `diff --raw`, `diff --numstat` and `ls-files` output formats, which
   `lua/agent_review/git.lua` parses; its test for a binary file, a NUL byte
@@ -169,7 +344,13 @@ independently.
   `lua/lazy/manage/task/plugin.lua`): it runs `:helptags` on the `doc/`
   folder of a plugin loaded from a local folder, or one just installed or
   updated, and so writes `doc/tags` into it; the reason `.gitignore`
-  ignores `doc/tags`.
+  ignores `doc/tags`. And from its source of `get_main`
+  (`lua/lazy/core/loader.lua`), `normname` (`lua/lazy/core/util.lua`) and
+  `Loader.lsmod` (`lua/lazy/core/cache.lua`): without `main`, a spec's
+  `opts` go to the first top-level module, a folder under `lua/` counted
+  as one, whose name matches the plugin's once lowercased and stripped to
+  its letters, in the order of a hash table; the reason the README's spec
+  names `main`.
 - **mini.test** - <https://github.com/nvim-mini/mini.test> (MIT), part of
   mini.nvim. The test framework of this project; it is fetched by
   `tests/run` and is not part of the plugin. Learned from its documentation:
