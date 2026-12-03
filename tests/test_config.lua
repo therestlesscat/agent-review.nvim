@@ -275,6 +275,17 @@ T['ask_on_close is true or false'] = function()
   end
 end
 
+T['ask_on_discard is true or false'] = function()
+  eq({ setup('{}'), get('ask_on_discard') }, { {}, true })
+  eq({ setup('{ ask_on_discard = false }'), get('ask_on_discard') }, { {}, false })
+  eq({ setup('{ ask_on_discard = true }'), get('ask_on_discard') }, { {}, true })
+  for _, value in ipairs({ '"no"', '0', '{}' }) do
+    eq({ value, setup('{ ask_on_discard = ' .. value .. ' }') },
+      { value, { 'agent-review: ask_on_discard must be true or false' } })
+    eq(get('ask_on_discard'), true)
+  end
+end
+
 T['a table given to setup can change afterwards'] = function()
   child.lua([[
     local list = { 'Z' }

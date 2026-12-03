@@ -15,7 +15,10 @@ local T = MiniTest.new_set({
       child.o.columns, child.o.lines = 120, 40
       child.lua([[
         _G.notes = {}
-        vim.notify = function(msg) table.insert(_G.notes, msg) end
+        vim.notify = function(msg, level)
+          table.insert(_G.notes, msg)
+          _G.level = level
+        end
         vim.g.maplocalleader = ','
         -- 'interrupt' throws, as Ctrl-C makes confirm() do.
         _G.asked, _G.answer = {}, 1
@@ -338,6 +341,36 @@ T['d, then Ctrl-C at the question: the draft is kept'] = function()
   thread_at(3)
   child.type_keys('d')
   eq({ child.lua_get('_G.asked'), #saved(dir), float() ~= vim.NIL }, { { 'Delete C2?\n' }, 2, true })
+end
+
+-- With ask_on_discard off, turned off while the window is open.
+local function off()
+  child.lua('require("agent-review").setup({ ask_on_discard = false })')
+  notes()
+end
+
+T['ask_on_discard off: q in the edit of a draft asks nothing, and keeps the draft as it was'] = function()
+  local top, dir = repo()
+  open(top)
+  thread_at(3)
+  child.type_keys('e', '<Esc>', 'cc', 'Changed', '<Esc>')
+  off()
+  child.type_keys('q')
+  settle()
+  eq({ child.lua_get('_G.asked'), child.fn.getreg('"'), assert(store.load(dir)).comments[2].body },
+    { {}, 'Changed', 'Body 2' })
+  eq(notes(), { 'agent-review: the text of the comment is in the unnamed register' })
+end
+
+T['ask_on_discard off: d deletes the draft unasked, and its text is in the unnamed register'] = function()
+  local top, dir = repo()
+  open(top)
+  thread_at(3)
+  off()
+  child.type_keys('d')
+  settle()
+  eq({ child.lua_get('_G.asked'), #saved(dir), float(), child.fn.getreg('"') }, { {}, 1, vim.NIL, 'Body 2' })
+  eq({ notes(), child.lua_get('_G.level') }, { { 'agent-review: C2 was deleted; its text is in the unnamed register' }, vim.log.levels.INFO })
 end
 
 return T

@@ -660,6 +660,20 @@ T['the final comment window']['leaving it with <C-w>w finishes nothing and keeps
   eq({ child.fn.getreg('"'), exists(dir .. '/events.jsonl'), final_window() }, { 'Half a thought', false, vim.NIL })
 end
 
+T['the final comment window']['with ask_on_discard off, q asks nothing, finishes nothing and keeps the text'] = function()
+  local top, dir = repo()
+  open(top)
+  go('new')
+  child.type_keys(',f', 'Not yet.', '<Esc>')
+  child.lua('require("agent-review").setup({ ask_on_discard = false })')
+  notes()
+  child.type_keys('q')
+  child.lua('vim.wait(20)')
+  eq({ asked(), notes() }, { {}, { 'agent-review: nothing was finished; the final comment is in the unnamed register' } })
+  eq({ child.fn.getreg('"'), exists(dir .. '/events.jsonl'), final_window() }, { 'Not yet.', false, vim.NIL })
+  eq(child.lua_get('review().read_only'), vim.NIL)
+end
+
 T['the final comment window']['ZZ writes nothing there: it leaves, and finishes nothing'] = function()
   local top, dir = repo()
   open(top)

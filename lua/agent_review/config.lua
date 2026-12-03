@@ -62,6 +62,13 @@ local OTHERS = {
     ok = function(v) return type(v) == 'boolean' end,
     must = 'true or false',
   },
+  -- Whether cancelling a comment with text typed, or deleting a draft, asks
+  -- first. false does it at once, and puts the text in the unnamed register.
+  ask_on_discard = {
+    default = true,
+    ok = function(v) return type(v) == 'boolean' end,
+    must = 'true or false',
+  },
 }
 
 -- What was set: the keys of an action by its name, such as diff.send, and the

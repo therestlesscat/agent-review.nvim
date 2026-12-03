@@ -1028,8 +1028,15 @@ show_thread = function()
         if refused() then return end
         local c = draft_of(state, id, 'delete')
         if not c then return end
-        if question.confirm(('Delete %s?'):format(c.id), '&Yes\n&No', 2) ~= 1 then return end
+        local ask = config.get('ask_on_discard')
+        if ask and question.confirm(('Delete %s?'):format(c.id), '&Yes\n&No', 2) ~= 1 then return end
         if not change_draft(review, c.id, nil) then return end
+        -- Unasked, its text is kept in the unnamed register.
+        if not ask then
+          vim.fn.setreg('"', c.body)
+          vim.notify(('agent-review: %s was deleted; its text is in the unnamed register'):format(c.id),
+            vim.log.levels.INFO)
+        end
         thread.fill(state, threads_at(review, side, path, line))
       end,
     },

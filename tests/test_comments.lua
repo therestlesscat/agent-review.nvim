@@ -12,7 +12,10 @@ local T = MiniTest.new_set({
       child.o.columns, child.o.lines = 120, 30
       child.lua([[
         _G.notes = {}
-        vim.notify = function(msg) table.insert(_G.notes, msg) end
+        vim.notify = function(msg, level)
+          table.insert(_G.notes, msg)
+          _G.level = level
+        end
         vim.g.maplocalleader = ','
         -- confirm() answers what _G.answer says, and notes that it asked;
         -- 'interrupt' throws, as Ctrl-C makes confirm() do.
@@ -255,6 +258,35 @@ T['q, then Ctrl-C at the question: the window stays, with its text'] = function(
   child.lua('_G.answer = "interrupt"')
   child.type_keys(',c', 'Why?', '<Esc>', 'q')
   eq({ asked(), #floats(), child.api.nvim_buf_get_lines(0, 0, -1, false) }, { { 'Throw away this comment?\n' }, 1, { 'Why?' } })
+end
+
+-- With ask_on_discard off, turned off while the window is open: q asks
+-- nothing, and the text goes to the unnamed register.
+T['ask_on_discard off: q closes unasked, and the text is in the unnamed register'] = function()
+  local top, dir = repo()
+  open(top)
+  go('new')
+  child.fn.cursor(1, 1)
+  child.type_keys(',c', 'Why?', '<CR>', '<Esc>')
+  setup('{ ask_on_discard = false }')
+  notes()
+  child.type_keys('q')
+  child.lua('vim.wait(20)')
+  eq({ asked(), floats(), child.fn.getreg('"') }, { {}, {}, 'Why?' })
+  eq({ notes(), child.lua_get('_G.level') }, { { 'agent-review: the text of the comment is in the unnamed register' }, vim.log.levels.INFO })
+  eq(#assert(require('agent_review.store').load(dir)).comments, 0)
+end
+
+T['ask_on_discard off: q with nothing typed leaves the unnamed register as it was'] = function()
+  local top = repo()
+  open(top)
+  setup('{ ask_on_discard = false }')
+  notes()
+  child.fn.setreg('"', 'before')
+  go('new')
+  child.type_keys(',c', '<Esc>', 'q')
+  child.lua('vim.wait(20)')
+  eq({ asked(), floats(), child.fn.getreg('"'), notes() }, { {}, {}, 'before', {} })
 end
 
 return T

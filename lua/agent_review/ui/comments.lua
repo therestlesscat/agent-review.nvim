@@ -154,7 +154,16 @@ local ACTIONS = {
     })
   end,
   cancel = function(state)
-    if typed(state) and question.confirm('Throw away this comment?', '&Yes\n&No', 2) ~= 1 then return end
+    if typed(state) then
+      if not config.get('ask_on_discard') then
+        local lines = vim.api.nvim_buf_get_lines(state.buf, 0, -1, false)
+        while #lines > 0 and not lines[#lines]:find('%S') do table.remove(lines) end
+        vim.fn.setreg('"', table.concat(lines, '\n'))
+        vim.notify('agent-review: the text of the comment is in the unnamed register', vim.log.levels.INFO)
+      elseif question.confirm('Throw away this comment?', '&Yes\n&No', 2) ~= 1 then
+        return
+      end
+    end
     close(state)
   end,
 }
@@ -354,6 +363,8 @@ function M.final(opts)
   local actions = {
     save = function() final_save(state) end,
     cancel = function()
+      -- Unasked, it is left: its text goes to the unnamed register.
+      if typed(state) and not config.get('ask_on_discard') then return final_leave(state) end
       if typed(state) and question.confirm('Throw away this comment?', '&Yes\n&No', 2) ~= 1 then return end
       state.done = true
       close(state)

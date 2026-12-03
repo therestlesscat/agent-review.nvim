@@ -134,13 +134,17 @@ update.
 7. `<localleader>t` opens the thread under the cursor: the comment, the
    reply, and what followed. There `r` writes a follow-up to the reply; it
    is a draft, and goes with the next batch. `e` edits a draft and `d`
-   deletes one.
+   deletes one, after asking; with |agent-review.ask_on_discard| set to
+   `false`, it deletes it at once, and puts its text in the unnamed
+   register.
 
 8. Press `<localleader>f`, or `F` in the file panel, to finish the review.
    With drafts left, it asks first whether to send them or drop them. Then
    a window opens for a final comment to the agent, about the review as a
    whole; it may stay empty. `:w` or `<C-s>` there finishes the review, with
-   what it holds. `q` cancels, and asks first when something is typed.
+   what it holds. `q` cancels, and asks first when something is typed;
+   with |agent-review.ask_on_discard| set to `false`, it does not ask, and
+   leaves the window as below.
    Leaving the window finishes nothing, and puts what was typed in the
    unnamed register; so do `:x` and `ZZ`, which save nothing there. The
    agent answers what was sent, then reads the final comment and does what
@@ -326,6 +330,15 @@ ask_on_close                                       *agent-review.ask_on_close*
     left open, as Leave open does, and the agent keeps waiting; a close
     says so in a message. Read at each close and each quit, so it also
     applies to a review already open.
+
+ask_on_discard                                   *agent-review.ask_on_discard*
+    Whether `q` in a comment window, or in the final comment window, asks
+    "Throw away this comment?" when something is typed, and whether `d` in
+    a thread window asks "Delete C1?" before deleting a draft. `true` or
+    `false`; default `true`. With `false`, nothing is asked: the window
+    closes, or the draft is deleted, and the text goes to the unnamed
+    register, with a message saying so; the final comment window finishes
+    nothing, as when it is left. Read at each press.
 
 ==============================================================================
 7. HIGHLIGHTS                                       *agent-review-highlights*

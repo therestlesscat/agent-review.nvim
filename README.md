@@ -164,6 +164,10 @@ require('agent-review').setup({
   -- the tab closes and the agent keeps waiting. Read at each close and
   -- each quit.
   ask_on_close = true,
+  -- Whether cancelling a comment with text typed, or deleting a draft,
+  -- asks first. false does it at once, and puts the text in the unnamed
+  -- register. Read at each press.
+  ask_on_discard = true,
   -- The keys, by the window they work in: a key, a list of keys, or false
   -- for none. The diff keys are read each time the cursor goes into a side,
   -- the comment and thread windows' each time one opens, and the file
