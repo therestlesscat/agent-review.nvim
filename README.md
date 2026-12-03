@@ -171,6 +171,13 @@ require('agent-review').setup({
   -- Whether Send asks before it saves the files that hold drafts and have
   -- unsaved changes. false saves them unasked, then sends. Read at each Send.
   ask_on_send = true,
+  -- For an agent that runs in a terminal inside this Neovim.
+  agent_terminal = {
+    -- Whether agent-review start opens the review here by itself, in a tab
+    -- of its own. false: start prints the OPEN line instead, and nothing
+    -- opens here. Read at each start.
+    open = true,
+  },
   -- The keys, by the window they work in: a key, a list of keys, or false
   -- for none. The diff keys are read each time the cursor goes into a side,
   -- the comment and thread windows' each time one opens, and the file
@@ -239,7 +246,8 @@ opens, unless it is set already: set your own with `:highlight` or
    the staged changes only, or `--base main` for a whole branch.
 2. The agent gives you a line to run, such as
    `nvim -c 'AgentReview open 20261127-101530 /path/to/project'`. When the
-   agent runs in a terminal of your Neovim, the review opens there instead.
+   agent runs in a terminal of your Neovim, the review opens there instead,
+   unless `agent_terminal.open` is off.
 3. Neovim shows a tab with the changed files on the left and the old and new
    side of the selected file, in Neovim's diff mode. A file opens at its first
    change; one you come back to is where you left it. `<localleader>w`

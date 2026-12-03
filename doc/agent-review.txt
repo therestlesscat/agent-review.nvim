@@ -81,7 +81,8 @@ update.
 
 2. The agent gives you a line to run, such as >
     nvim -c 'AgentReview open 20261127-101530 /path/to/project'
-<   When the agent runs in a terminal of your Neovim, the review opens there
+<   When the agent runs in a terminal of your Neovim, unless
+   |agent-review.agent_terminal.open| is off, the review opens there
    instead, in a tab of its own, and a message names the tab.
 
 3. Neovim shows a tab with three windows: the file panel on the left, and
@@ -350,6 +351,20 @@ ask_on_send                                         *agent-review.ask_on_send*
     changed on disk still shows, and a file not saved sends nothing. Read at
     each Send.
 
+agent_terminal.open                         *agent-review.agent_terminal.open*
+    In the group `agent_terminal`, for an agent that runs in a terminal
+    inside this Neovim; written `agent_terminal = { open = false }`, as the
+    full name given flat is refused. Whether `agent-review start`, run
+    there, opens the review in this Neovim by itself, in a tab of its own.
+    `true` or `false`; default `true`. With `false`, nothing opens and
+    nothing is noted here: `start` prints the `OPEN` line, as for an agent
+    outside Neovim. To open the review in this Neovim, type the words after
+    `nvim -c` in that line as a command: >
+        :AgentReview open <id> <repository>
+<   The `OPEN` line itself, run in a terminal of this Neovim, starts a
+    second Neovim, which takes the review, and this Neovim then opens it
+    read-only. Read at each start.
+
 ==============================================================================
 7. HIGHLIGHTS                                       *agent-review-highlights*
 
@@ -397,7 +412,8 @@ agent-review start [--staged | --base <ref>] [--replace] [--repo <path>]
                             branch (base <ref>, merge-base <commit>)
         FILES <n>           how many files changed
         OPENED              the review opened in the Neovim whose terminal
-                            the agent runs in; or else:
+                            the agent runs in, unless that Neovim's
+                            `agent_terminal.open` is off; or else:
         OPEN <command>      the command that opens it, for the user
         NEXT <command>      the wait command for the agent to run
         CLOSED <id>         an earlier open review this start closed, one

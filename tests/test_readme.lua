@@ -75,7 +75,16 @@ T['the README\'s whole configuration holds every setting and key at its default,
   })
   local config = require('agent_review.config')
   local want = { keys = {} }
-  for name, other in pairs(upvalue(config.get, 'OTHERS')) do want[name] = other.default end
+  -- A setting of a group, such as agent_terminal.open, is in its group's table.
+  for name, other in pairs(upvalue(config.get, 'OTHERS')) do
+    local group, inner = name:match('^(.-)%.(.*)$')
+    if group then
+      want[group] = want[group] or {}
+      want[group][inner] = other.default
+    else
+      want[name] = other.default
+    end
+  end
   eq(vim.tbl_count(want) > 1, true)
   for _, action in ipairs(upvalue(config.keys, 'ACTIONS')) do
     want.keys[action[1]] = want.keys[action[1]] or {}

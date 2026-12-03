@@ -76,7 +76,23 @@ local OTHERS = {
     ok = function(v) return type(v) == 'boolean' end,
     must = 'true or false',
   },
+  -- In the group agent_terminal, for an agent that runs in a terminal inside
+  -- this Neovim: whether agent-review start opens the review here by itself.
+  -- false leaves it to the OPEN line that start prints.
+  ['agent_terminal.open'] = {
+    default = true,
+    ok = function(v) return type(v) == 'boolean' end,
+    must = 'true or false',
+  },
 }
+
+-- The groups of settings, such as agent_terminal: a name before a dot in
+-- OTHERS. setup() takes the settings of one as a table of their own.
+local GROUPS = {}
+for name in pairs(OTHERS) do
+  local group = name:match('^(.-)%.')
+  if group then GROUPS[group] = true end
+end
 
 -- What was set: the keys of an action by its name, such as diff.send, and the
 -- values of the other settings. `warned` holds the clashes already told of.
@@ -156,16 +172,32 @@ function M.setup(opts)
     table.insert(messages, 'the settings must be a table')
     opts = nil
   end
-  for name, value in pairs(opts or {}) do
-    local other = OTHERS[name]
-    if name == 'keys' then
-      read_keys(value, messages)
-    elseif not other then
+  -- Takes `value` for the setting `name`, its full name, or says what is
+  -- wrong with it.
+  local function take(name, value)
+    local other = type(name) == 'string' and OTHERS[name]
+    if not other then
       table.insert(messages, 'there is no setting ' .. tostring(name))
     elseif other.ok(value) then
       values[name] = value
     else
       table.insert(messages, ('%s must be %s'):format(name, other.must))
+    end
+  end
+  for name, value in pairs(opts or {}) do
+    if name == 'keys' then
+      read_keys(value, messages)
+    elseif GROUPS[name] then
+      if type(value) ~= 'table' then
+        table.insert(messages, name .. ' must be a table')
+      else
+        for inner, v in pairs(value) do take(name .. '.' .. tostring(inner), v) end
+      end
+    elseif type(name) == 'string' and name:find('.', 1, true) then
+      -- A setting of a group is given in its group's table only.
+      table.insert(messages, 'there is no setting ' .. name)
+    else
+      take(name, value)
     end
   end
   table.sort(messages)

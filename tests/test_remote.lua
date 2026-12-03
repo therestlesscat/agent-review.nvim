@@ -256,4 +256,30 @@ T['OPENED for a review that is open already goes nowhere either'] = function()
   eq({ res.stdout, child.fn.tabpagenr('$'), child.fn.tabpagenr() }, { 'OPENED', 2, 1 })
 end
 
+-- Sets agent_terminal.open in the child, and clears its notes after: the
+-- code before warned of a setting it did not know.
+local function terminal_open(on)
+  child.lua(('require("agent-review").setup({ agent_terminal = { open = %s } }) _G.notes = {}'):format(on))
+end
+
+T['agent_terminal.open off: OPEN, and the Neovim opens nothing and notes nothing'] = function()
+  local top = repo_named('off')
+  local address = host()
+  terminal_open(false)
+  local code, out = start(top, { NVIM = address })
+  eq({ code, vim.startswith(out[4], 'OPEN nvim') }, { 0, true })
+  eq({ child.fn.tabpagenr('$'), child.lua_get('_G.notes') }, { 1, {} })
+end
+
+T['agent_terminal.open is read at each start'] = function()
+  local top = repo_named('again')
+  local address = host()
+  terminal_open(false)
+  local _, out = start(top, { NVIM = address })
+  eq({ vim.startswith(out[4], 'OPEN nvim'), child.fn.tabpagenr('$') }, { true, 1 })
+  terminal_open(true)
+  _, out = start(top, { NVIM = address })
+  eq({ out[4], child.fn.tabpagenr('$') }, { 'OPENED', 2 })
+end
+
 return T

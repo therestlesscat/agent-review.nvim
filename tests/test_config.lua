@@ -112,8 +112,9 @@ T['unknown names warn, all in one message'] = function()
   child.lua('_G.calls = 0 local n = vim.notify vim.notify = function(...) _G.calls = _G.calls + 1 n(...) end')
   eq(setup([[{
     keys = { diff = { nxt_file = "x", send = "Z" }, pannel = {}, [1] = "x" },
-    comment_display = "eol", panel_widht = 20,
+    comment_display = "eol", panel_widht = 20, [1] = "x",
   }]]), {
+    'agent-review: there is no setting 1',
     'agent-review: there is no setting comment_display',
     'agent-review: there is no setting keys.1',
     'agent-review: there is no setting keys.diff.nxt_file',
@@ -295,6 +296,32 @@ T['ask_on_send is true or false'] = function()
       { value, { 'agent-review: ask_on_send must be true or false' } })
     eq(get('ask_on_send'), true)
   end
+end
+
+T['agent_terminal.open is true or false'] = function()
+  eq({ setup('{}'), get('agent_terminal.open') }, { {}, true })
+  eq({ setup('{ agent_terminal = { open = false } }'), get('agent_terminal.open') }, { {}, false })
+  eq({ setup('{ agent_terminal = { open = true } }'), get('agent_terminal.open') }, { {}, true })
+  for _, value in ipairs({ '"no"', '1', '{}' }) do
+    eq({ value, setup('{ agent_terminal = { open = ' .. value .. ' } }') },
+      { value, { 'agent-review: agent_terminal.open must be true or false' } })
+    eq(get('agent_terminal.open'), true)
+  end
+end
+
+T['a group that is not a table, a name not in it, or a full name given flat warns'] = function()
+  -- In two calls: one table cannot hold agent_terminal twice.
+  eq(setup('{ agent_terminal = "x", panel_width = 40 }'), { 'agent-review: agent_terminal must be a table' })
+  eq({ get('agent_terminal.open'), get('panel_width') }, { true, 40 })
+  -- One message, its lines sorted.
+  child.lua('_G.calls = 0 local n = vim.notify vim.notify = function(...) _G.calls = _G.calls + 1 n(...) end')
+  eq(setup('{ agent_terminal = { opne = false, [true] = 1 }, ["agent_terminal.open"] = false, panel_width = 40 }'), {
+    'agent-review: there is no setting agent_terminal.open',
+    'agent-review: there is no setting agent_terminal.opne',
+    'agent-review: there is no setting agent_terminal.true',
+  })
+  eq(child.lua_get('_G.calls'), 1)
+  eq({ get('agent_terminal.open'), get('panel_width') }, { true, 40 })
 end
 
 T['a table given to setup can change afterwards'] = function()
