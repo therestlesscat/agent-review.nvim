@@ -1383,13 +1383,15 @@ end
 
 -- Finishes `review`, and turns it read-only, once the reviewer saves the
 -- window it opens, with what is written there as the final comment for the
--- agent, if anything. Drafts left are sent first, after the questions of
--- Send, or dropped with the finish, as the reviewer chooses. Returns nil:
--- nothing is finished yet when it returns. `done(finished, kept)`, when
--- given, is called once: when it stops before the window opens, and when the
--- window closes, with whether the review was finished, and whether the text
--- typed there went to the unnamed register. With `quiet`, leaving the window
--- says nothing: `done` says it.
+-- agent, if anything; with the setting final_comment off, no window opens,
+-- and it finishes at once with no final comment. Drafts left are sent first,
+-- after the questions of Send, or dropped with the finish, as the reviewer
+-- chooses. Returns nil: with the window, nothing is finished yet when it
+-- returns. `done(finished, kept)`, when given, is called once: when it stops
+-- before the window opens, when the window closes, or, with no window, once
+-- it has finished or failed, with whether the review was finished, and
+-- whether the text typed there went to the unnamed register. With `quiet`,
+-- leaving the window says nothing: `done` says it.
 function M.finish(review, done, quiet)
   local told = false
   local function stop(finished, kept)
@@ -1426,6 +1428,15 @@ function M.finish(review, done, quiet)
     error(ready, 0)
   end
   if not ready then return stop(false) end
+  if not config.get('final_comment') then
+    -- As the window's save does with nothing written. An error in it is
+    -- raised again once done() is told, so that finish_after() still forgets
+    -- a review whose tab is closed, and gives its lock up.
+    local done_ok, finished = pcall(complete, review, what, check, nil)
+    stop(done_ok and finished == true, false)
+    if not done_ok then error(finished, 0) end
+    return nil
+  end
   local buf, err = float_buf(review, 'final')
   if not buf then
     stop(false)

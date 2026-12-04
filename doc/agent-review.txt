@@ -141,16 +141,17 @@ update.
    register.
 
 8. Press `<localleader>f`, or `F` in the file panel, to finish the review.
-   With drafts left, it asks first whether to send them or drop them. Then
-   a window opens for a final comment to the agent, about the review as a
-   whole; it may stay empty. `:w` or `<C-s>` there finishes the review, with
-   what it holds. `q` cancels, and asks first when something is typed;
-   with |agent-review.ask_on_discard| set to `false`, it does not ask, and
-   leaves the window as below.
-   Leaving the window finishes nothing, and puts what was typed in the
-   unnamed register; so do `:x` and `ZZ`, which save nothing there. The
-   agent answers what was sent, then reads the final comment and does what
-   it asks, and the review turns read-only.
+   With drafts left, it asks first whether to send them or drop them. Then a
+   window opens for a final comment to the agent, about the review as a
+   whole, unless |agent-review.final_comment| is `false`: then the review is
+   finished at once, with no final comment. The window may stay empty. `:w`
+   or `<C-s>` there finishes the review, with what it holds. `q` cancels,
+   and asks first when something is typed; with
+   |agent-review.ask_on_discard| set to `false`, it does not ask, and leaves
+   the window as below. Leaving the window finishes nothing, and puts what
+   was typed in the unnamed register; so do `:x` and `ZZ`, which save
+   nothing there. The agent answers what was sent, then reads the final
+   comment and does what it asks, and the review turns read-only.
 
 `?` in the file panel shows the keys of the file panel and of the two
 sides. |:AgentReview-comments| lists every
@@ -177,8 +178,9 @@ comment of the review in the quickfix list.
     `<localleader>s` (|agent-review-keys|).
 
 :AgentReview finish                                   *:AgentReview-finish*
-    Opens the window that finishes the review in this tab, with a final
-    comment if one is written there. The same as `<localleader>f`.
+    Finishes the review in this tab: after the final comment window, with
+    a final comment if one is written there, or at once when
+    |agent-review.final_comment| is off. The same as `<localleader>f`.
 
 :AgentReview refresh                                 *:AgentReview-refresh*
     Reads the list of changed files again, and the sides of the file shown.
@@ -200,11 +202,11 @@ comment of the review in the quickfix list.
     |agent-review.ask_on_close| is `false`: then the tab closes as with
     Leave open, with the same message. Finish closes the tab and runs Finish
     over the tab left: the drafts question, if drafts are left, then the
-    final comment window. The review keeps its lock until Finish ends, and
-    does not open again meanwhile. Leave open closes the tab. Cancel, Enter,
-    Esc and Ctrl-C close the tab and open the review again at its place in
-    the tab line, at the file that was shown, with its folds and cursors
-    afresh.
+    final comment window, unless |agent-review.final_comment| is off. The
+    review keeps its lock until Finish ends, and does not open again
+    meanwhile. Leave open closes the tab. Cancel, Enter, Esc and Ctrl-C
+    close the tab and open the review again at its place in the tab line, at
+    the file that was shown, with its folds and cursors afresh.
 
     Quitting Neovim (`:qa`, `:qa!`, `:wqa`, `:xa`) asks the same of each
     review this Neovim can write, the current tab's first; with
@@ -212,7 +214,8 @@ comment of the review in the quickfix list.
     quits leaving each review open. Leave open goes on to the next, and
     after the last Neovim quits. Cancel, Enter, Esc and Ctrl-C keep Neovim
     running; a `:wqa` or `:xa` stopped this way has written nothing. Finish
-    keeps Neovim running and runs Finish in the review's tab; once it is
+    keeps Neovim running and runs Finish in the review's tab, with the final
+    comment window unless |agent-review.final_comment| is off; once it is
     finished, quit again. To stop a quit, the window it was typed in is
     replaced by a copy of it, or closed when it floats. A quit typed in a
     window of a review goes on for that review as a window close does. While
@@ -357,6 +360,15 @@ ask_on_send                                         *agent-review.ask_on_send*
     them, also after a close or a quit. Neovim's own question about a file
     changed on disk still shows, and a file not saved sends nothing. Read at
     each Send.
+
+final_comment                                     *agent-review.final_comment*
+    Whether Finish opens the final comment window. `true` or `false`;
+    default `true`. With `false`, Finish finishes the review at once, with
+    no final comment, once the drafts question, if drafts are left, is
+    answered; so does Finish at the close and quit questions. The agent
+    gets the finish with no final comment, as when the window is saved
+    empty. A final comment window already open finishes as before. Read at
+    each Finish.
 
 agent_terminal.open                         *agent-review.agent_terminal.open*
     In the group `agent_terminal`, for an agent that runs in a terminal

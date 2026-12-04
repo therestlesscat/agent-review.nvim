@@ -912,4 +912,148 @@ T['ask_on_close off, :qa while the final comment window is open']['is refused, a
   end
 end
 
+-- Turns the final comment window off, after the review opens; the code
+-- before warned of a setting it did not know, which is cleared.
+local function no_final()
+  child.lua('require("agent-review").setup({ final_comment = false })')
+  notes()
+end
+
+-- Waits until the review in `dir` is finished and its lock given up, which
+-- comes after the window close that asked, later.
+local function until_finished(dir)
+  for _ = 1, 200 do
+    if session.state(dir) == 'finished' and lock(dir).released == true then return end
+    vim.uv.sleep(10)
+  end
+end
+
+T['final_comment off: q in the panel, Finish: finished, then the tab closes, with no window'] = function()
+  local top, dir, id = repo()
+  open(top)
+  no_final()
+  answer(1)
+  go('panel')
+  press('q')
+  eq(asked(), { { question(id), BUTTONS, 3 } })
+  until_closed(dir)
+  eq({ final_open(), after(dir) }, { false, { false, 1, true, 'finished' } })
+  eq(notes(), { 'agent-review: the review is finished' })
+end
+
+T['final_comment off: :q in a side, Finish: the tab closes and the review is finished, not left open'] = function()
+  local top, dir, id = repo()
+  open(top)
+  no_final()
+  answer(1)
+  go('old')
+  close_by(':q<CR>')
+  eq(asked(), { { question(id), BUTTONS, 3 } })
+  until_finished(dir)
+  eq({ final_open(), after(dir) }, { false, { false, 1, true, 'finished' } })
+  eq(notes(), { 'agent-review: the review is finished' })
+end
+
+T['final_comment off: :q in a side, Finish, a finish that throws: the review is not left held'] = function()
+  local top, dir = repo()
+  open(top)
+  no_final()
+  child.lua('require("agent_review.send").finish = function() error("boom") end')
+  answer(1)
+  go('old')
+  close_by(':q<CR>')
+  for _ = 1, 200 do
+    if lock(dir).released == true then break end
+    vim.uv.sleep(10)
+  end
+  eq({ has_tab(dir), lock(dir).released == true, session.state(dir) }, { false, true, 'open' })
+  eq(child.v.errmsg:find('boom', 1, true) ~= nil, true)
+  child.v.errmsg = ''
+  -- It opens again: nothing holds it as being finished.
+  child.cmd('AgentReview open')
+  eq({ has_tab(dir), child.fn.tabpagenr('$') }, { true, 2 })
+end
+
+T['final_comment off: :qa outside the review, Finish: finished, quit again, and the next :qa quits'] = function()
+  local top, dir = repo()
+  open(top)
+  no_final()
+  child.cmd('tabfirst')
+  answer(1)
+  quit_by(':qa<CR>')
+  until_finished(dir)
+  until_closed(dir)
+  eq({ running(), final_open(), session.state(dir), has_tab(dir) }, { true, false, 'finished', false })
+  eq(notes(), { 'agent-review: the review is finished; quit again' })
+  quit_by(':qa<CR>', 0)
+  eq(ended(), true)
+end
+
+T['final_comment off: :qa typed in a side of the review, Finish: finished, quit again'] = function()
+  local top, dir = repo()
+  open(top)
+  no_final()
+  answer(1)
+  go('new')
+  quit_by(':qa<CR>')
+  until_finished(dir)
+  eq({ running(), final_open(), session.state(dir), has_tab(dir), lock(dir).released }, { true, false, 'finished', false, true })
+  eq(notes(), { 'agent-review: the review is finished; quit again' })
+  quit_by(':qa<CR>', 0)
+  eq(ended(), true)
+end
+
+-- Another Neovim takes the review in `dir` over while the drafts question
+-- waits: its lock is written as that question, the second, is asked.
+local function taken_at_drafts(dir)
+  child.lua([[
+    local path = ...
+    _G.during = function()
+      if #_G.asked == 2 then
+        vim.fn.writefile({ vim.json.encode({ version = 1, pid = vim.fn.getpid(), token = 'other' }) }, path)
+      end
+    end
+  ]], { dir .. '/nvim.lock' })
+end
+
+-- Waits until a message says the review was not finished, and returns the
+-- messages.
+local function until_not_finished()
+  return child.lua([[
+    vim.wait(2000, function()
+      for _, n in ipairs(_G.notes) do if n:find('not finished', 1, true) then return true end end
+    end, 10)
+    local n = _G.notes
+    _G.notes = {}
+    return n
+  ]])
+end
+
+T['final_comment off: q in the panel, Finish, taken over at the drafts question: nothing finished, the tab stays'] = function()
+  local top, dir = repo()
+  comment(dir, 2)
+  open(top)
+  no_final()
+  taken_at_drafts(dir)
+  answer(1, 2)
+  go('panel')
+  press('q')
+  until_not_finished()
+  eq({ has_tab(dir), session.state(dir), #assert(store.load(dir)).comments }, { true, 'open', 1 })
+end
+
+T['final_comment off: :q in a side, Finish, taken over at the drafts question: nothing finished, left open'] = function()
+  local top, dir = repo()
+  comment(dir, 2)
+  open(top)
+  no_final()
+  taken_at_drafts(dir)
+  answer(1, 2)
+  go('old')
+  close_by(':q<CR>', 2)
+  local said = table.concat(until_not_finished(), '\n')
+  eq({ session.state(dir), #assert(store.load(dir)).comments }, { 'open', 1 })
+  eq(said:find('was left open', 1, true) ~= nil, true)
+end
+
 return T

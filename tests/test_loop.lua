@@ -1172,4 +1172,73 @@ T['ask_on_send off: Finish, Send them, saves the file unasked and sends before t
   eq(log(dir), { 'batch 1', 'finish' })
 end
 
+-- Turns the final comment window off, after the review opens; the code
+-- before warned of a setting it did not know, which is cleared.
+local function no_final()
+  child.lua('require("agent-review").setup({ final_comment = false }) _G.notes = {}')
+end
+
+T['final_comment off: <localleader>f finishes at once, with no window and no final comment'] = function()
+  local top, dir = repo()
+  open(top)
+  no_final()
+  go('new')
+  child.type_keys(',f')
+  eq({ final_window(), notes(), log(dir), exists(dir .. '/final.md') },
+    { vim.NIL, { 'agent-review: the review is finished' }, { 'finish' }, false })
+end
+
+T['final_comment off: Finish, Send them, sends, then finishes with no window'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  comment(dir, 'a.lua', A, 3)
+  open(top)
+  no_final()
+  answer(1)
+  go('panel')
+  child.type_keys('F')
+  eq(asked(), { '2 drafts are not sent: C1 C2.\n' })
+  eq({ final_window(), notes(), log(dir) }, { vim.NIL,
+    { 'agent-review: batch 1 sent: C1 C2', 'agent-review: the review is finished; 2 comments still wait for a reply' },
+    { 'batch 1', 'finish' } })
+end
+
+T['final_comment off: Finish, Drop them, drops the draft, then finishes with no window'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  no_final()
+  answer(2)
+  go('panel')
+  child.type_keys('F')
+  eq(asked(), { '1 draft is not sent: C1.\n' })
+  eq({ final_window(), notes(), assert(store.load(dir)).comments, log(dir) },
+    { vim.NIL, { 'agent-review: the review is finished' }, {}, { 'finish' } })
+end
+
+T['final_comment off: Finish, Cancel at the drafts question, finishes nothing'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  child.lua('require("agent-review").setup({ final_comment = false })')
+  answer(3)
+  go('panel')
+  child.type_keys('F')
+  eq({ final_window(), exists(dir .. '/events.jsonl'), states(dir) }, { vim.NIL, false, { C1 = { 'draft', nil } } })
+end
+
+T['final_comment is read at each Finish'] = function()
+  local top, dir = repo()
+  open(top)
+  go('new')
+  child.type_keys(',f')
+  eq(final_window() ~= vim.NIL, true)
+  child.type_keys('<Esc>', 'q')
+  eq(final_window(), vim.NIL)
+  no_final()
+  go('new')
+  child.type_keys(',f')
+  eq({ final_window(), notes(), log(dir) }, { vim.NIL, { 'agent-review: the review is finished' }, { 'finish' } })
+end
+
 return T

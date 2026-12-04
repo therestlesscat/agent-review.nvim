@@ -82,6 +82,13 @@ local OTHERS = {
     ok = function(v) return type(v) == 'boolean' end,
     must = 'true or false',
   },
+  -- Whether Finish opens the final comment window. false finishes at once,
+  -- with no final comment, once the drafts question is answered.
+  final_comment = {
+    default = true,
+    ok = function(v) return type(v) == 'boolean' end,
+    must = 'true or false',
+  },
   -- In the group agent_terminal, for an agent that runs in a terminal inside
   -- this Neovim: whether agent-review start opens the review here by itself.
   -- false leaves it to the OPEN line that start prints.

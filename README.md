@@ -174,6 +174,10 @@ require('agent-review').setup({
   -- Whether Send asks before it saves the files that hold drafts and have
   -- unsaved changes. false saves them unasked, then sends. Read at each Send.
   ask_on_send = true,
+  -- Whether Finish opens the final comment window. false finishes at once,
+  -- with no final comment, once the drafts question is answered. Read at
+  -- each Finish.
+  final_comment = true,
   -- For an agent that runs in a terminal inside this Neovim.
   agent_terminal = {
     -- Whether agent-review start opens the review here by itself, in a tab
@@ -267,8 +271,9 @@ opens, unless it is set already: set your own with `:highlight` or
    follow-up to the reply; it goes with the next batch.
 8. Press `<localleader>f`, or `F` in the file list, to finish the review.
    A window opens for a final comment to the agent; `:w` or `<C-s>` there
-   finishes, with the comment if one is written, and `q` cancels. The
-   review turns read-only, and the agent stops waiting.
+   finishes, with the comment if one is written, and `q` cancels. With
+   `final_comment = false`, it finishes at once instead. The review turns
+   read-only, and the agent stops waiting.
    Closing the review's tab or quitting Neovim before that asks whether to
    finish it, leave it open, or cancel.
 

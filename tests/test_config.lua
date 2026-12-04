@@ -309,6 +309,17 @@ T['ask_on_send is true or false'] = function()
   end
 end
 
+T['final_comment is true or false'] = function()
+  eq({ setup('{}'), get('final_comment') }, { {}, true })
+  eq({ setup('{ final_comment = false }'), get('final_comment') }, { {}, false })
+  eq({ setup('{ final_comment = true }'), get('final_comment') }, { {}, true })
+  for _, value in ipairs({ '"no"', '0', '{}' }) do
+    eq({ value, setup('{ final_comment = ' .. value .. ' }') },
+      { value, { 'agent-review: final_comment must be true or false' } })
+    eq(get('final_comment'), true)
+  end
+end
+
 T['agent_terminal.open is true or false'] = function()
   eq({ setup('{}'), get('agent_terminal.open') }, { {}, true })
   eq({ setup('{ agent_terminal = { open = false } }'), get('agent_terminal.open') }, { {}, false })
