@@ -1974,17 +1974,26 @@ local function watch_windows(review)
   end })
 end
 
--- Makes the tab of `review` and its three windows: at `place` in the tab line
--- when given, after the current tab otherwise.
+-- Makes the tab of `review` and its three windows, the file panel on the side
+-- `panel_side` names: at `place` in the tab line when given, after the current
+-- tab otherwise.
 local function make_tab(review, place)
   vim.cmd(place and ('%dtabnew'):format(math.min(place - 1, #vim.api.nvim_list_tabpages())) or 'tabnew')
   review.tab = vim.api.nvim_get_current_tabpage()
   local empty = vim.api.nvim_get_current_buf()
-  review.panel_win = vim.api.nvim_get_current_win()
+  local wins = { vim.api.nvim_get_current_win() }
   vim.cmd('rightbelow vsplit')
-  review.old_win = vim.api.nvim_get_current_win()
+  wins[2] = vim.api.nvim_get_current_win()
   vim.cmd('rightbelow vsplit')
-  review.new_win = vim.api.nvim_get_current_win()
+  wins[3] = vim.api.nvim_get_current_win()
+  if config.get('panel_side') == 'right' then
+    review.old_win, review.new_win, review.panel_win = wins[1], wins[2], wins[3]
+  else
+    review.panel_win, review.old_win, review.new_win = wins[1], wins[2], wins[3]
+  end
+  -- Neovim keeps the current window 'winwidth' wide: it is not to be the
+  -- panel while the panel's width is set.
+  vim.api.nvim_set_current_win(review.new_win)
   for _, win in ipairs({ review.panel_win, review.old_win, review.new_win }) do
     -- A floating window that the tab was opened from may have had colours.
     vim.wo[win].winhighlight = ''

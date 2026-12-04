@@ -1714,4 +1714,67 @@ T['nothing pads while the sides do not wrap'] = function()
   eq({ padding('vim.api.nvim_win_get_buf(wins().old)'), padding('vim.api.nvim_win_get_buf(wins().new)') }, { 0, 0 })
 end
 
+-- The review in `dir`, its windows found by its own handles, not by their
+-- place: each one's screen column and width, whether the cursor is in the
+-- new side (where M.open leaves it), and the lines of the panel.
+local function placed(dir)
+  return child.lua([[
+    local r = require('agent_review.ui.layout').find(...)
+    local out = {}
+    for _, name in ipairs({ 'panel', 'old', 'new' }) do
+      local win = r[name .. '_win']
+      out[name] = { col = vim.fn.win_screenpos(win)[2], width = vim.api.nvim_win_get_width(win) }
+    end
+    out.in_new = vim.api.nvim_get_current_win() == r.new_win
+    out.panel_lines = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(r.panel_win), 0, -1, false)
+    return out
+  ]], { dir })
+end
+
+T['panel_side right: the old side, the new side, then the panel, panel_width wide whatever winwidth is'] = function()
+  child.o.columns = 160
+  -- The window that is current while the widths are set is kept this wide.
+  child.o.winwidth = 40
+  child.lua('require("agent-review").setup({ panel_side = "right" })')
+  -- The code before warned of a setting it did not know.
+  notes()
+  local top, id = opened(TWO, TWO_AFTER)
+  local p = placed(dir_of(top, id))
+  eq({ p.old.col < p.new.col, p.new.col < p.panel.col, p.panel.width, math.abs(p.old.width - p.new.width) <= 1, p.in_new },
+    { true, true, 32, true, true })
+  local lines = table.concat(p.panel_lines, '\n')
+  eq({ lines:find('a.lua', 1, true) ~= nil, lines:find('b.lua', 1, true) ~= nil }, { true, true })
+end
+
+T['panel_side is read when the tab is made, also when it is made again after a window closed'] = function()
+  child.o.columns = 160
+  local top, id = opened(TWO, TWO_AFTER)
+  local dir = dir_of(top, id)
+  child.lua('require("agent-review").setup({ panel_side = "right" })')
+  notes()
+  -- The tab that is there stays as it was made.
+  child.cmd('AgentReview open')
+  local p = placed(dir)
+  eq({ tabs(), p.panel.col < p.old.col, p.old.col < p.new.col }, { 2, true, true })
+  -- Cancel at the close question makes the tab again.
+  child.lua([[
+    local before = vim.fn.confirm
+    vim.fn.confirm = function(msg, ...)
+      if type(msg) == 'string' and msg:find('is not finished', 1, true) then return 3 end
+      return before(msg, ...)
+    end
+  ]])
+  go('old')
+  child.cmd('quit')
+  eq(child.lua([[
+    local dir = ...
+    return vim.wait(2000, function()
+      local r = require('agent_review.ui.layout').find(dir)
+      return r ~= nil and vim.api.nvim_tabpage_is_valid(r.tab) and #vim.api.nvim_tabpage_list_wins(r.tab) == 3
+    end)
+  ]], { dir }), true)
+  p = placed(dir)
+  eq({ tabs(), p.old.col < p.new.col, p.new.col < p.panel.col, p.panel.width, p.in_new }, { 2, true, true, 32, true })
+end
+
 return T

@@ -150,6 +150,9 @@ require('agent-review').setup({
   -- The width of the file panel, in columns: a whole number of 10 or more.
   -- Read when a review's tab is made: a tab already open keeps its width.
   panel_width = 32,
+  -- Which side of the review's tab the file panel is on: 'left' or 'right'.
+  -- Read when a review's tab is made: a tab already open keeps its layout.
+  panel_side = 'left',
   -- The most lines the comment and thread windows grow to: a whole number
   -- of 3 or more. Read each time one of them opens.
   float_max_height = 12,
@@ -248,10 +251,10 @@ opens, unless it is set already: set your own with `:highlight` or
    `nvim -c 'AgentReview open 20261127-101530 /path/to/project'`. When the
    agent runs in a terminal of your Neovim, the review opens there instead,
    unless `agent_terminal.open` is off.
-3. Neovim shows a tab with the changed files on the left and the old and new
-   side of the selected file, in Neovim's diff mode. A file opens at its first
-   change; one you come back to is where you left it. `<localleader>w`
-   wraps long lines in both sides, or stops.
+3. Neovim shows a tab with the changed files on the left (or the right, with
+   `panel_side`) and the old and new side of the selected file, in Neovim's
+   diff mode. A file opens at its first change; one you come back to is where
+   you left it. `<localleader>w` wraps long lines in both sides, or stops.
 4. Put the cursor on a line, or select several, and press
    `<localleader>c` for a change request or `<localleader>q` for a question.
    Write the comment and save it with `<C-s>`: it is a draft.

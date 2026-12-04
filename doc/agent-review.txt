@@ -85,9 +85,10 @@ update.
    |agent-review.agent_terminal.open| is off, the review opens there
    instead, in a tab of its own, and a message names the tab.
 
-3. Neovim shows a tab with three windows: the file panel on the left, and
-   the old and the new side of the selected file, in diff mode. A file
-   opens at its first change; one you come back to is where you left it.
+3. Neovim shows a tab with three windows: the file panel on the left (or
+   the right, with |agent-review.panel_side|), and the old and the new side
+   of the selected file, in diff mode. A file opens at its first change;
+   one you come back to is where you left it.
 
    The file panel holds, from the top:
    - What is reviewed and how many files: "Working tree · 3 files",
@@ -307,6 +308,12 @@ panel_width                                         *agent-review.panel_width*
     The width of the file panel, in columns. A whole number of 10 or more;
     default 32. Read when a review's tab is made: a tab already open keeps
     its width.
+
+panel_side                                           *agent-review.panel_side*
+    Which side of the review's tab the file panel is on: `'left'`, before
+    the old and the new side, or `'right'`, after them. Default `'left'`.
+    Read when a review's tab is made, also when it is made again after one
+    of its windows closed: a tab already open keeps its layout.
 
 float_max_height                               *agent-review.float_max_height*
     The most lines the comment and thread windows grow to. A whole number

@@ -38,6 +38,12 @@ local OTHERS = {
     ok = function(n) return type(n) == 'number' and n >= 10 and n < math.huge and n == math.floor(n) end,
     must = 'a whole number of 10 or more',
   },
+  -- Which side of the review's tab the file panel is on.
+  panel_side = {
+    default = 'left',
+    ok = function(v) return v == 'left' or v == 'right' end,
+    must = "'left' or 'right'",
+  },
   float_max_height = {
     default = 12,
     ok = function(n) return type(n) == 'number' and n >= 3 and n < math.huge and n == math.floor(n) end,

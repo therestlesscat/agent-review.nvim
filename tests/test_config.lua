@@ -235,6 +235,17 @@ T['panel_width is a whole number of 10 or more'] = function()
   end
 end
 
+T["panel_side is 'left' or 'right'"] = function()
+  eq({ setup('{}'), get('panel_side') }, { {}, 'left' })
+  eq({ setup('{ panel_side = "right" }'), get('panel_side') }, { {}, 'right' })
+  eq({ setup('{ panel_side = "left" }'), get('panel_side') }, { {}, 'left' })
+  for _, value in ipairs({ '"Right"', '"top"', '1', 'true' }) do
+    eq({ value, setup('{ panel_side = ' .. value .. ' }') },
+      { value, { "agent-review: panel_side must be 'left' or 'right'" } })
+    eq(get('panel_side'), 'left')
+  end
+end
+
 T['float_max_height is a whole number of 3 or more'] = function()
   eq({ setup('{}'), get('float_max_height') }, { {}, 12 })
   eq({ setup('{ float_max_height = 3 }'), get('float_max_height') }, { {}, 3 })
