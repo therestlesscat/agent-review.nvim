@@ -161,8 +161,11 @@ T['the README names every highlight group with the group it links to'] = functio
   end
   eq(vim.tbl_count(groups) > 0, true)
   local links = vim.deepcopy(upvalue(require('agent_review.ui.marks').colours, 'DEFAULTS'))
-  links.AgentReviewOpenFile = H.read(H.root .. '/lua/agent_review/ui/layout.lua')
-    :match("nvim_set_hl%(0, 'AgentReviewOpenFile', { link = '(%w+)'")
+  -- And those ui/layout.lua sets.
+  for name, link in H.read(H.root .. '/lua/agent_review/ui/layout.lua')
+    :gmatch("nvim_set_hl%(0, '(AgentReview%w+)', { link = '(%w+)'") do
+    links[name] = link
+  end
   local shown = {}
   for _, cells in ipairs(rows()) do
     local group, link = (cells[1] or ''):match('^`(AgentReview%w+)`$'), (cells[2] or ''):match('^`(%w+)`$')

@@ -21,6 +21,8 @@ local watch = require('agent_review.ui.watch')
 local M = {}
 
 local MARKS = vim.api.nvim_create_namespace('agent_review_panel')
+-- The colours of the panel's icons, apart from the open file's mark.
+local ICONS = vim.api.nvim_create_namespace('agent_review_panel_icons')
 
 -- The reviews that are open in this Neovim, by their tab page. A review is:
 --   top, dir, id       its repository, its folder and the name of that
@@ -35,6 +37,8 @@ local MARKS = vim.api.nvim_create_namespace('agent_review_panel')
 --   old_buf, new_buf   what the two sides show; old_label, new_label their bars
 --   items              the item of each line of the panel: a row, or a folder
 --                      (panel.lines)
+--   icon               the icon of a file by its path in the panel, when it
+--                      shows icons (icon_of), set at each draw
 --   open_line          the line of the open row in the panel, or of the closed
 --                      folder that holds it
 --   closed             the folders of the panel that are closed, by
@@ -729,6 +733,21 @@ local function item_key(item)
   return item.folder and table.concat({ item.section, item.folder, item.name }, '\0') or item.path
 end
 
+-- The icon of a file by its path, from nvim-web-devicons when the setting
+-- panel_icons is on and it can be loaded; nil otherwise. The icon of a name it
+-- does not know is its plain file icon; one it cannot give is none.
+local function icon_of()
+  if not config.get('panel_icons') then return nil end
+  local loaded, devicons = pcall(require, 'nvim-web-devicons')
+  if not loaded or type(devicons) ~= 'table' or type(devicons.get_icon) ~= 'function' then return nil end
+  return function(path)
+    local ok, icon, group = pcall(devicons.get_icon, path:match('[^/]*$'), nil, { default = true })
+    if ok and type(icon) == 'string' and icon ~= '' then
+      return icon, type(group) == 'string' and group or nil
+    end
+  end
+end
+
 -- Writes the panel's lines again. The panel's cursor stays on the file or
 -- folder it was on, also when lines above it came or went; it is moved only
 -- when that item's line is another, and keeps its column, so a sideways
@@ -743,12 +762,20 @@ function render(review)
     at = vim.api.nvim_win_get_cursor(review.panel_win)
     under = review.items and review.items[at[1]]
   end
-  local lines, items, open = panel.lines(review)
+  review.icon = icon_of()
+  local lines, items, open, icons = panel.lines(review)
   review.items, review.open_line = items, open
   set_lines(review.panel_buf, lines)
   vim.api.nvim_buf_clear_namespace(review.panel_buf, MARKS, 0, -1)
+  vim.api.nvim_buf_clear_namespace(review.panel_buf, ICONS, 0, -1)
   if open then
     vim.api.nvim_buf_set_extmark(review.panel_buf, MARKS, open - 1, 0, { line_hl_group = 'AgentReviewOpenFile' })
+  end
+  for _, icon in ipairs(icons) do
+    local line, from, to, group = unpack(icon)
+    if group then
+      vim.api.nvim_buf_set_extmark(review.panel_buf, ICONS, line - 1, from, { end_col = to, hl_group = group })
+    end
   end
   if not under then return end
   local key = item_key(under)
@@ -2183,6 +2210,7 @@ function M.open(top, dir, force, quiet, wait, at)
   review.timer = vim.uv.new_timer()
   review.timer:start(30000, 30000, vim.schedule_wrap(M.check))
   vim.api.nvim_set_hl(0, 'AgentReviewOpenFile', { link = 'Visual', default = true })
+  vim.api.nvim_set_hl(0, 'AgentReviewFolder', { link = 'Directory', default = true })
   watch_windows(review)
   ok, err = show_nothing(review)
   local row = first_shown(rows)

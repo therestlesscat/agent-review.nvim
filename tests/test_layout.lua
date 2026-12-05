@@ -514,6 +514,65 @@ T['a step leaves a closed folder under "Not shown" closed'] = function()
   eq({ look('new').name, panel()[4], panel()[9] }, { top .. '/img/x.lua', '▾ img/', '▸ img/' })
 end
 
+-- nvim-web-devicons in the child as a stand-in: `get_icon` is `body`, Lua code
+-- with `name` and `opts`.
+local function devicons(body)
+  child.lua('package.preload["nvim-web-devicons"] = function() return { get_icon = function(name, ext, opts) '
+    .. body .. ' end } end')
+end
+
+-- The icons coloured in the panel: the text each mark covers, and its group.
+local function icon_marks()
+  return child.lua([[
+    local buf = vim.api.nvim_win_get_buf(wins().panel)
+    local out = {}
+    for _, name in ipairs({ 'agent_review_panel_icons', 'agent_review_panel' }) do
+      local ns = vim.api.nvim_create_namespace(name)
+      for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
+        if m[4].hl_group then
+          local line = vim.api.nvim_buf_get_lines(buf, m[2], m[2] + 1, false)[1]
+          table.insert(out, { name, m[2] + 1, line:sub(m[3] + 1, m[4].end_col), m[4].hl_group })
+        end
+      end
+    end
+    return out
+  ]])
+end
+
+T['with nvim-web-devicons, the panel shows icons in their colours'] = function()
+  devicons('_G.asked = { name, ext, opts and opts.default } return "I", "DevIconTest"')
+  opened({ ['a/x.lua'] = 'x\n' }, { ['a/x.lua'] = 'X\n' })
+  eq(panel(), { 'Working tree · 1 file', '', '', '▾ \239\129\188 a/', '  M I x.lua' })
+  eq(child.lua('return _G.asked'), { 'x.lua', vim.NIL, true })
+  eq(icon_marks(), {
+    { 'agent_review_panel_icons', 4, '\239\129\188', 'AgentReviewFolder' }, { 'agent_review_panel_icons', 5, 'I', 'DevIconTest' },
+  })
+  eq(child.lua('return vim.api.nvim_get_hl(0, { name = "AgentReviewFolder" }).link'), 'Directory')
+end
+
+T['without nvim-web-devicons, or with panel_icons off, there are no icons'] = function()
+  opened({ ['a/x.lua'] = 'x\n' }, { ['a/x.lua'] = 'X\n' })
+  eq({ panel()[4], panel()[5], icon_marks() }, { '▾ a/', '  M x.lua', {} })
+  devicons('return "I", "DevIconTest"')
+  child.lua('require("agent-review").setup({ panel_icons = false })')
+  child.cmd('AgentReview refresh')
+  eq({ panel()[4], panel()[5], icon_marks() }, { '▾ a/', '  M x.lua', {} })
+  -- On again: the next draw shows them.
+  child.lua('require("agent-review").setup({})')
+  child.cmd('AgentReview refresh')
+  eq({ panel()[4], panel()[5] }, { '▾ \239\129\188 a/', '  M I x.lua' })
+end
+
+T['an icon that cannot be had is left out, and nothing is said'] = function()
+  devicons('if name == "x.lua" then error("no icon") end if name == "y.lua" then return nil end '
+    .. 'if name == "w.lua" then return "" end return "I"')
+  opened({ ['a/w.lua'] = 'w\n', ['a/x.lua'] = 'x\n', ['a/y.lua'] = 'y\n', ['a/z.lua'] = 'z\n' },
+    { ['a/w.lua'] = 'W\n', ['a/x.lua'] = 'X\n', ['a/y.lua'] = 'Y\n', ['a/z.lua'] = 'Z\n' })
+  eq(panel(), { 'Working tree · 4 files', '', '', '▾ \239\129\188 a/', '  M w.lua', '  M x.lua', '  M y.lua', '  M I z.lua' })
+  eq({ notes(), child.v.errmsg }, { {}, '' })
+  eq(icon_marks(), { { 'agent_review_panel_icons', 4, '\239\129\188', 'AgentReviewFolder' } })
+end
+
 T['the sides scroll together'] = function()
   local lines = {}
   for n = 1, 200 do lines[n] = 'line ' .. n end
@@ -1041,10 +1100,13 @@ end
 T['the mark of the open file has a colour, which is the user\'s own if there is one'] = function()
   opened(TWO, TWO_AFTER)
   eq(child.api.nvim_get_hl(0, { name = 'AgentReviewOpenFile' }).link, 'Visual')
+  eq(child.api.nvim_get_hl(0, { name = 'AgentReviewFolder' }).link, 'Directory')
   child.cmd('AgentReview close')
   child.cmd('highlight! link AgentReviewOpenFile Error')
+  child.cmd('highlight! link AgentReviewFolder Title')
   child.cmd('AgentReview open')
   eq(child.api.nvim_get_hl(0, { name = 'AgentReviewOpenFile' }).link, 'Error')
+  eq(child.api.nvim_get_hl(0, { name = 'AgentReviewFolder' }).link, 'Title')
 end
 
 T['the options of the panel stay with it'] = function()

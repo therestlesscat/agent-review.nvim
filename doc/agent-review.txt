@@ -109,6 +109,9 @@ update.
      holds the file shown. A closed folder stays closed while the rows
      around it change. Next and previous file go through the files in
      this order, and open the closed folders above the file they step to.
+   - With |agent-review.panel_icons| and nvim-web-devicons, each folder's
+     row has an open or closed folder icon after ▾ or ▸, and each file's
+     row the icon of its kind after its letter.
    - Each file's row: a letter, the file's name, and its threads counted
      the same way. The letters: A added, M modified, D deleted, R renamed
      (the row shows "old name → new name", the old path in full when it
@@ -331,6 +334,14 @@ panel_side                                           *agent-review.panel_side*
     Read when a review's tab is made, also when it is made again after one
     of its windows closed: a tab already open keeps its layout.
 
+panel_icons                                         *agent-review.panel_icons*
+    Whether the file panel shows an icon for each file and folder: `true`
+    or `false`. Default `true`. The icons come from nvim-web-devicons, and
+    show only when it is installed; they are Nerd Font characters, so the
+    terminal's font has to be a Nerd Font (version 3). Read each time the
+    panel is drawn: in a review already open, a change shows at the next
+    reply, refresh or file opened.
+
 float_max_height                               *agent-review.float_max_height*
     The most lines the comment and thread windows grow to. A whole number
     of 3 or more; default 12. Read each time one of them opens.
@@ -419,6 +430,10 @@ AgentReviewRefused                                   *hl-AgentReviewRefused*
 AgentReviewOpenFile                                 *hl-AgentReviewOpenFile*
     The row of the file panel of the file shown in the sides. Linked to
     |hl-Visual|.
+
+AgentReviewFolder                                     *hl-AgentReviewFolder*
+    A folder's icon in the file panel (|agent-review.panel_icons|). Linked
+    to |hl-Directory|. A file's icon has the colour nvim-web-devicons gives.
 
 ==============================================================================
 8. THE TOOL                                              *agent-review-tool*

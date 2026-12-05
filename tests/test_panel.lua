@@ -224,4 +224,43 @@ T['a folder is one line, whatever its name holds'] = function()
   eq(body({ row('added', 'a\nb/x.lua') }), { '▾ a^Jb/', '  A x.lua' })
 end
 
+local OPEN, CLOSED = '\239\129\188', '\239\129\187'
+
+T['with icons, files have theirs after the letter and folders an open or closed one'] = function()
+  local asked = {}
+  local function icon(path) table.insert(asked, path) return 'I', 'DevIconTest' end
+  local rows = {
+    row('modified', 'img/logo.png', { binary = true }), row('modified', 'lua/a.lua'),
+    row('renamed', 'lua/new.lua', { old_path = 'lua/old.lua' }), row('added', 'nest', { note = 'nested repository' }),
+    row('modified', 'sub', { note = 'submodule' }),
+  }
+  local lines, items, open, icons = P().lines(review(rows, { icon = icon }))
+  eq(vim.list_slice(lines, 4, #lines - 2), {
+    '▾ ' .. OPEN .. ' lua/', '  M I a.lua', '  R I old.lua → new.lua', '', 'Not shown',
+    '▾ ' .. OPEN .. ' img/', '  M I logo.png  binary', 'A ' .. CLOSED .. ' nest  nested repository',
+    'M ' .. CLOSED .. ' sub  submodule',
+  })
+  eq(asked, { 'lua/a.lua', 'lua/new.lua', 'img/logo.png' })
+  eq(icons, {
+    { 4, 4, 7, 'AgentReviewFolder' }, { 5, 4, 5, 'DevIconTest' }, { 6, 4, 5, 'DevIconTest' },
+    { 9, 4, 7, 'AgentReviewFolder' }, { 10, 4, 5, 'DevIconTest' }, { 11, 2, 5, 'AgentReviewFolder' },
+    { 12, 2, 5, 'AgentReviewFolder' },
+  })
+  eq({ items[5], open }, { rows[2], nil })
+  -- A closed folder has the closed icon; a file with no icon has none.
+  lines = P().lines(review(rows, {
+    icon = function(path) if path ~= 'lua/a.lua' then return 'I' end end, closed = { [P().folder_key('hidden', 'img/')] = true },
+  }))
+  eq(vim.list_slice(lines, 4, #lines - 2), {
+    '▾ ' .. OPEN .. ' lua/', '  M a.lua', '  R I old.lua → new.lua', '', 'Not shown',
+    '▸ ' .. CLOSED .. ' img/', 'A ' .. CLOSED .. ' nest  nested repository', 'M ' .. CLOSED .. ' sub  submodule',
+  })
+end
+
+T['without icons, the lines are as before and there are none to colour'] = function()
+  local rows = { row('modified', 'lua/a.lua'), row('modified', 'sub', { note = 'submodule' }) }
+  local lines, _, _, icons = P().lines(review(rows))
+  eq({ vim.list_slice(lines, 4, #lines - 2), icons }, { { '▾ lua/', '  M a.lua', '', 'Not shown', 'M sub  submodule' }, {} })
+end
+
 return T

@@ -320,6 +320,17 @@ T['final_comment is true or false'] = function()
   end
 end
 
+T['panel_icons is true or false'] = function()
+  eq({ setup('{}'), get('panel_icons') }, { {}, true })
+  eq({ setup('{ panel_icons = false }'), get('panel_icons') }, { {}, false })
+  eq({ setup('{ panel_icons = true }'), get('panel_icons') }, { {}, true })
+  for _, value in ipairs({ '"no"', '0', '{}' }) do
+    eq({ value, setup('{ panel_icons = ' .. value .. ' }') },
+      { value, { 'agent-review: panel_icons must be true or false' } })
+    eq(get('panel_icons'), true)
+  end
+end
+
 T['agent_terminal.open is true or false'] = function()
   eq({ setup('{}'), get('agent_terminal.open') }, { {}, true })
   eq({ setup('{ agent_terminal = { open = false } }'), get('agent_terminal.open') }, { {}, false })

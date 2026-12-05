@@ -44,6 +44,12 @@ local OTHERS = {
     ok = function(v) return v == 'left' or v == 'right' end,
     must = "'left' or 'right'",
   },
+  -- Whether the file panel shows icons, when nvim-web-devicons is installed.
+  panel_icons = {
+    default = true,
+    ok = function(v) return type(v) == 'boolean' end,
+    must = 'true or false',
+  },
   float_max_height = {
     default = 12,
     ok = function(n) return type(n) == 'number' and n >= 3 and n < math.huge and n == math.floor(n) end,

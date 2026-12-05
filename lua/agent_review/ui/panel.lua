@@ -6,6 +6,10 @@ local M = {}
 
 local LETTERS = { added = 'A', modified = 'M', deleted = 'D', renamed = 'R' }
 
+-- The icons of an open and a closed folder: Nerd Font characters U+F07C
+-- (nf-fa-folder_open) and U+F07B (nf-fa-folder), written as their UTF-8 bytes.
+local FOLDER_OPEN, FOLDER_CLOSED = '\239\129\188', '\239\129\187'
+
 local function title(review)
   local session, count = review.session, #review.rows
   local what = session.mode == 'staged' and 'Staged' or 'Working tree'
@@ -18,7 +22,7 @@ end
 -- The folder part of `path`, with its closing slash; '' at the top.
 local function folder_of(path) return path:match('^(.*/)') or '' end
 
--- The line of `row` in its folder: the letter and the file's name. A renamed
+-- The name of `row` on its line in its folder: the file's name. A renamed
 -- file shows its old name before the new one, the old path in full when it
 -- was in another folder.
 local function name(row)
@@ -28,7 +32,7 @@ local function name(row)
     if folder_of(old) == folder_of(row.path) then old = old:sub(#folder_of(old) + 1) end
     text = old .. ' → ' .. text
   end
-  return LETTERS[row.status] .. ' ' .. text
+  return text
 end
 
 -- `rows` as a tree of folders. A folder has its `name` as its line shows it,
@@ -125,16 +129,28 @@ end
 -- The lines of the panel of `review`: its `session`, its `rows`, the open
 -- `row`, the folders that are `closed` (by M.folder_key), the `keys` mapped
 -- in the panel (rows of config.keys), its threads counted (`counts`, as
--- threads.counts gives them) and, when it is read-only, why (`read_only`).
--- Returns the lines, the item of each line that has one, and the line of
--- the open row, or of the closed folder that holds it. An item is a row, or
--- a folder line as { section = 'shown' or 'hidden', folder = its path, name =
--- its name on the line, chain = the path of each folder joined on it }.
+-- threads.counts gives them), when it is read-only, why (`read_only`), and,
+-- to show icons, `icon`: a function that gives a file's icon and highlight
+-- group from its path, or nothing. Returns the lines, the item of each line
+-- that has one, the line of the open row, or of the closed folder that holds
+-- it, and each icon as { line, first byte, end byte, group }. An item is a
+-- row, or a folder line as { section = 'shown' or 'hidden', folder = its
+-- path, name = its name on the line, chain = the path of each folder joined
+-- on it }.
 function M.lines(review)
-  local lines, items, open = {}, {}, nil
+  local lines, items, open, icons = {}, {}, nil, {}
   local closed = review.closed or {}
   -- A path or a branch may hold a line break.
   local function add(line) table.insert(lines, sides.printable(line)) end
+  -- Adds `head`, then the icon `icon` in `group` if there is one, then `tail`.
+  local function add_with(head, icon, group, tail)
+    head = sides.printable(head)
+    if icon then
+      table.insert(icons, { #lines + 1, #head, #head + #icon, group })
+      head = head .. icon .. ' '
+    end
+    table.insert(lines, head .. sides.printable(tail))
+  end
   local function add_tree(node, depth, section)
     local indent = (' '):rep(2 * depth)
     for _, folder in ipairs(node.folders) do
@@ -151,7 +167,8 @@ function M.lines(review)
         end
         marks = counted(sum)
       end
-      add(indent .. (shut and '▸ ' or '▾ ') .. folder.name .. (marks and '  ' .. marks or ''))
+      add_with(indent .. (shut and '▸ ' or '▾ '), review.icon and (shut and FOLDER_CLOSED or FOLDER_OPEN),
+        'AgentReviewFolder', folder.name .. (marks and '  ' .. marks or ''))
       items[#lines] = item
       if shut then
         if section == 'shown' and review.row and vim.startswith(review.row.path, folder.path) then open = #lines end
@@ -162,7 +179,15 @@ function M.lines(review)
     for _, row in ipairs(node.files) do
       local _, note = sides.shown(row)
       local marks = counted(row_counts(review, row))
-      add(indent .. name(row) .. (note and '  ' .. note or '') .. (marks and '  ' .. marks or ''))
+      -- A submodule or a nested repository is a folder on disk.
+      local icon, group
+      if review.icon and (row.note == 'submodule' or row.note == 'nested repository') then
+        icon, group = FOLDER_CLOSED, 'AgentReviewFolder'
+      elseif review.icon then
+        icon, group = review.icon(row.path)
+      end
+      add_with(indent .. LETTERS[row.status] .. ' ', icon, group,
+        name(row) .. (note and '  ' .. note or '') .. (marks and '  ' .. marks or ''))
       items[#lines] = row
       if review.row and review.row.path == row.path then open = #lines end
     end
@@ -188,7 +213,7 @@ function M.lines(review)
       break
     end
   end
-  return lines, items, open
+  return lines, items, open, icons
 end
 
 return M

@@ -54,7 +54,13 @@ to start when you name it, which has not been tried yet.
 With lazy.nvim:
 
 ```lua
-{ 'therestlesscat/agent-review.nvim', main = 'agent-review', opts = { panel_width = 40 } }
+{
+  'therestlesscat/agent-review.nvim',
+  main = 'agent-review',
+  -- Optional: icons in the file panel.
+  dependencies = { 'nvim-tree/nvim-web-devicons' },
+  opts = { panel_width = 40 },
+}
 ```
 
 `main` names the module whose `setup()` lazy.nvim calls with `opts`.
@@ -67,6 +73,18 @@ With any other plugin manager:
 ```lua
 require('agent-review').setup({ panel_width = 40 })
 ```
+
+**Icons.** With nvim-web-devicons
+(<https://github.com/nvim-tree/nvim-web-devicons>) installed, the file panel
+shows an icon before each file's name, the icon nvim-web-devicons gives for
+it, and an open or closed folder icon on each folder's row. The icons are Nerd
+Font characters: the terminal's font has to be a Nerd Font, version 3, or they
+show as boxes; `panel_icons = false` turns them off. With lazy.nvim, list
+nvim-web-devicons in this plugin's `dependencies`, as above: listed only as
+another plugin's dependency, it goes when that plugin goes. If you give
+nvim-web-devicons options of your own, call its `setup()` before the first
+review opens: the first icon the panel asks for sets it up with none, and it
+takes no later `setup()`.
 
 Each call to `setup()` replaces the settings of the call before; a setting
 it leaves out has its default. A value that cannot be used keeps its
@@ -153,6 +171,11 @@ require('agent-review').setup({
   -- Which side of the review's tab the file panel is on: 'left' or 'right'.
   -- Read when a review's tab is made: a tab already open keeps its layout.
   panel_side = 'left',
+  -- Whether the file panel shows an icon for each file and folder, when
+  -- nvim-web-devicons is installed: true or false. Without nvim-web-devicons
+  -- there are none either way, so it need not be set to false. Read each time
+  -- the panel is drawn.
+  panel_icons = true,
   -- The most lines the comment and thread windows grow to: a whole number
   -- of 3 or more. Read each time one of them opens.
   float_max_height = 12,
@@ -243,6 +266,7 @@ opens, unless it is set already: set your own with `:highlight` or
 | `AgentReviewDone` | `DiagnosticOk` | A comment fixed or answered |
 | `AgentReviewRefused` | `DiagnosticError` | A comment refused, or whose lines the agent could not find |
 | `AgentReviewOpenFile` | `Visual` | The file panel's row of the file shown in the sides |
+| `AgentReviewFolder` | `Directory` | A folder's icon in the file panel |
 
 `:help agent-review-settings` has the same in full.
 
@@ -353,6 +377,15 @@ independently.
   (GPL-3.0-or-later). A file explorer for Neovim. Learned from its
   documentation: a tree that follows the file shown, opening the folders
   above it.
+- **nvim-web-devicons** - <https://github.com/nvim-tree/nvim-web-devicons>
+  (MIT). The icon of a file, and its colour, by its name; the file panel
+  calls its `get_icon()` when it is installed. Learned from its source: how
+  `get_icon()` finds a file's icon and that it sets itself up on its first
+  call.
+- **Nerd Fonts** - <https://www.nerdfonts.com> (fonts OFL-1.1, scripts MIT).
+  Fonts that add icons at fixed code points; the file panel's folder icons
+  are U+F07C and U+F07B, Font Awesome's folder icons in Nerd Fonts, written
+  as their UTF-8 bytes.
 - **git** - <https://git-scm.com/docs> (GPL-2.0). Its documentation of the
   `diff --raw`, `diff --numstat` and `ls-files` output formats, which
   `lua/agent_review/git.lua` parses; its test for a binary file, a NUL byte
