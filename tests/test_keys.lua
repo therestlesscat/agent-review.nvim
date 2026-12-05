@@ -426,7 +426,7 @@ T['? lists the keys that are mapped'] = function()
   child.type_keys('?')
   eq(help(), { {
     'File panel',
-    '  <CR>  Open the file under the cursor',
+    '  <CR>  Open a file, or toggle a folder',
     '  R     Refresh the file list',
     '  S     Send all drafts',
     '  F     Finish the review',
@@ -456,7 +456,7 @@ T['? shows the keys as they are, and leaves out an action with none'] = function
   child.type_keys('?')
   eq(help()[1], {
     'File panel',
-    '  <CR>  Open the file under the cursor',
+    '  <CR>  Open a file, or toggle a folder',
     '  S     Send all drafts',
     '  F     Finish the review',
     '  Q     Close the review tab',

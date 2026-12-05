@@ -363,6 +363,157 @@ T['a refresh while the panel\'s window holds another buffer follows the file it 
   eq({ look('panel').lines[4], panel_view()[1], look('new').name }, { 'M b.lua', 4, top .. '/b.lua' })
 end
 
+-- The text of the panel's cursor line.
+local function panel_line()
+  return child.lua('return vim.api.nvim_win_call(wins().panel, function() return vim.fn.getline(".") end)')
+end
+
+local TREE = { ['a/x.lua'] = 'x\n', ['a/y.lua'] = 'y\n', ['b/z.lua'] = 'z\n' }
+local TREE_AFTER = { ['a/x.lua'] = 'X\n', ['a/y.lua'] = 'Y\n', ['b/z.lua'] = 'Z\n' }
+
+T['a step into a closed folder opens it, and the panel\'s cursor goes to the file'] = function()
+  child.g.maplocalleader = ','
+  local top = opened(TREE, TREE_AFTER)
+  press('▾ b/', '<CR>')
+  eq(panel(), { 'Working tree · 3 files', '', '', '▾ a/', '  M x.lua', '  M y.lua', '▸ b/' })
+  go('new')
+  child.type_keys(',]')
+  -- A step inside a/ leaves b/ closed.
+  eq({ look('new').name, panel()[7] }, { top .. '/a/y.lua', '▸ b/' })
+  child.type_keys(',]')
+  eq({ look('new').name, panel()[7], panel_line() }, { top .. '/b/z.lua', '▾ b/', '  M z.lua' })
+end
+
+T['the first file and next file follow the panel\'s order, folders first'] = function()
+  child.g.maplocalleader = ','
+  local top = opened({ ['a.lua'] = 'a\n', ['b/c.lua'] = 'c\n' }, { ['a.lua'] = 'A\n', ['b/c.lua'] = 'C\n' })
+  eq({ panel(), look('new').name }, { { 'Working tree · 2 files', '', '', '▾ b/', '  M c.lua', 'M a.lua' }, top .. '/b/c.lua' })
+  child.type_keys(',]')
+  eq({ look('new').name, panel_line() }, { top .. '/a.lua', 'M a.lua' })
+end
+
+T['<CR> on a folder closes it and opens it again, and shows no other file'] = function()
+  local top = opened(TREE, TREE_AFTER)
+  press('▾ a/', '<CR>')
+  eq({ panel(), child.fn.line('.'), where(), look('new').name },
+    { { 'Working tree · 3 files', '', '', '▸ a/', '▾ b/', '  M z.lua' }, 4, 'panel', top .. '/a/x.lua' })
+  child.type_keys('<CR>')
+  eq({ panel()[4], panel()[5], child.fn.line('.'), look('new').name }, { '▾ a/', '  M x.lua', 4, top .. '/a/x.lua' })
+end
+
+T['a refresh that loses the open file opens the first in the panel\'s order, and the cursor follows'] = function()
+  local top = opened({ ['a.lua'] = 'a\n', ['b/c.lua'] = 'c\n', ['d/e.lua'] = 'e\n' },
+    { ['a.lua'] = 'A\n', ['b/c.lua'] = 'C\n', ['d/e.lua'] = 'E\n' })
+  eq(look('new').name, top .. '/b/c.lua')
+  go('panel')
+  child.fn.cursor(8, 1)
+  H.write(top .. '/b/c.lua', 'c\n')
+  child.cmd('AgentReview refresh')
+  eq({ look('new').name, panel_line() }, { top .. '/d/e.lua', '  M e.lua' })
+end
+
+T['a closed folder stays closed after a refresh'] = function()
+  local top = opened(TREE, TREE_AFTER)
+  press('▾ b/', '<CR>')
+  H.write(top .. '/c.lua', 'new\n')
+  child.cmd('AgentReview refresh')
+  eq(panel(), { 'Working tree · 4 files', '', '', '▾ a/', '  M x.lua', '  M y.lua', '▸ b/', 'A c.lua' })
+end
+
+T['a closed folder stays closed when its line of joined folders splits'] = function()
+  local top = opened({ ['lua/agent/x.lua'] = 'x\n' }, { ['lua/agent/x.lua'] = 'X\n' })
+  press('▾ lua/agent/', '<CR>')
+  eq(panel()[4], '▸ lua/agent/')
+  H.write(top .. '/lua/y.lua', 'new\n')
+  child.cmd('AgentReview refresh')
+  eq(panel(), { 'Working tree · 2 files', '', '', '▾ lua/', '  ▸ agent/', '  A y.lua' })
+  -- And back: the line is joined again, still closed.
+  vim.uv.fs_unlink(top .. '/lua/y.lua')
+  child.cmd('AgentReview refresh')
+  eq(panel(), { 'Working tree · 1 file', '', '', '▸ lua/agent/' })
+end
+
+T['a closed folder stays closed when it is joined into one line'] = function()
+  local top = opened({ ['one/g.lua'] = 'g\n', ['one/two/three/x.lua'] = 'x\n' },
+    { ['one/g.lua'] = 'G\n', ['one/two/three/x.lua'] = 'X\n' })
+  eq(panel()[4], '▾ one/')
+  press('▾ one/', '<CR>')
+  H.write(top .. '/one/g.lua', 'g\n')
+  child.cmd('AgentReview refresh')
+  eq(panel(), { 'Working tree · 1 file', '', '', '▸ one/two/three/' })
+  child.type_keys('<CR>')
+  eq(panel(), { 'Working tree · 1 file', '', '', '▾ one/two/three/', '  M x.lua' })
+end
+
+-- The text of the panel's line marked as the open file's, or false.
+local function marked_line()
+  return child.lua([[
+    local buf = vim.api.nvim_win_get_buf(wins().panel)
+    local ns = vim.api.nvim_create_namespace('agent_review_panel')
+    local m = vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {})
+    return m[1] and vim.api.nvim_buf_get_lines(buf, m[1][2], m[1][2] + 1, false)[1] or false
+  ]])
+end
+
+T['the panel\'s cursor stays on a folder\'s line when a line comes in above it'] = function()
+  local top = opened(TREE, TREE_AFTER)
+  go('panel')
+  child.fn.cursor(7, 1)
+  eq(child.fn.getline('.'), '▾ b/')
+  H.write(top .. '/a/w.lua', 'w\n')
+  child.cmd('AgentReview refresh')
+  eq({ child.fn.line('.'), child.fn.getline('.') }, { 8, '▾ b/' })
+end
+
+T['a closed folder that holds the open file stays closed after a refresh, and is marked'] = function()
+  local top = opened(TREE, TREE_AFTER)
+  eq(look('new').name, top .. '/a/x.lua')
+  press('▾ a/', '<CR>')
+  child.cmd('AgentReview refresh')
+  eq({ panel()[4], marked_line(), look('new').name }, { '▸ a/', '▸ a/', top .. '/a/x.lua' })
+end
+
+T['a closed inner folder that holds the open file is marked'] = function()
+  local top = opened({ ['a/y/z.lua'] = 'z\n', ['a/x.lua'] = 'x\n' }, { ['a/y/z.lua'] = 'Z\n', ['a/x.lua'] = 'X\n' })
+  eq(look('new').name, top .. '/a/y/z.lua')
+  press('▾ y/', '<CR>')
+  eq(marked_line(), '  ▸ y/')
+end
+
+T['a step opens every closed folder above the file, and only those'] = function()
+  child.g.maplocalleader = ','
+  local top = opened({ ['a/y/z.lua'] = 'z\n', ['a/w/v.lua'] = 'v\n', ['b.lua'] = 'b\n' },
+    { ['a/y/z.lua'] = 'Z\n', ['a/w/v.lua'] = 'V\n', ['b.lua'] = 'B\n' })
+  eq(panel(), { 'Working tree · 3 files', '', '', '▾ a/', '  ▾ w/', '    M v.lua', '  ▾ y/', '    M z.lua', 'M b.lua' })
+  go('new')
+  child.type_keys(',]')
+  child.type_keys(',]')
+  eq(look('new').name, top .. '/b.lua')
+  press('▾ w/', '<CR>')
+  press('▾ y/', '<CR>')
+  press('▾ a/', '<CR>')
+  go('new')
+  child.type_keys(',[')
+  eq({ look('new').name, panel_line(), panel() },
+    { top .. '/a/y/z.lua', '    M z.lua', { 'Working tree · 3 files', '', '', '▾ a/', '  ▸ w/', '  ▾ y/', '    M z.lua', 'M b.lua' } })
+end
+
+T['a step leaves a closed folder under "Not shown" closed'] = function()
+  child.g.maplocalleader = ','
+  local top = opened({ ['a.lua'] = 'a\n', ['img/x.lua'] = 'x\n', ['img/logo.png'] = 'p\0q\n' },
+    { ['a.lua'] = 'A\n', ['img/x.lua'] = 'X\n', ['img/logo.png'] = 'p\0r\n' })
+  eq(panel(), { 'Working tree · 3 files', '', '', '▾ img/', '  M x.lua', 'M a.lua', '', 'Not shown', '▾ img/', '  M logo.png  binary' })
+  go('new')
+  child.type_keys(',]')
+  eq(look('new').name, top .. '/a.lua')
+  press('Not shown', 'j<CR>')
+  press('▾ img/', '<CR>')
+  eq({ panel()[4], panel()[8] }, { '▸ img/', '▸ img/' })
+  go('new')
+  child.type_keys(',[')
+  eq({ look('new').name, panel()[4], panel()[9] }, { top .. '/img/x.lua', '▾ img/', '▸ img/' })
+end
+
 T['the sides scroll together'] = function()
   local lines = {}
   for n = 1, 200 do lines[n] = 'line ' .. n end

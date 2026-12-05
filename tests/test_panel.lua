@@ -28,7 +28,8 @@ T['the rows, with a rename and those that are not shown'] = function()
     'Working tree · 7 files',
     '',
     '',
-    'M lua/a.lua',
+    '▾ lua/',
+    '  M a.lua',
     'A b.lua',
     'D c.lua',
     'R old.lua → new.lua',
@@ -41,9 +42,10 @@ T['the rows, with a rename and those that are not shown'] = function()
     '? help',
   })
   eq(items, {
-    [4] = rows[1], [5] = rows[3], [6] = rows[4], [7] = rows[6], [10] = rows[2], [11] = rows[5], [12] = rows[7],
+    [4] = { section = 'shown', folder = 'lua/', name = 'lua/', chain = { 'lua/' } }, [5] = rows[1], [6] = rows[3], [7] = rows[4], [8] = rows[6],
+    [11] = rows[2], [12] = rows[5], [13] = rows[7],
   })
-  eq(open, 5)
+  eq(open, 6)
 end
 
 T['the open row is found in a list made again'] = function()
@@ -146,6 +148,80 @@ T['the foot shows the key of help as it is mapped'] = function()
     lines = P().lines(review({}, { keys = keys }))
     eq(lines[#lines], 'No changes')
   end
+end
+
+-- The lines of the files, without the three lines above them and the foot.
+local function body(rows, fields)
+  local lines, items, open = P().lines(review(rows, fields))
+  return vim.list_slice(lines, 4, #lines - 2), items, open
+end
+
+T['files in folders, a chain of single folders on one line'] = function()
+  local rows = {
+    row('modified', 'README.md'), row('modified', 'lua/agent_review/config.lua'),
+    row('modified', 'lua/agent_review/ui/layout.lua'),
+  }
+  local lines, items = body(rows)
+  eq(lines, { '▾ lua/agent_review/', '  ▾ ui/', '    M layout.lua', '  M config.lua', 'M README.md' })
+  eq(items, {
+    [4] = { section = 'shown', folder = 'lua/agent_review/', name = 'lua/agent_review/', chain = { 'lua/', 'lua/agent_review/' } }, [5] = { section = 'shown', folder = 'lua/agent_review/ui/', name = 'ui/', chain = { 'lua/agent_review/ui/' } },
+    [6] = rows[3], [7] = rows[2], [8] = rows[1],
+  })
+end
+
+T['a folder that also holds a file is not joined with the one below it'] = function()
+  eq(body({ row('added', 'a/b/c/x.lua'), row('added', 'a/y.lua') }), { '▾ a/', '  ▾ b/c/', '    A x.lua', '  A y.lua' })
+end
+
+T['folders come before files in each folder, and order gives the files as drawn'] = function()
+  local rows = {
+    row('modified', 'a.lua'), row('modified', 'b/c.lua'), row('modified', 'd.lua', { binary = true }),
+    row('modified', 'e.lua'), row('modified', 'f/g.lua'),
+  }
+  eq(body(rows), { '▾ b/', '  M c.lua', '▾ f/', '  M g.lua', 'M a.lua', 'M e.lua', '', 'Not shown', 'M d.lua  binary' })
+  eq(vim.tbl_map(function(r) return r.path end, P().order(rows)), { 'b/c.lua', 'f/g.lua', 'a.lua', 'e.lua' })
+end
+
+T['a closed folder hides its files, counts their threads, and holds the open file\'s line'] = function()
+  local threads = require('agent_review.ui.threads')
+  local rows = { row('modified', 'a/x.lua'), row('modified', 'a/y/z.lua'), row('modified', 'b.lua') }
+  local counts = { all = {}, by = {
+    [threads.key('new', 'a/x.lua')] = { draft = 1 }, [threads.key('old', 'a/y/z.lua')] = { waiting = 2 },
+  } }
+  local lines, items, open = body(rows, { counts = counts, closed = { [P().folder_key('shown', 'a/')] = true }, row = rows[2] })
+  eq(lines, { '▸ a/  ✎1 ↑2', 'M b.lua' })
+  eq({ items[4], items[5], open }, { { section = 'shown', folder = 'a/', name = 'a/', chain = { 'a/' } }, rows[3], 4 })
+  lines = body(rows, { counts = counts, closed = { [P().folder_key('shown', 'a/y/')] = true }, row = rows[3] })
+  eq(lines, { '▾ a/', '  ▸ y/  ↑2', '  M x.lua  ✎1', 'M b.lua' })
+end
+
+T['a line of joined folders is closed when any folder on it is'] = function()
+  local rows = { row('added', 'a/b/c/x.lua') }
+  for _, path in ipairs({ 'a/', 'a/b/', 'a/b/c/' }) do
+    eq({ path, (body(rows, { closed = { [P().folder_key('shown', path)] = true } })) }, { path, { '▸ a/b/c/' } })
+  end
+  eq(body(rows, { closed = { [P().folder_key('hidden', 'a/b/c/')] = true } }), { '▾ a/b/c/', '  A x.lua' })
+end
+
+T['a rename stands under its new folder, with its old path in full from another folder'] = function()
+  eq(body({
+    row('renamed', 'lib/new.lua', { old_path = 'lib/old.lua' }), row('renamed', 'src/b.lua', { old_path = 'lib/a.lua' }),
+  }), { '▾ lib/', '  R old.lua → new.lua', '▾ src/', '  R lib/a.lua → b.lua' })
+end
+
+T['the files that are not shown are a tree of their own'] = function()
+  local rows = { row('added', 'img/a.lua'), row('added', 'img/logo.png', { binary = true }) }
+  local lines, items = body(rows, { closed = { [P().folder_key('shown', 'img/')] = true } })
+  eq(lines, { '▸ img/', '', 'Not shown', '▾ img/', '  A logo.png  binary' })
+  eq({ items[4], items[7], items[8] }, { { section = 'shown', folder = 'img/', name = 'img/', chain = { 'img/' } }, { section = 'hidden', folder = 'img/', name = 'img/', chain = { 'img/' } }, rows[2] })
+end
+
+T['a file and a folder of one name are both kept'] = function()
+  eq(body({ row('deleted', 'a'), row('added', 'a/b.lua') }), { '▾ a/', '  A b.lua', 'D a' })
+end
+
+T['a folder is one line, whatever its name holds'] = function()
+  eq(body({ row('added', 'a\nb/x.lua') }), { '▾ a^Jb/', '  A x.lua' })
 end
 
 return T

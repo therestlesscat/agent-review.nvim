@@ -15,10 +15,78 @@ local function title(review)
   return ('%s · %d %s'):format(what, count, count == 1 and 'file' or 'files')
 end
 
+-- The folder part of `path`, with its closing slash; '' at the top.
+local function folder_of(path) return path:match('^(.*/)') or '' end
+
+-- The line of `row` in its folder: the letter and the file's name. A renamed
+-- file shows its old name before the new one, the old path in full when it
+-- was in another folder.
 local function name(row)
-  local path = row.old_path and row.old_path .. ' → ' .. row.path or row.path
-  return LETTERS[row.status] .. ' ' .. path
+  local text = row.path:sub(#folder_of(row.path) + 1)
+  if row.old_path then
+    local old = row.old_path
+    if folder_of(old) == folder_of(row.path) then old = old:sub(#folder_of(old) + 1) end
+    text = old .. ' → ' .. text
+  end
+  return LETTERS[row.status] .. ' ' .. text
 end
+
+-- `rows` as a tree of folders. A folder has its `name` as its line shows it,
+-- its `path` from the top, both with a closing slash, its `folders` and its
+-- `files`, each in the order of `rows`, so a folder takes the place of its
+-- first row. A folder that holds one folder and no file is joined with it
+-- into one line, whose `chain` holds the path of each folder on it; `path`
+-- is the last. A file and a folder of one name are both kept.
+local function tree(rows)
+  local top = { folders = {}, files = {}, by = {}, path = '' }
+  for _, row in ipairs(rows) do
+    local node = top
+    for part in folder_of(row.path):gmatch('([^/]*)/') do
+      local child = node.by[part]
+      if not child then
+        child = { name = part .. '/', path = node.path .. part .. '/', folders = {}, files = {}, by = {} }
+        node.by[part] = child
+        table.insert(node.folders, child)
+      end
+      node = child
+    end
+    table.insert(node.files, row)
+  end
+  local function join(node)
+    for n, folder in ipairs(node.folders) do
+      local chain = { folder.path }
+      while #folder.files == 0 and #folder.folders == 1 do
+        local only = folder.folders[1]
+        folder = { name = folder.name .. only.name, path = only.path, folders = only.folders, files = only.files }
+        table.insert(chain, folder.path)
+      end
+      folder.chain = chain
+      node.folders[n] = folder
+      join(folder)
+    end
+  end
+  join(top)
+  return top
+end
+
+-- The rows of `node` and of every folder in it, in the order the panel
+-- draws them: a folder's folders first, then its files.
+local function walk(node, out)
+  for _, folder in ipairs(node.folders) do walk(folder, out) end
+  for _, row in ipairs(node.files) do table.insert(out, row) end
+  return out
+end
+
+-- The rows of `rows` that can be shown, in the order the panel draws them.
+function M.order(rows)
+  return walk(tree(vim.tbl_filter(function(row) return (sides.shown(row)) end, rows)), {})
+end
+
+-- The key under which a folder is kept closed: its section, 'shown' for
+-- the files or 'hidden' for those under "Not shown", and its path. A folder
+-- stays closed when the lines around it change: a line of joined folders is
+-- closed when any folder on it is.
+function M.folder_key(section, path) return section .. '\0' .. path end
 
 -- The kinds of thread that are counted, how each is written on a row, and in
 -- the line of the whole review.
@@ -55,35 +123,63 @@ local function row_counts(review, row)
 end
 
 -- The lines of the panel of `review`: its `session`, its `rows`, the open
--- `row`, the `keys` mapped in the panel (rows of config.keys), its threads
--- counted (`counts`, as threads.counts gives them) and, when it is
--- read-only, why (`read_only`). Returns the lines, the row of each line that
--- has one, and the line of the open row.
+-- `row`, the folders that are `closed` (by M.folder_key), the `keys` mapped
+-- in the panel (rows of config.keys), its threads counted (`counts`, as
+-- threads.counts gives them) and, when it is read-only, why (`read_only`).
+-- Returns the lines, the item of each line that has one, and the line of
+-- the open row, or of the closed folder that holds it. An item is a row, or
+-- a folder line as { section = 'shown' or 'hidden', folder = its path, name =
+-- its name on the line, chain = the path of each folder joined on it }.
 function M.lines(review)
   local lines, items, open = {}, {}, nil
+  local closed = review.closed or {}
   -- A path or a branch may hold a line break.
   local function add(line) table.insert(lines, sides.printable(line)) end
-  local function add_row(row, note)
-    local marks = counted(row_counts(review, row))
-    add(name(row) .. (note and '  ' .. note or '') .. (marks and '  ' .. marks or ''))
-    items[#lines] = row
-    if review.row and review.row.path == row.path then open = #lines end
+  local function add_tree(node, depth, section)
+    local indent = (' '):rep(2 * depth)
+    for _, folder in ipairs(node.folders) do
+      local item = { section = section, folder = folder.path, name = folder.name, chain = folder.chain }
+      local shut = false
+      for _, path in ipairs(folder.chain) do
+        if closed[M.folder_key(section, path)] then shut = true end
+      end
+      local marks
+      if shut then
+        local sum = {}
+        for _, row in ipairs(walk(folder, {})) do
+          for kind, n in pairs(row_counts(review, row)) do sum[kind] = (sum[kind] or 0) + n end
+        end
+        marks = counted(sum)
+      end
+      add(indent .. (shut and '▸ ' or '▾ ') .. folder.name .. (marks and '  ' .. marks or ''))
+      items[#lines] = item
+      if shut then
+        if section == 'shown' and review.row and vim.startswith(review.row.path, folder.path) then open = #lines end
+      else
+        add_tree(folder, depth + 1, section)
+      end
+    end
+    for _, row in ipairs(node.files) do
+      local _, note = sides.shown(row)
+      local marks = counted(row_counts(review, row))
+      add(indent .. name(row) .. (note and '  ' .. note or '') .. (marks and '  ' .. marks or ''))
+      items[#lines] = row
+      if review.row and review.row.path == row.path then open = #lines end
+    end
   end
 
   add(title(review))
   add(counted(review.counts and review.counts.all, true) or '')
   add(review.read_only and 'Read-only: ' .. review.read_only or '')
-  local hidden = {}
-  for _, row in ipairs(review.rows) do
-    local shown, note = sides.shown(row)
-    if shown then add_row(row) else table.insert(hidden, { row, note }) end
-  end
+  local shown, hidden = {}, {}
+  for _, row in ipairs(review.rows) do table.insert(sides.shown(row) and shown or hidden, row) end
+  add_tree(tree(shown), 0, 'shown')
   if #review.rows == 0 then add('No changes') end
   if #hidden > 0 then
     -- Below the rows that are shown, if there are any.
     if #lines > 3 then add('') end
     add('Not shown')
-    for _, entry in ipairs(hidden) do add_row(unpack(entry)) end
+    add_tree(tree(hidden), 0, 'hidden')
   end
   for _, key in ipairs(review.keys) do
     if key.action == 'help' then

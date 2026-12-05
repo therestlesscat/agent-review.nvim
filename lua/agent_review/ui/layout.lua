@@ -33,7 +33,13 @@ local MARKS = vim.api.nvim_create_namespace('agent_review_panel')
 --   panel_buf          the buffer of the panel
 --   panel_win, old_win, new_win
 --   old_buf, new_buf   what the two sides show; old_label, new_label their bars
---   items              the row of each line of the panel
+--   items              the item of each line of the panel: a row, or a folder
+--                      (panel.lines)
+--   open_line          the line of the open row in the panel, or of the closed
+--                      folder that holds it
+--   closed             the folders of the panel that are closed, by
+--                      panel.folder_key, each as { section, folder }; kept
+--                      while the tab is open
 --   bufs, olds         its other buffers by name, and the old sides read
 --   threads            its comments as threads (threads.build), read again
 --                      after each write of comments.json
@@ -553,10 +559,10 @@ local function built(where, actions)
 end
 
 -- Shows the file `by` rows on from the open one, among those that can be
--- shown. The cursor stays on its side.
+-- shown, in the order the panel draws them. The cursor stays on its side.
 local function step(review, by)
   if not review then return end
-  local rows = vim.tbl_filter(function(row) return (sides.shown(row)) end, review.rows)
+  local rows = panel.order(review.rows)
   local at = 0
   for n, row in ipairs(rows) do
     if review.row and row.path == review.row.path then at = n end
@@ -634,11 +640,27 @@ local function sync_keys()
   if there then keys.attach(buf, 'diff', DIFF_ACTIONS) else keys.detach() end
 end
 
+-- Writes the panel's lines again; below.
+local render
+
 -- What the keys of the panel do.
 local ACTIONS = {
   open = function(review)
     local row = review.items[vim.api.nvim_win_get_cursor(0)[1]]
     if not row then return end
+    -- A folder line opens every folder on it, or closes its last.
+    if row.folder then
+      local shut = false
+      for _, path in ipairs(row.chain) do
+        local key = panel.folder_key(row.section, path)
+        if review.closed[key] then shut = true end
+        review.closed[key] = nil
+      end
+      if not shut then
+        review.closed[panel.folder_key(row.section, row.folder)] = { section = row.section, folder = row.folder }
+      end
+      return render(review)
+    end
     local ok, err = M.show(review, row)
     if not ok then return say(err) end
     vim.api.nvim_set_current_win(review.new_win)
@@ -701,11 +723,17 @@ local function panel_shown(review)
     and vim.api.nvim_win_get_buf(review.panel_win) == review.panel_buf
 end
 
--- Writes the panel's lines again. The panel's cursor stays on the file it
--- was on, found by its path, also when lines above it came or went; it is
--- moved only when that file's line is another, and keeps its column, so a
--- sideways scroll stays. A file gone leaves it on its line number.
-local function render(review)
+-- What a line of the panel stands for, as one string: a file's path, or a
+-- folder line's section, path and name.
+local function item_key(item)
+  return item.folder and table.concat({ item.section, item.folder, item.name }, '\0') or item.path
+end
+
+-- Writes the panel's lines again. The panel's cursor stays on the file or
+-- folder it was on, also when lines above it came or went; it is moved only
+-- when that item's line is another, and keeps its column, so a sideways
+-- scroll stays. An item gone leaves it on its line number.
+function render(review)
   if not vim.api.nvim_buf_is_valid(review.panel_buf) then
     local ok, err = make_panel(review)
     if not ok then return say(err) end
@@ -723,8 +751,9 @@ local function render(review)
     vim.api.nvim_buf_set_extmark(review.panel_buf, MARKS, open - 1, 0, { line_hl_group = 'AgentReviewOpenFile' })
   end
   if not under then return end
-  for line, row in pairs(items) do
-    if row.path == under.path and line ~= at[1] then
+  local key = item_key(under)
+  for line, item in pairs(items) do
+    if item_key(item) == key and line ~= at[1] then
       vim.api.nvim_win_set_cursor(review.panel_win, { line, at[2] })
       return
     end
@@ -1131,6 +1160,12 @@ function M.show(review, row)
   if not ok then return nil, err end
   local moved = not review.row or review.row.path ~= row.path
   review.row = row
+  -- The folders that hold it open.
+  if moved then
+    for key, folder in pairs(review.closed) do
+      if folder.section == 'shown' and vim.startswith(row.path, folder.folder) then review.closed[key] = nil end
+    end
+  end
   if not review.opened[row.path] then
     review.opened[row.path] = true
     to_first_change(review)
@@ -1145,11 +1180,7 @@ function M.show(review, row)
 end
 
 -- The first row that can be shown; nil when there is none.
-local function first_shown(rows)
-  for _, row in ipairs(rows) do
-    if sides.shown(row) then return row end
-  end
-end
+local function first_shown(rows) return panel.order(rows)[1] end
 
 -- Asks git again for the changed files and shows the open one as it is now,
 -- or the first one when the open one has no changes any more. Returns true,
@@ -2118,7 +2149,7 @@ function M.open(top, dir, force, quiet, wait, at)
   if not rows then return nil, err end
   local review = {
     top = top, dir = dir, id = vim.fs.basename(dir), session = data, rows = rows,
-    keys = {}, items = {}, bufs = {}, olds = {}, opened = {}, threads = {}, places = {}, marks = {}, empty = {},
+    keys = {}, items = {}, closed = {}, bufs = {}, olds = {}, opened = {}, threads = {}, places = {}, marks = {}, empty = {},
     ns = marks.namespace(dir),
     -- Whether both sides wrap long lines: nil until the key or the setting
     -- says, so that nothing sets 'wrap' otherwise.

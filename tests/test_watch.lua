@@ -464,4 +464,18 @@ T['a reply leaves the panel\'s cursor on its file'] = function()
     { 'M c.lua', 2, 'a.lua' })
 end
 
+T['a closed folder stays closed when a reply comes in'] = function()
+  local top, dir = setup()
+  H.write(top .. '/d/e.lua', 'e = 1\n')
+  open(top)
+  child.lua('vim.api.nvim_set_current_win(wins().panel) vim.api.nvim_win_set_cursor(0, { 4, 0 })')
+  eq(child.lua('return vim.api.nvim_get_current_line()'), '▾ d/')
+  child.type_keys('<CR>')
+  eq(vim.list_slice(panel(), 4, 5), { '▸ d/', 'M a.lua  ↑1' })
+  H.write(top .. '/b.lua', 'b = 2\n')
+  answer(dir, 'C1', 'fixed', 'Changed b.lua.', { 'b.lua' })
+  wait_for('vim.tbl_contains(panel(), "M b.lua")')
+  eq(vim.list_slice(panel(), 4, 6)[1], '▸ d/')
+end
+
 return T

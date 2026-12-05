@@ -117,7 +117,7 @@ The file panel (`panel`):
 
 | Setting | Default | What it does |
 |---|---|---|
-| `keys.panel.open` | `<CR>` | Open the file under the cursor |
+| `keys.panel.open` | `<CR>` | Open a file, or toggle a folder |
 | `keys.panel.refresh` | `R` | Refresh the file list |
 | `keys.panel.send` | `S` | Send all drafts |
 | `keys.panel.finish` | `F` | Finish the review |
@@ -205,7 +205,7 @@ require('agent-review').setup({
     },
     -- The file panel.
     panel = {
-      open = '<CR>', -- Open the file under the cursor
+      open = '<CR>', -- Open a file, or toggle a folder
       refresh = 'R', -- Refresh the file list
       send = 'S', -- Send all drafts
       finish = 'F', -- Finish the review
@@ -255,10 +255,11 @@ opens, unless it is set already: set your own with `:highlight` or
    `nvim -c 'AgentReview open 20261127-101530 /path/to/project'`. When the
    agent runs in a terminal of your Neovim, the review opens there instead,
    unless `agent_terminal.open` is off.
-3. Neovim shows a tab with the changed files on the left (or the right, with
-   `panel_side`) and the old and new side of the selected file, in Neovim's
-   diff mode. A file opens at its first change; one you come back to is where
-   you left it. `<localleader>w` wraps long lines in both sides, or stops.
+3. Neovim shows a tab with the changed files, as a tree of folders, on the
+   left (or the right, with `panel_side`) and the old and new side of the
+   selected file, in Neovim's diff mode. A file opens at its first change; one
+   you come back to is where you left it. `<localleader>w` wraps long lines in
+   both sides, or stops.
 4. Put the cursor on a line, or select several, and press
    `<localleader>c` for a change request or `<localleader>q` for a question.
    Write the comment and save it with `<C-s>`: it is a draft.
@@ -342,6 +343,16 @@ independently.
   wording, adapted to a Neovim plugin. Its `CHANGELOG.md` is the source of
   this repository's changelog format: a heading per minor version with its
   dates and a paragraph, and a line per version under it.
+- **diffview.nvim** - <https://github.com/sindrets/diffview.nvim>
+  (GPL-3.0-or-later). A Neovim plugin that shows a git diff in a tab of its
+  own, with a file panel. Learned from its documentation: the file panel as
+  a tree of folders, with a folder that holds only one folder joined into
+  one line, folders that close and open, and the counts of a closed folder
+  shown on its line.
+- **nvim-tree.lua** - <https://github.com/nvim-tree/nvim-tree.lua>
+  (GPL-3.0-or-later). A file explorer for Neovim. Learned from its
+  documentation: a tree that follows the file shown, opening the folders
+  above it.
 - **git** - <https://git-scm.com/docs> (GPL-2.0). Its documentation of the
   `diff --raw`, `diff --numstat` and `ls-files` output formats, which
   `lua/agent_review/git.lua` parses; its test for a binary file, a NUL byte

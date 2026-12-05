@@ -99,16 +99,26 @@ update.
    - "Read-only: " and why, when the review cannot be written: it is
      finished, it was replaced by a newer review, or another Neovim has it
      open.
-   - One row per file: a letter, the path, and the file's threads counted
-     the same way. The letters: A added, M modified, D deleted, R renamed (the
-     row shows "old path → new path"). The counts: ✎ drafts, ↑ sent and
-     waiting for a reply, ✓ replied (fixed, answered, refused or
-     anchor-lost), ! lost (its lines cannot be found in the file any more).
-     A thread with a follow-up not yet sent counts as a draft.
-     "M lua/a.lua  ✎1 ✓2" is a modified file with one thread holding a
-     draft and two replied.
+   - The changed files as a tree of folders. A folder's row is ▾ (open) or
+     ▸ (closed) and its name; the folders and files in it are below it,
+     two spaces further in. A folder that holds one folder and no file is
+     joined with it on one row, such as "lua/agent_review/". In each
+     folder, its folders come first, then its files. `<CR>` on a folder's
+     row closes it, or opens it again; a closed folder shows the threads
+     of the files in it, counted as below, and is highlighted when it
+     holds the file shown. A closed folder stays closed while the rows
+     around it change. Next and previous file go through the files in
+     this order, and open the closed folders above the file they step to.
+   - Each file's row: a letter, the file's name, and its threads counted
+     the same way. The letters: A added, M modified, D deleted, R renamed
+     (the row shows "old name → new name", the old path in full when it
+     was in another folder). The counts: ✎ drafts, ↑ sent and waiting for
+     a reply, ✓ replied (fixed, answered, refused or anchor-lost), ! lost
+     (its lines cannot be found in the file any more). A thread with a
+     follow-up not yet sent counts as a draft. "M a.lua  ✎1 ✓2" is a
+     modified file with one thread holding a draft and two replied.
    - Under "Not shown", the files that cannot be shown side by side, such
-     as a binary file, with the reason.
+     as a binary file, with the reason, as a tree of their own.
    The row of the file shown in the sides is highlighted
    (|hl-AgentReviewOpenFile|). When another file is shown, the panel's
    cursor goes to its row, and a long list scrolls to it. Otherwise the
@@ -265,7 +275,7 @@ had, unless 'diffopt' holds `followwrap` (|agent-review.wrap|).
 
 The file panel (`panel`):
 
-    keys.panel.open          <CR>            Open the file under the cursor
+    keys.panel.open          <CR>            Open a file, or toggle a folder
     keys.panel.refresh       R               Refresh the file list
     keys.panel.send          S               Send all drafts
     keys.panel.finish        F               Finish the review
