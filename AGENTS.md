@@ -100,6 +100,10 @@ A proposed item says how it passed each.
   failed to load. Its output keeps its ANSI colour codes, also in a file: a
   grep for `FAIL` runs after `sed 's/\x1b\[[0-9;]*m//g'` (#4's first break
   run counted no failing case for any of its 11 breaks, 2026-12-02).
+- **`tests/test_adapters.lua` runs the installed `claude plugin validate`,**
+  so a Claude Code update can fail it with no change here: 2.1.336 added a
+  warning about the plugin's `bin/` folder, and the case has failed on every
+  run since (#30).
 - **A child Neovim answers requests while it waits in a plain `vim.wait`,**
   so a test can read its state halfway through a command that waits. Such a
   test waits for the command's effect, such as a message, not for a fixed
