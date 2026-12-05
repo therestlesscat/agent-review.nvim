@@ -274,6 +274,95 @@ T['the open file is marked in the panel'] = function()
   eq(marked(), { 'M b.lua' })
 end
 
+-- The panel's cursor line, and its first and last lines on screen.
+local function panel_view()
+  return child.lua([[return vim.api.nvim_win_call(wins().panel, function()
+    return { vim.fn.line('.'), vim.fn.line('w0'), vim.fn.line('w$') }
+  end)]])
+end
+
+-- Forty added files, f01.lua to f40.lua: file n is on line 3 + n of the panel.
+local MANY = {}
+for n = 1, 40 do MANY[('f%02d.lua'):format(n)] = 'new\n' end
+
+-- Opens MANY in a Neovim too low for the panel to show them all.
+local function opened_many()
+  child.o.lines = 24
+  child.g.maplocalleader = ','
+  return opened({}, MANY)
+end
+
+T['next file scrolls the panel to the file it opens'] = function()
+  local top = opened_many()
+  -- One press a request: the keys come to the new file's buffer after it is shown.
+  for n = 2, 31 do
+    child.type_keys(',]')
+    eq(look('new').name, ('%s/f%02d.lua'):format(top, n))
+  end
+  local at, first, last = unpack(panel_view())
+  eq({ at, first <= at and at <= last }, { 34, true })
+end
+
+T['previous file scrolls the panel back to the file it opens'] = function()
+  local top = opened_many()
+  press('f40.lua', '<CR>')
+  eq(panel_view()[1], 43)
+  for _ = 39, 10, -1 do child.type_keys(',[') end
+  eq(look('new').name, top .. '/f10.lua')
+  local at, first, last = unpack(panel_view())
+  eq({ at, first <= at and at <= last }, { 13, true })
+end
+
+local ABC = { ['a.lua'] = 'a\n', ['b.lua'] = 'b\n', ['c.lua'] = 'c\n', ['d.lua'] = 'd\n' }
+
+T['the panel\'s cursor stays on its file when a file comes in above it'] = function()
+  local top = opened(ABC, { ['a.lua'] = 'A\n', ['c.lua'] = 'C\n' })
+  go('panel')
+  child.fn.cursor(5, 3)
+  eq(child.fn.getline('.'), 'M c.lua')
+  H.write(top .. '/b.lua', 'B\n')
+  child.cmd('AgentReview refresh')
+  eq({ child.fn.getline('.'), child.fn.col('.'), look('new').name }, { 'M c.lua', 3, top .. '/a.lua' })
+end
+
+T['guard: a draw that keeps the open file leaves the panel\'s cursor where it is'] = function()
+  local top = opened(TWO, TWO_AFTER)
+  go('panel')
+  child.fn.cursor(5, 3)
+  child.cmd('AgentReview refresh')
+  eq({ child.fn.line('.'), child.fn.col('.'), look('new').name }, { 5, 3, top .. '/a.lua' })
+end
+
+T['guard: the panel\'s cursor keeps its line when its file is gone'] = function()
+  local top = opened(ABC, { ['a.lua'] = 'A\n', ['b.lua'] = 'B\n', ['c.lua'] = 'C\n', ['d.lua'] = 'D\n' })
+  go('panel')
+  child.fn.cursor(6, 1)
+  H.write(top .. '/c.lua', 'c\n')
+  child.cmd('AgentReview refresh')
+  eq({ child.fn.line('.'), child.fn.getline('.') }, { 6, 'M d.lua' })
+end
+
+T['guard: a draw keeps the panel scrolled sideways'] = function()
+  local long = ('long_'):rep(12) .. '.lua'
+  opened({ [long] = 'a\n' }, { [long] = 'A\n' })
+  go('panel')
+  child.fn.cursor(4, 1)
+  child.type_keys('10zl')
+  eq(child.fn.winsaveview().leftcol, 10)
+  child.cmd('AgentReview refresh')
+  eq(child.fn.winsaveview().leftcol, 10)
+end
+
+T['a refresh while the panel\'s window holds another buffer follows the file it opens'] = function()
+  local top = opened(ABC, { ['a.lua'] = 'A\n', ['b.lua'] = 'B\n', ['c.lua'] = 'C\n' })
+  go('panel')
+  child.fn.cursor(6, 1)
+  child.cmd('enew')
+  H.write(top .. '/a.lua', 'a\n')
+  child.cmd('AgentReview refresh')
+  eq({ look('panel').lines[4], panel_view()[1], look('new').name }, { 'M b.lua', 4, top .. '/b.lua' })
+end
+
 T['the sides scroll together'] = function()
   local lines = {}
   for n = 1, 200 do lines[n] = 'line ' .. n end

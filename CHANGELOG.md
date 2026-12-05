@@ -4,10 +4,11 @@ Every version of agent-review, newest first. Before the first release, a version
 
 ## 0.1 - The first version
 
-*27 November - 3 December 2026*
+*27 November - 5 December 2026*
 
 Review what Claude Code or Codex changed, side by side in Neovim, and have the agent answer each comment: change the code, or reply. Not released yet: each line below is a development version.
 
+- **0.1.0-dev.22** - The file panel follows the file shown: when another file is shown, by the next or previous file key, `<CR>`, or a refresh that takes the open file off the list, the panel's cursor goes to its row, and a list longer than the panel scrolls to it. Before, the cursor was put there only when the review opened, and the highlighted row could be off screen. A redraw of the panel, such as after a reply or a refresh, keeps the cursor on the row of the same file, where before it kept its line number (#3).
 - **0.1.0-dev.21** - A new setting, `final_comment`: set to `false`, Finish no longer opens the final comment window; once the drafts question, if drafts are left, is answered, the review is finished at once, with no final comment, as when the window is saved empty. So does Finish at the close and quit questions. The default, `true`, opens the window as before (#29).
 - **0.1.0-dev.20** - A new setting, `panel_side`: set to `'right'`, a review's tab has the old side, the new side, then the file panel, from left to right; the panel keeps its width, `panel_width`. The default, `'left'`, puts the panel first, as before (#28).
 - **0.1.0-dev.19** - A new setting, `agent_terminal = { open = false }`, the first of a group for an agent that runs in a terminal inside Neovim: set so, `agent-review start` run there no longer opens the review in that Neovim by itself, in a new tab; it prints the `OPEN` line, as for an agent outside Neovim, and that Neovim shows nothing. The default, `true`, opens it as before (#27).

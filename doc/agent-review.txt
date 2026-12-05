@@ -110,7 +110,10 @@ update.
    - Under "Not shown", the files that cannot be shown side by side, such
      as a binary file, with the reason.
    The row of the file shown in the sides is highlighted
-   (|hl-AgentReviewOpenFile|).
+   (|hl-AgentReviewOpenFile|). When another file is shown, the panel's
+   cursor goes to its row, and a long list scrolls to it. Otherwise the
+   cursor stays on the row it is on, also when rows above it come or go;
+   when that file is no longer in the list, it keeps its line.
 
 4. Put the cursor on a line of the new or the old side, or select several
    lines, and press `<localleader>c` for a change request or

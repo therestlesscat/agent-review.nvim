@@ -450,4 +450,18 @@ T['guard: a working-tree review does not watch the index'] = function()
   eq(child.lua_get('_G.asked'), 0)
 end
 
+T['a reply leaves the panel\'s cursor on its file'] = function()
+  local top, dir = setup()
+  H.write(top .. '/c.lua', 'c = 2\n')
+  open(top)
+  child.lua('vim.api.nvim_set_current_win(wins().panel) vim.api.nvim_win_set_cursor(0, { 5, 2 })')
+  eq(child.lua('return vim.api.nvim_get_current_line()'), 'M c.lua')
+  -- A file comes in above the cursor, named by the reply.
+  H.write(top .. '/b.lua', 'b = 2\n')
+  answer(dir, 'C1', 'fixed', 'Changed b.lua.', { 'b.lua' })
+  wait_for('vim.tbl_contains(panel(), "M b.lua")')
+  eq(child.lua('return { vim.api.nvim_get_current_line(), vim.api.nvim_win_get_cursor(0)[2], review().row.path }'),
+    { 'M c.lua', 2, 'a.lua' })
+end
+
 return T

@@ -694,18 +694,48 @@ local function put_panel(review)
   end
 end
 
--- Writes the panel's lines again.
+-- Whether the panel's window is there and shows the panel: after the tab
+-- closed, or with another buffer put in it, its cursor is not the panel's.
+local function panel_shown(review)
+  return review.panel_win ~= nil and vim.api.nvim_win_is_valid(review.panel_win)
+    and vim.api.nvim_win_get_buf(review.panel_win) == review.panel_buf
+end
+
+-- Writes the panel's lines again. The panel's cursor stays on the file it
+-- was on, found by its path, also when lines above it came or went; it is
+-- moved only when that file's line is another, and keeps its column, so a
+-- sideways scroll stays. A file gone leaves it on its line number.
 local function render(review)
   if not vim.api.nvim_buf_is_valid(review.panel_buf) then
     local ok, err = make_panel(review)
     if not ok then return say(err) end
   end
+  local at, under
+  if panel_shown(review) then
+    at = vim.api.nvim_win_get_cursor(review.panel_win)
+    under = review.items and review.items[at[1]]
+  end
   local lines, items, open = panel.lines(review)
-  review.items = items
+  review.items, review.open_line = items, open
   set_lines(review.panel_buf, lines)
   vim.api.nvim_buf_clear_namespace(review.panel_buf, MARKS, 0, -1)
   if open then
     vim.api.nvim_buf_set_extmark(review.panel_buf, MARKS, open - 1, 0, { line_hl_group = 'AgentReviewOpenFile' })
+  end
+  if not under then return end
+  for line, row in pairs(items) do
+    if row.path == under.path and line ~= at[1] then
+      vim.api.nvim_win_set_cursor(review.panel_win, { line, at[2] })
+      return
+    end
+  end
+end
+
+-- Puts the panel's cursor on the line of the open file, which scrolls the
+-- panel to it. Not while the panel's window shows something else.
+local function follow(review)
+  if review.open_line and panel_shown(review) then
+    vim.api.nvim_win_set_cursor(review.panel_win, { review.open_line, 0 })
   end
 end
 
@@ -1099,6 +1129,7 @@ function M.show(review, row)
   local ok
   ok, err = put(review, old_buf, old.label, new_buf, new.label)
   if not ok then return nil, err end
+  local moved = not review.row or review.row.path ~= row.path
   review.row = row
   if not review.opened[row.path] then
     review.opened[row.path] = true
@@ -1109,6 +1140,7 @@ function M.show(review, row)
   review.empty = { old = old.kind == 'empty' and old.label or nil, new = new.kind == 'empty' and new.label or nil }
   draw(review)
   render(review)
+  if moved then follow(review) end
   return true
 end
 
@@ -1132,6 +1164,7 @@ function M.refresh(review)
   for _, now in ipairs(rows) do
     if review.row and now.path == review.row.path and sides.shown(now) then row = now end
   end
+  local before = review.row and review.row.path
   local ok
   if row then
     ok, err = M.show(review, row)
@@ -1140,6 +1173,8 @@ function M.refresh(review)
   end
   render(review)
   put_panel(review)
+  -- The panel's window may have held another buffer while the file was shown.
+  if review.row and review.row.path ~= before then follow(review) end
   if not ok then return nil, err end
   vim.cmd('checktime ' .. vim.api.nvim_win_get_buf(review.new_win))
   return true
@@ -2125,8 +2160,6 @@ function M.open(top, dir, force, quiet, wait, at)
   end
   if ok and row then ok, err = M.show(review, row) end
   pcall(vim.api.nvim_buf_delete, empty, {})
-  local _, _, line = panel.lines(review)
-  if line then vim.api.nvim_win_set_cursor(review.panel_win, { line, 0 }) end
   vim.api.nvim_set_current_win(review.new_win)
   review.notice = M.version_notice(data)
   if review.notice and not quiet then vim.notify('agent-review: ' .. review.notice, vim.log.levels.WARN) end
