@@ -47,6 +47,13 @@ A proposed item says how it passed each.
   `pgrep -f` for what it left matches the shell running the `pgrep`, whose
   command line holds the same words: the pattern names the process too, as
   `nvim.*<folder>`.
+- **Text that tells the agent or a user what the agent may do states the
+  principle and who acts, with no examples and no steps for each case.** In
+  #16's review the owner dropped "such as a commit or deleting a file" and
+  the steps for a permission prompt and a refusal: examples narrow the scope
+  and lead to assumptions, and what the agent's settings do not allow is
+  left to the agent. A sentence with no one acting in it, "your yes is given
+  in the agent's terminal", read as the agent giving the yes.
 - **An error message of the tool is read by the agent, which may do what it
   says.** It is written to be safe when followed to the letter. One said to
   delete a folder that also held the user's own comments.
@@ -108,7 +115,9 @@ A proposed item says how it passed each.
 - **`tests/test_adapters.lua` runs the installed `claude plugin validate`,**
   so a Claude Code update can fail it with no change here: 2.1.336 added a
   warning about the plugin's `bin/` folder, and the case has failed on every
-  run since (#30).
+  run since (#30). With 2.1.337, under the whole suite it exits 124 instead:
+  `claude plugin validate` runs past the 10 seconds of `H.run`
+  (`tests/helpers.lua:57`); run alone, it fails on the warning (2026-12-06).
 - **A child Neovim answers requests while it waits in a plain `vim.wait`,**
   so a test can read its state halfway through a command that waits. Such a
   test waits for the command's effect, such as a message, not for a fixed
