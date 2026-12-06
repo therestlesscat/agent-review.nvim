@@ -122,7 +122,12 @@ A proposed item says how it passed each.
 - **To run keys with nothing scheduled running between them, a test uses a
   macro (`@q`).** `nvim_input` hands the keys over in turn, and callbacks put
   off with `vim.schedule` run between them, so a bug that needs them to wait
-  does not show.
+  does not show. The other way round, the diff keys reach a newly shown
+  file's buffer through such a callback (`sync_keys` from `BufEnter`): a test
+  that presses next file several times presses once per `child.type_keys`
+  call. Several presses inside one `child.lua` call step once, on the old
+  code and the new alike, and the test passes without stepping (#3 plan
+  review, 2026-12-05).
 - **Two reviews of different repositories opened in one test case can
   clash.** A review's buffer names hold its session id
   (`agent-review://<id>/files`), which is its start time to the second, and
@@ -193,6 +198,15 @@ A proposed item says how it passed each.
   flag cannot be reset between the change and an `:x` on the same command
   line: `:s/a/b/ | x` writes the buffer (measured on 0.10.0 and 0.12.5,
   2026-12-01). The final comment window's `:x` is left saving in that case.
+- **Replacing every line of a buffer with `nvim_buf_set_lines` keeps each
+  window's cursor line and top line, and a manual fold stays on its line
+  numbers. `nvim_win_set_cursor` on a window that is not current scrolls it
+  at once** (measured on 0.10.0 and 0.12.5, #3, 2026-12-05).
+- **A tmux capture shows tmux's own cells, not how the terminal's font draws
+  a character.** tmux 3.4 gives a Nerd Fonts 3 icon from U+F0000 up
+  (U+F00BA, nvim-web-devicons' icon of `README.md`) two cells where Neovim
+  counts one. How icons look is a step for the owner in their own terminal
+  (#3, 2026-12-05).
 - **Leave nothing running.** Kill any server, watcher, headless Neovim or
   background job you start, in the turn you use it.
 
@@ -202,5 +216,10 @@ A proposed item says how it passed each.
   listed under "References" at the bottom of the README.** The entry says
   what the source is, what was learned from it, its link and its license.
   It is added in the same change that uses what was learned.
+- **A References entry's license is read from the project's own LICENSE
+  file** (`gh.exe api repos/<owner>/<repo>/license`; its text when `spdx_id`
+  is `NOASSERTION`), never from memory. #3's entries for diffview.nvim and
+  nvim-tree.lua said MIT; both are GPL-3.0-or-later. Nerd Fonts' fonts are
+  OFL-1.1, and only its scripts are MIT (2026-12-05).
 - **Code is never copied from another project.** This includes small
   snippets. Ideas and behaviour are studied, and the code is written fresh.
