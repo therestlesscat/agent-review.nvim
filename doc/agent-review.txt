@@ -81,8 +81,9 @@ update.
 
 2. The agent gives you a line to run, such as >
     nvim -c 'AgentReview open 20261127-101530 /path/to/project'
-<   When the agent runs in a terminal of your Neovim, unless
-   |agent-review.agent_terminal.open| is off, the review opens there
+<   or, in a Neovim already open in a folder of the repository,
+   `:AgentReview open`. When the agent runs in a terminal of your Neovim,
+   unless |agent-review.agent_terminal.open| is off, the review opens there
    instead, in a tab of its own, and a message names the tab.
 
 3. Neovim shows a tab with three windows: the file panel on the left (or

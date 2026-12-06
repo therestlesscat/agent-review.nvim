@@ -41,18 +41,21 @@ of this step.
   unreadable review, and their drafts can no longer be sent. A review that
   cannot be read is named on standard error: say so in the question. When
   several reviews are open, each has a block of its own: name each, and ask
-  which to continue. Never choose for the user. To
-  continue, give them its `OPEN` line as in step 3, and wait with its `NEXT`
-  line. To replace, run `agent-review start --replace` with the tool of step 1
-  and the same options.
+  which to continue. Never choose for the user. To continue, give them its
+  `OPEN` line as in step 3; when several reviews are open, give only that
+  `OPEN` line, as `:AgentReview open` opens the newest review, which may be
+  another. Then wait with its `NEXT` line. To replace, run
+  `agent-review start --replace` with the tool of step 1 and the same options.
 - Exit 1: show the user the error. If it names a review that cannot be read,
   ask the user whether to replace it, as the message says. Delete nothing.
 
 ## 3. Give the user the review
 
 Give the user the `OPEN` line exactly as printed, as a command for them to run
-in a terminal. If the tool printed `OPENED` instead, the review opened in the
-user's own Neovim: say so.
+in a terminal. Then give them the other way, as a choice, not a second step:
+or, in a Neovim already open in a folder of the repository under review,
+`:AgentReview open` opens it. If the tool printed `OPENED` instead, the review
+opened in the user's own Neovim: say so.
 
 Never run the `OPEN` line yourself. It starts a Neovim you cannot see, which
 takes the review, and the user's own Neovim then opens it read-only.

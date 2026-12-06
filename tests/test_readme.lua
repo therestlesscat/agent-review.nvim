@@ -1,9 +1,10 @@
 -- The README's configuration and the changelog: that the README shows every
 -- setting at its default, every key with its default and what it does, and
 -- every highlight group with its link, as the code has them; that its
--- lazy.nvim spec names the module setup() is in; and that the changelog's
--- newest line is the version. All are read from the code, so one added later
--- cannot be left out.
+-- lazy.nvim spec names the module setup() is in; that step 2 of a review,
+-- step by step, gives both ways to open the review; and that the
+-- changelog's newest line is the version. All are read from the code, so one
+-- added later cannot be left out.
 local H = dofile('tests/helpers.lua')
 local eq = MiniTest.expect.equality
 
@@ -199,6 +200,14 @@ T['the README\'s lazy.nvim spec names the module setup() is in'] = function()
   local spec = run('return ' .. block('With lazy.nvim:'), {})
   eq(spec.main, 'agent-review')
   eq(type(require(spec.main).setup), 'function')
+end
+
+T['step 2 of a review, step by step, gives :AgentReview open as the other way'] = function()
+  local text = H.read(README)
+  local from = assert(text:find('### A review, step by step', 1, true))
+  local two = assert(text:find('\n2%. ', from))
+  local three = assert(text:find('\n3%. ', two))
+  eq(text:sub(two, three):find('`:AgentReview open`', 1, true) ~= nil, true)
 end
 
 return T

@@ -286,9 +286,10 @@ opens, unless it is set already: set your own with `:highlight` or
    `$agent-review:review` in Codex, for the working tree; add `--staged` for
    the staged changes only, or `--base main` for a whole branch.
 2. The agent gives you a line to run, such as
-   `nvim -c 'AgentReview open 20261127-101530 /path/to/project'`. When the
-   agent runs in a terminal of your Neovim, the review opens there instead,
-   unless `agent_terminal.open` is off.
+   `nvim -c 'AgentReview open 20261127-101530 /path/to/project'`, or, in a
+   Neovim already open in a folder of the repository, `:AgentReview open`.
+   When the agent runs in a terminal of your Neovim, the review opens there
+   instead, unless `agent_terminal.open` is off.
 3. Neovim shows a tab with the changed files, as a tree of folders, on the
    left (or the right, with `panel_side`) and the old and new side of the
    selected file, in Neovim's diff mode. A file opens at its first change; one

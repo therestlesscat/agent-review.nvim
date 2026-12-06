@@ -1,5 +1,6 @@
 -- The agent's side: the Claude Code plugin files, the skill both agents
--- read, and Codex's policy file. Each is checked against the tool it drives.
+-- read, and Codex's policy file. Each is checked against the tool it drives,
+-- and the skill for the two ways it gives the user to open a review.
 local H = dofile('tests/helpers.lua')
 local eq = MiniTest.expect.equality
 
@@ -201,6 +202,29 @@ T['every keyword the skill acts on is one the tool prints'] = function()
   for span in skill:gmatch('`([^`\n]+)`') do
     if span:match('^%u') then eq({ span, known[span] }, { span, true }) end
   end
+end
+
+-- The text of the skill's step `n`, from its heading to the next one, with
+-- each run of white space one space, or as it is when `raw` is set.
+local function step(skill, n, raw)
+  local from = skill:find('\n## ' .. n .. '%. ')
+  if not from then error(('the skill has no step %d'):format(n), 2) end
+  local to = skill:find('\n## ', from + 1) or #skill + 1
+  local text = skill:sub(from, to - 1)
+  return raw and text or (text:gsub('%s+', ' '))
+end
+
+T['the skill gives :AgentReview open as the other way to open a review'] = function()
+  local skill = H.read(SKILL)
+  -- One span, so the command with no id: in a Neovim open in the repository
+  -- it opens the newest review, which start has just made.
+  eq(step(skill, 3):find('`:AgentReview open` opens it', 1, true) ~= nil, true)
+  -- On one line: the scans of the skill's code spans read a span only within
+  -- a line, and one broken across lines pairs the wrong backticks after it.
+  eq(step(skill, 3, true):find('`:AgentReview open`', 1, true) ~= nil, true)
+  -- With several reviews open, the newest may be another than the one the
+  -- user continues.
+  eq(step(skill, 2):find('when several reviews are open, give only that `OPEN` line', 1, true) ~= nil, true)
 end
 
 return T

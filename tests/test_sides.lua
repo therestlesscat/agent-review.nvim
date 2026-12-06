@@ -229,13 +229,19 @@ T['a file that went away since it was listed'] = function()
 end
 
 T['a file that cannot be looked at is an error, not one that is gone'] = function()
+  -- Registered before the repository's own removal, so it runs first: a
+  -- folder left closed could not be removed.
+  local closed
+  MiniTest.finally(function()
+    if closed then vim.fn.setfperm(closed, 'rwxr-xr-x') end
+  end)
   local top = H.repo()
   H.write(top .. '/sub/a.txt', 'one\n')
   H.commit_all(top)
   H.write(top .. '/sub/a.txt', 'two\n')
   local data, rows = session(top, 'worktree')
-  vim.fn.setfperm(top .. '/sub', '---------')
-  MiniTest.finally(function() vim.fn.setfperm(top .. '/sub', 'rwxr-xr-x') end)
+  closed = top .. '/sub'
+  vim.fn.setfperm(closed, '---------')
   local side, err = S().new(top, data, rows['sub/a.txt'])
   eq({ side, vim.startswith(err, 'EACCES') }, { nil, true })
 end
