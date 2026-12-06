@@ -212,6 +212,22 @@ A proposed item says how it passed each.
   (U+F00BA, nvim-web-devicons' icon of `README.md`) two cells where Neovim
   counts one. How icons look is a step for the owner in their own terminal
   (#3, 2026-12-05).
+- **A key mapped in Normal mode also answers Insert mode's `<C-o>`, and one
+  in Visual mode a selection made with `<C-o>v`.** A mapping that opens a
+  window from either leaves Neovim to go back to Insert mode inside it
+  (`mode(1)` is `i`), where a typed key gives `E21`. A check of `mode(1)`
+  for `ni` catches the first and misses the second, which reads `v`; #32's
+  help key runs `stopinsert` before every window it opens (0.10.0 and
+  0.12.5, 2026-12-05). Opening a float from a Visual-mode mapping ends
+  Visual mode by itself: `'<` and `'>` keep the selection, and closing the
+  float returns to the window it was opened from.
+- **A float that would run past the screen's right edge is drawn further
+  left, but `nvim_win_get_position` reports the column off the screen:**
+  115 at 80 columns, for the help window over the new side (0.10.0 and
+  0.12.5, 2026-12-05). A test that checks a float is on screen reads
+  `child.get_screenshot()`. A Lua pattern on its box characters matches
+  bytes, so `'─+'` repeats only the last byte of `─`: use `find(s, 1,
+  true)` and `vim.endswith`.
 - **Claude Code's copy of the plugin, the skill with it, comes from the `rc`
   branch on GitHub, not from the working copy.** A change to the skill
   reaches an agent only once it is pushed and the plugin updated, and a
