@@ -42,7 +42,7 @@ local function get(name) return child.lua('return require("agent_review.config")
 
 local DIFF = {
   change = { ',c nx' }, question = { ',q nx' }, thread = { ',t n' }, next_comment = { ',n n' },
-  prev_comment = { ',p n' }, next_file = { ',] n' }, prev_file = { ',[ n' }, send = { ',s n' },
+  prev_comment = { ',p n' }, next_file = { ',] n', '<Tab> n' }, prev_file = { ',[ n', '<S-Tab> n' }, send = { ',s n' },
   finish = { ',f n' }, wrap = { ',w n' },
 }
 local INPUT = { save = { '<C-S> ni' }, toggle_kind = { '<Tab> n' }, cancel = { 'q n' } }
@@ -58,8 +58,8 @@ end
 T['without setup the defaults apply'] = function()
   eq(keys('diff'), DIFF)
   eq(keys('panel'), {
-    open = { '<CR> n' }, refresh = { 'R n' }, send = { 'S n' }, finish = { 'F n' }, close = { 'q n' },
-    help = { '? n' },
+    open = { '<CR> n' }, refresh = { 'R n' }, next_file = { '<Tab> n' }, prev_file = { '<S-Tab> n' }, send = { 'S n' },
+    finish = { 'F n' }, close = { 'q n' }, help = { '? n' },
   })
   eq(keys('input'), INPUT)
   eq(keys('thread'), { reply = { 'r n' }, edit = { 'e n' }, delete = { 'd n' }, close = { 'q n' } })
@@ -318,6 +318,12 @@ T['final_comment is true or false'] = function()
       { value, { 'agent-review: final_comment must be true or false' } })
     eq(get('final_comment'), true)
   end
+end
+
+T['a key set for next or previous file takes the place of both defaults'] = function()
+  eq(setup('{ keys = { diff = { next_file = "X" }, panel = { prev_file = { "Y", "Z" } } } }'), {})
+  eq({ keys('diff').next_file, keys('diff').prev_file }, { { 'X n' }, { ',[ n', '<S-Tab> n' } })
+  eq({ keys('panel').next_file, keys('panel').prev_file }, { { '<Tab> n' }, { 'Y n', 'Z n' } })
 end
 
 T['panel_icons is true or false'] = function()

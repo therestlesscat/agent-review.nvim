@@ -116,7 +116,7 @@ its own until its tab is closed and it is opened again.
 
 The old and the new side, the review's two editor windows (`diff`). These
 keys work only there: in the file panel, move to a file and press its open
-key.
+key, or press its own keys for the next or previous file.
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -125,11 +125,17 @@ key.
 | `keys.diff.thread` | `<localleader>t` | Open the thread under the cursor |
 | `keys.diff.next_comment` | `<localleader>n` | Next comment in this file |
 | `keys.diff.prev_comment` | `<localleader>p` | Previous comment in this file |
-| `keys.diff.next_file` | `<localleader>]` | Next file |
-| `keys.diff.prev_file` | `<localleader>[` | Previous file |
+| `keys.diff.next_file` | `<localleader>]`, `<Tab>` | Next file |
+| `keys.diff.prev_file` | `<localleader>[`, `<S-Tab>` | Previous file |
 | `keys.diff.send` | `<localleader>s` | Send all drafts |
 | `keys.diff.finish` | `<localleader>f` | Finish the review |
 | `keys.diff.wrap` | `<localleader>w` | Turn line wrapping on or off in both sides |
+
+A count before next or previous file moves that many files, in the sides
+and in the file panel (`3<Tab>`), and stops at the last or the first. In
+most terminals `<Tab>` is the same key as `<C-i>`, so in the sides `<C-i>`,
+forward in the jump list, shows the next file instead; to keep `<C-i>`, set
+`keys.diff.next_file = '<localleader>]'`.
 
 The file panel (`panel`):
 
@@ -137,6 +143,8 @@ The file panel (`panel`):
 |---|---|---|
 | `keys.panel.open` | `<CR>` | Open a file, or toggle a folder |
 | `keys.panel.refresh` | `R` | Refresh the file list |
+| `keys.panel.next_file` | `<Tab>` | Next file |
+| `keys.panel.prev_file` | `<S-Tab>` | Previous file |
 | `keys.panel.send` | `S` | Send all drafts |
 | `keys.panel.finish` | `F` | Finish the review |
 | `keys.panel.close` | `q` | Close the review tab |
@@ -220,8 +228,8 @@ require('agent-review').setup({
       thread = '<localleader>t', -- Open the thread under the cursor
       next_comment = '<localleader>n', -- Next comment in this file
       prev_comment = '<localleader>p', -- Previous comment in this file
-      next_file = '<localleader>]', -- Next file
-      prev_file = '<localleader>[', -- Previous file
+      next_file = { '<localleader>]', '<Tab>' }, -- Next file
+      prev_file = { '<localleader>[', '<S-Tab>' }, -- Previous file
       send = '<localleader>s', -- Send all drafts
       finish = '<localleader>f', -- Finish the review
       wrap = '<localleader>w', -- Turn line wrapping on or off in both sides
@@ -230,6 +238,8 @@ require('agent-review').setup({
     panel = {
       open = '<CR>', -- Open a file, or toggle a folder
       refresh = 'R', -- Refresh the file list
+      next_file = '<Tab>', -- Next file
+      prev_file = '<S-Tab>', -- Previous file
       send = 'S', -- Send all drafts
       finish = 'F', -- Finish the review
       close = 'q', -- Close the review tab
@@ -371,8 +381,9 @@ independently.
   (GPL-3.0-or-later). A Neovim plugin that shows a git diff in a tab of its
   own, with a file panel. Learned from its documentation: the file panel as
   a tree of folders, with a folder that holds only one folder joined into
-  one line, folders that close and open, and the counts of a closed folder
-  shown on its line.
+  one line, folders that close and open, the counts of a closed folder
+  shown on its line, and `<Tab>` and `<S-Tab>` for the next and previous
+  file.
 - **nvim-tree.lua** - <https://github.com/nvim-tree/nvim-tree.lua>
   (GPL-3.0-or-later). A file explorer for Neovim. Learned from its
   documentation: a tree that follows the file shown, opening the folders

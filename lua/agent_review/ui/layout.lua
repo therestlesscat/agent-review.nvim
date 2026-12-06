@@ -564,6 +564,7 @@ end
 
 -- Shows the file `by` rows on from the open one, among those that can be
 -- shown, in the order the panel draws them. The cursor stays on its side.
+-- A count that goes past the last or the first file stops there.
 local function step(review, by)
   if not review then return end
   local rows = panel.order(review.rows)
@@ -571,7 +572,10 @@ local function step(review, by)
   for n, row in ipairs(rows) do
     if review.row and row.path == review.row.path then at = n end
   end
-  local row = rows[at + by]
+  local to = at + by
+  if by > 1 and to > #rows and at < #rows then to = #rows end
+  if by < -1 and to < 1 and at > 1 then to = 1 end
+  local row = rows[to]
   if not row then return say(('this is the %s file'):format(by > 0 and 'last' or 'first')) end
   local ok, err = M.show(review, row)
   if not ok then say(err) end
@@ -608,8 +612,9 @@ local DIFF_ACTIONS = {
   change = function() write_comment('change') end,
   question = function() write_comment('question') end,
   thread = function() show_thread() end,
-  next_file = function() step(M.current(), 1) end,
-  prev_file = function() step(M.current(), -1) end,
+  -- A count before the key moves that many files.
+  next_file = function() step(M.current(), vim.v.count1) end,
+  prev_file = function() step(M.current(), -vim.v.count1) end,
   next_comment = function() step_mark(1) end,
   prev_comment = function() step_mark(-1) end,
   send = function()
@@ -673,6 +678,8 @@ local ACTIONS = {
     local ok, err = M.refresh(review)
     if not ok then say(err) end
   end,
+  next_file = function(review) step(review, vim.v.count1) end,
+  prev_file = function(review) step(review, -vim.v.count1) end,
   close = function(review) M.close(review) end,
   send = function(review) M.send(review) end,
   finish = function(review) M.finish(review) end,

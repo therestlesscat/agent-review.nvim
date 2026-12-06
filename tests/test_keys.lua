@@ -66,7 +66,9 @@ local function name_in(name)
   return child.lua('return vim.fs.basename(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(wins()[...])))', { name })
 end
 
-local DIFF = { 'n ,[', 'n ,]', 'n ,c', 'n ,f', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'x ,c', 'x ,q' }
+local DIFF = {
+  'n ,[', 'n ,]', 'n ,c', 'n ,f', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'n <S-Tab>', 'n <Tab>', 'x ,c', 'x ,q',
+}
 
 T['the keys are in the diff window the cursor is in, and nowhere else'] = function()
   open()
@@ -212,13 +214,14 @@ T['a change of the local leader while a key is mapped leaves neither key behind'
   open()
   child.g.maplocalleader = ';'
   go('old')
-  eq({ mapped('new'), mapped('old') }, { {}, { 'n ;[', 'n ;]', 'n ;c', 'n ;f', 'n ;n', 'n ;p', 'n ;q', 'n ;s', 'n ;t', 'n ;w', 'x ;c', 'x ;q' } })
+  eq({ mapped('new'), mapped('old') },
+    { {}, { 'n ;[', 'n ;]', 'n ;c', 'n ;f', 'n ;n', 'n ;p', 'n ;q', 'n ;s', 'n ;t', 'n ;w', 'n <S-Tab>', 'n <Tab>', 'x ;c', 'x ;q' } })
 end
 
 T['a list of keys maps each, and a key that cannot be mapped is told of once'] = function()
   setup('{ keys = { diff = { next_file = { "Z", ("x"):rep(80), "Y" } } } }')
   open()
-  eq(mapped('new'), { 'n ,[', 'n ,c', 'n ,f', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'n Y', 'n Z', 'x ,c', 'x ,q' })
+  eq(mapped('new'), { 'n ,[', 'n ,c', 'n ,f', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'n <S-Tab>', 'n Y', 'n Z', 'x ,c', 'x ,q' })
   local said = notes()
   eq({ #said, vim.startswith(said[1], 'agent-review: keys.diff.next_file: ') }, { 1, true })
   go('old')
@@ -263,7 +266,7 @@ T['guard: the mapping of the user in another mode stays while the key is mapped'
   child.lua([[vim.keymap.set('x', 'K', 'y', { buffer = true })]])
   setup('{ keys = { diff = { next_file = "K" } } }')
   open()
-  eq(mapped('new'), { 'n ,[', 'n ,c', 'n ,f', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'n K', 'x ,c', 'x ,q', 'x K' })
+  eq(mapped('new'), { 'n ,[', 'n ,c', 'n ,f', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'n <S-Tab>', 'n K', 'x ,c', 'x ,q', 'x K' })
   go('panel')
   eq(mapped('new'), { 'x K' })
 end
@@ -285,7 +288,8 @@ T['a file that is wiped out unseen while it has the keys'] = function()
   open()
   child.cmd('noautocmd edit other.txt | noautocmd bwipeout! a.txt')
   go('old')
-  eq({ mapped('old'), child.v.errmsg, notes() }, { { 'n ,[', 'n ,c', 'n ,f', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'n K', 'x ,c', 'x ,q' }, '', {} })
+  eq({ mapped('old'), child.v.errmsg, notes() },
+    { { 'n ,[', 'n ,c', 'n ,f', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'n <S-Tab>', 'n K', 'x ,c', 'x ,q' }, '', {} })
 end
 
 T['a mapping of the user in visual mode comes back, and one buffer has the keys'] = function()
@@ -426,24 +430,28 @@ T['? lists the keys that are mapped'] = function()
   child.type_keys('?')
   eq(help(), { {
     'File panel',
-    '  <CR>  Open a file, or toggle a folder',
-    '  R     Refresh the file list',
-    '  S     Send all drafts',
-    '  F     Finish the review',
-    '  q     Close the review tab',
-    '  ?     Show these keys',
+    '  <CR>     Open a file, or toggle a folder',
+    '  R        Refresh the file list',
+    '  <Tab>    Next file',
+    '  <S-Tab>  Previous file',
+    '  S        Send all drafts',
+    '  F        Finish the review',
+    '  q        Close the review tab',
+    '  ?        Show these keys',
     '',
     'Old and new side',
-    '  ,c    New change request',
-    '  ,q    New question',
-    '  ,t    Open the thread under the cursor',
-    '  ,n    Next comment in this file',
-    '  ,p    Previous comment in this file',
-    '  ,]    Next file',
-    '  ,[    Previous file',
-    '  ,s    Send all drafts',
-    '  ,f    Finish the review',
-    '  ,w    Turn line wrapping on or off in both sides',
+    '  ,c       New change request',
+    '  ,q       New question',
+    '  ,t       Open the thread under the cursor',
+    '  ,n       Next comment in this file',
+    '  ,p       Previous comment in this file',
+    '  ,]       Next file',
+    '  <Tab>    Next file',
+    '  ,[       Previous file',
+    '  <S-Tab>  Previous file',
+    '  ,s       Send all drafts',
+    '  ,f       Finish the review',
+    '  ,w       Turn line wrapping on or off in both sides',
   }, true, false })
 end
 
@@ -456,24 +464,27 @@ T['? shows the keys as they are, and leaves out an action with none'] = function
   child.type_keys('?')
   eq(help()[1], {
     'File panel',
-    '  <CR>  Open a file, or toggle a folder',
-    '  S     Send all drafts',
-    '  F     Finish the review',
-    '  Q     Close the review tab',
-    '  ZZ    Close the review tab',
-    '  ?     Show these keys',
+    '  <CR>     Open a file, or toggle a folder',
+    '  <Tab>    Next file',
+    '  <S-Tab>  Previous file',
+    '  S        Send all drafts',
+    '  F        Finish the review',
+    '  Q        Close the review tab',
+    '  ZZ       Close the review tab',
+    '  ?        Show these keys',
     '',
     'Old and new side',
-    '  ,c    New change request',
-    '  ,q    New question',
-    '  ,t    Open the thread under the cursor',
-    '  ,n    Next comment in this file',
-    '  ,p    Previous comment in this file',
-    '  ,]    Next file',
-    '  <F2>  Previous file',
-    '  ,s    Send all drafts',
-    '  ,f    Finish the review',
-    '  ,w    Turn line wrapping on or off in both sides',
+    '  ,c       New change request',
+    '  ,q       New question',
+    '  ,t       Open the thread under the cursor',
+    '  ,n       Next comment in this file',
+    '  ,p       Previous comment in this file',
+    '  ,]       Next file',
+    '  <Tab>    Next file',
+    '  <F2>     Previous file',
+    '  ,s       Send all drafts',
+    '  ,f       Finish the review',
+    '  ,w       Turn line wrapping on or off in both sides',
   })
 end
 
@@ -483,7 +494,7 @@ T['keys.panel.send = false leaves S unmapped and unlisted'] = function()
   go('panel')
   eq(child.fn.maparg('S', 'n', false, true), vim.empty_dict())
   child.type_keys('?')
-  eq(vim.tbl_filter(function(line) return line:find('Send', 1, true) ~= nil end, help()[1]), { '  ,s    Send all drafts' })
+  eq(vim.tbl_filter(function(line) return line:find('Send', 1, true) ~= nil end, help()[1]), { '  ,s       Send all drafts' })
 end
 
 T['q, ? and leaving close the help window'] = MiniTest.new_set({
@@ -493,7 +504,7 @@ T['q, ? and leaving close the help window']['with'] = function(keys)
   open()
   go('panel')
   child.type_keys('?')
-  eq(#help()[1], 19)
+  eq(#help()[1], 23)
   child.type_keys(keys)
   child.lua('vim.wait(20)')
   eq({ help(), child.fn.tabpagenr('$'), child.v.errmsg }, { {}, 2, '' })
@@ -508,7 +519,7 @@ T['the help window fits a small screen'] = function()
   child.o.lines = 8
   child.o.columns = 40
   child.type_keys('?')
-  eq({ #help()[1], child.v.errmsg }, { 19, '' })
+  eq({ #help()[1], child.v.errmsg }, { 23, '' })
   eq({ child.api.nvim_win_get_height(0), child.api.nvim_win_get_width(0) }, { 3, 36 })
 end
 
@@ -522,6 +533,45 @@ T['the foot of the panel says how to get help'] = function()
   setup('{ keys = { panel = { help = "g?" } } }')
   open()
   eq(foot(), 'g? help')
+end
+
+T['<Tab> and <S-Tab> go to the next and previous file, in a side and in the panel'] = function()
+  open()
+  child.type_keys('<Tab>')
+  eq(name_in('new'), 'b.txt')
+  child.type_keys('<S-Tab>')
+  eq(name_in('new'), 'a.txt')
+  go('panel')
+  child.type_keys('<Tab>')
+  eq({ name_in('new'), child.lua('return vim.api.nvim_get_current_win() == wins().panel'), child.fn.getline('.') },
+    { 'b.txt', true, 'M b.txt' })
+  child.type_keys('<S-Tab>')
+  eq(name_in('new'), 'a.txt')
+end
+
+T['a count moves that many files, past what is not shown, and stops at the end'] = function()
+  open()
+  -- b.png, between a.txt and b.txt, cannot be shown.
+  child.type_keys('2,]')
+  eq({ name_in('new'), notes() }, { 'c.txt', {} })
+  child.type_keys('5,[')
+  eq({ name_in('new'), notes() }, { 'a.txt', {} })
+  child.type_keys('9<Tab>')
+  eq({ name_in('new'), notes() }, { 'c.txt', {} })
+  child.type_keys('2,]')
+  eq({ name_in('new'), notes() }, { 'c.txt', { 'agent-review: this is the last file' } })
+  -- From the file in the middle, a count past either end stops there too.
+  child.type_keys(',[')
+  child.type_keys('5<Tab>')
+  eq({ name_in('new'), notes() }, { 'c.txt', {} })
+  child.type_keys(',[')
+  child.type_keys('5,[')
+  eq({ name_in('new'), notes() }, { 'a.txt', {} })
+  go('panel')
+  child.type_keys('2<Tab>')
+  eq(name_in('new'), 'c.txt')
+  child.type_keys('2<S-Tab>')
+  eq(name_in('new'), 'a.txt')
 end
 
 -- Not in pre_case: what a hook makes is removed when the hook ends.

@@ -103,14 +103,20 @@ T['the page names every command, key, setting and highlight group, and the tool'
   local actions = upvalue(config.keys, 'ACTIONS')
   eq(#actions > 0, true)
   for _, action in ipairs(actions) do
-    local name, default = ('keys.%s.%s'):format(action[1], action[2]), action[3]
+    local name = ('keys.%s.%s'):format(action[1], action[2])
+    -- A list of keys has its first on the action's line, and each other on
+    -- a line of its own below it.
+    local defaults = type(action[3]) == 'table' and action[3] or { action[3] }
+    local page_lines = vim.split(page, '\n', { plain = true })
     local found = false
-    for line in page:gmatch('[^\n]+') do
+    for n, line in ipairs(page_lines) do
       local words = {}
       for word in line:gmatch('%S+') do words[word] = true end
-      found = found or (words[name] and words[default]) or false
+      local all = (words[name] and words[defaults[1]]) or false
+      for i = 2, #defaults do all = all and vim.trim(page_lines[n + i - 1] or '') == defaults[i] end
+      found = found or all
     end
-    need(('line with %s and %s'):format(name, default), found)
+    need(('lines with %s and %s'):format(name, table.concat(defaults, ', ')), found)
   end
 
   -- The settings, and keys, which config.get does not read.

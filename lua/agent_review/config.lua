@@ -1,8 +1,8 @@
 -- The settings: what setup() was given, and the defaults.
 local M = {}
 
--- Every action that can have a key, with its default one, its modes and what
--- it does, by the windows it works in. The order counts: of two actions set to
+-- Every action that can have a key, with its default key or list of keys,
+-- its modes and what it does, by the windows it works in. The order counts: of two actions set to
 -- one key, the later one keeps it.
 local ACTIONS = {
   { 'diff', 'change', '<localleader>c', { 'n', 'x' }, 'New change request' },
@@ -10,13 +10,15 @@ local ACTIONS = {
   { 'diff', 'thread', '<localleader>t', { 'n' }, 'Open the thread under the cursor' },
   { 'diff', 'next_comment', '<localleader>n', { 'n' }, 'Next comment in this file' },
   { 'diff', 'prev_comment', '<localleader>p', { 'n' }, 'Previous comment in this file' },
-  { 'diff', 'next_file', '<localleader>]', { 'n' }, 'Next file' },
-  { 'diff', 'prev_file', '<localleader>[', { 'n' }, 'Previous file' },
+  { 'diff', 'next_file', { '<localleader>]', '<Tab>' }, { 'n' }, 'Next file' },
+  { 'diff', 'prev_file', { '<localleader>[', '<S-Tab>' }, { 'n' }, 'Previous file' },
   { 'diff', 'send', '<localleader>s', { 'n' }, 'Send all drafts' },
   { 'diff', 'finish', '<localleader>f', { 'n' }, 'Finish the review' },
   { 'diff', 'wrap', '<localleader>w', { 'n' }, 'Turn line wrapping on or off in both sides' },
   { 'panel', 'open', '<CR>', { 'n' }, 'Open a file, or toggle a folder' },
   { 'panel', 'refresh', 'R', { 'n' }, 'Refresh the file list' },
+  { 'panel', 'next_file', '<Tab>', { 'n' }, 'Next file' },
+  { 'panel', 'prev_file', '<S-Tab>', { 'n' }, 'Previous file' },
   { 'panel', 'send', 'S', { 'n' }, 'Send all drafts' },
   { 'panel', 'finish', 'F', { 'n' }, 'Finish the review' },
   { 'panel', 'close', 'q', { 'n' }, 'Close the review tab' },
@@ -240,7 +242,9 @@ function M.keys(where)
     local _, name, default, modes, desc = unpack(action)
     local set = action[1] == where and keys[where .. '.' .. name]
     local mine = {}
-    for _, key in ipairs(action[1] == where and (set or { default }) or {}) do
+    -- A default is a key or a list of keys.
+    local defaults = type(default) == 'table' and default or { default }
+    for _, key in ipairs(action[1] == where and (set or defaults) or {}) do
       local lhs = normalised(key)
       local row = { action = name, lhs = lhs, modes = {}, desc = desc }
       for _, mode in ipairs(mine[lhs] and {} or modes) do

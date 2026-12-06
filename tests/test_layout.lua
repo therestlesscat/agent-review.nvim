@@ -1564,7 +1564,7 @@ T['refresh puts a panel back that was wiped out of its window by hand'] = functi
   child.cmd('enew | bwipeout #')
   child.cmd('AgentReview refresh')
   eq({ panel(), notes() }, { lines, {} })
-  eq(child.lua('return #require("agent_review.ui.layout").current().keys'), 6)
+  eq(child.lua('return #require("agent_review.ui.layout").current().keys'), 8)
   press('b.lua', '<CR>')
   eq(where(), 'new')
 end
@@ -1583,7 +1583,7 @@ T['a key that cannot be mapped is left out, and the others work'] = function()
   -- The review knows which are mapped.
   eq(child.lua([[
     return vim.tbl_map(function(key) return key.lhs end, require('agent_review.ui.layout').current().keys)
-  ]]), { '<CR>', 'U', 'S', 'F', 'q', '?' })
+  ]]), { '<CR>', 'U', '<Tab>', '<S-Tab>', 'S', 'F', 'q', '?' })
 end
 
 T['only keys whose action is built are mapped'] = function()
@@ -1595,7 +1595,7 @@ T['only keys whose action is built are mapped'] = function()
     end
     table.sort(out)
     return out
-  ]]), { '<CR>', '?', 'F', 'R', 'S', 'q' })
+  ]]), { '<CR>', '<S-Tab>', '<Tab>', '?', 'F', 'R', 'S', 'q' })
   -- The start of another mapping does not hold one back.
   child.cmd('nnoremap qq x')
   eq(child.lua([[return vim.api.nvim_win_call(wins().panel, function()

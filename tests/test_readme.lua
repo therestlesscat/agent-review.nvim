@@ -104,7 +104,9 @@ T['each key of the README\'s whole configuration says what it does'] = function(
     else
       local group = line:match('^    (%l+) = {$')
       if group then where = group end
+      -- A key, or a list of keys.
       local name, after = line:match("^      ([%w_]+) = '[^']*',(.*)$")
+      if not name then name, after = line:match("^      ([%w_]+) = { [^}]* },(.*)$") end
       if name and where then
         local own = after:match('^%s*%-%-%s?(.*)$')
         said[('keys.%s.%s'):format(where, name)] = own or table.concat(above, ' ')
@@ -135,7 +137,9 @@ T['the README has a row for every key, in order, with its default and what it do
     end
   end
   for _, action in ipairs(actions) do
-    local name, default, desc = ('keys.%s.%s'):format(action[1], action[2]), action[3], action[5]
+    local name, desc = ('keys.%s.%s'):format(action[1], action[2]), action[5]
+    -- A list of keys is each in its own code span: `a`, `b`.
+    local default = table.concat(type(action[3]) == 'table' and action[3] or { action[3] }, '`, `')
     known[name] = true
     local cells = table_rows[name]
     if not (cells and cells[2] == '`' .. default .. '`' and vim.startswith(cells[3] or '', desc)) then
