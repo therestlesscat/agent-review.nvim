@@ -67,7 +67,7 @@ local function name_in(name)
 end
 
 local DIFF = {
-  'n ,[', 'n ,]', 'n ,c', 'n ,f', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'n <S-Tab>', 'n <Tab>', 'x ,c', 'x ,q',
+  'n ,[', 'n ,]', 'n ,c', 'n ,f', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'n <S-Tab>', 'n <Tab>', 'n ?', 'x ,c', 'x ,q', 'x ?',
 }
 
 T['the keys are in the diff window the cursor is in, and nowhere else'] = function()
@@ -205,7 +205,7 @@ T['a setup while a key is mapped leaves neither key behind'] = function()
   child.cmd('edit')
   eq(mapped('new'), DIFF)
   go('old')
-  eq({ mapped('new'), mapped('old') }, { {}, { 'n ,c', 'n ,f', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'n Z', 'x ,c', 'x ,q' } })
+  eq({ mapped('new'), mapped('old') }, { {}, { 'n ,c', 'n ,f', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'n ?', 'n Z', 'x ,c', 'x ,q', 'x ?' } })
   go('panel')
   eq({ mapped('new'), mapped('old') }, { {}, {} })
 end
@@ -215,13 +215,13 @@ T['a change of the local leader while a key is mapped leaves neither key behind'
   child.g.maplocalleader = ';'
   go('old')
   eq({ mapped('new'), mapped('old') },
-    { {}, { 'n ;[', 'n ;]', 'n ;c', 'n ;f', 'n ;n', 'n ;p', 'n ;q', 'n ;s', 'n ;t', 'n ;w', 'n <S-Tab>', 'n <Tab>', 'x ;c', 'x ;q' } })
+    { {}, { 'n ;[', 'n ;]', 'n ;c', 'n ;f', 'n ;n', 'n ;p', 'n ;q', 'n ;s', 'n ;t', 'n ;w', 'n <S-Tab>', 'n <Tab>', 'n ?', 'x ;c', 'x ;q', 'x ?' } })
 end
 
 T['a list of keys maps each, and a key that cannot be mapped is told of once'] = function()
   setup('{ keys = { diff = { next_file = { "Z", ("x"):rep(80), "Y" } } } }')
   open()
-  eq(mapped('new'), { 'n ,[', 'n ,c', 'n ,f', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'n <S-Tab>', 'n Y', 'n Z', 'x ,c', 'x ,q' })
+  eq(mapped('new'), { 'n ,[', 'n ,c', 'n ,f', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'n <S-Tab>', 'n ?', 'n Y', 'n Z', 'x ,c', 'x ,q', 'x ?' })
   local said = notes()
   eq({ #said, vim.startswith(said[1], 'agent-review: keys.diff.next_file: ') }, { 1, true })
   go('old')
@@ -266,7 +266,7 @@ T['guard: the mapping of the user in another mode stays while the key is mapped'
   child.lua([[vim.keymap.set('x', 'K', 'y', { buffer = true })]])
   setup('{ keys = { diff = { next_file = "K" } } }')
   open()
-  eq(mapped('new'), { 'n ,[', 'n ,c', 'n ,f', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'n <S-Tab>', 'n K', 'x ,c', 'x ,q', 'x K' })
+  eq(mapped('new'), { 'n ,[', 'n ,c', 'n ,f', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'n <S-Tab>', 'n ?', 'n K', 'x ,c', 'x ,q', 'x ?', 'x K' })
   go('panel')
   eq(mapped('new'), { 'x K' })
 end
@@ -289,7 +289,7 @@ T['a file that is wiped out unseen while it has the keys'] = function()
   child.cmd('noautocmd edit other.txt | noautocmd bwipeout! a.txt')
   go('old')
   eq({ mapped('old'), child.v.errmsg, notes() },
-    { { 'n ,[', 'n ,c', 'n ,f', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'n <S-Tab>', 'n K', 'x ,c', 'x ,q' }, '', {} })
+    { { 'n ,[', 'n ,c', 'n ,f', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'n <S-Tab>', 'n ?', 'n K', 'x ,c', 'x ,q', 'x ?' }, '', {} })
 end
 
 T['a mapping of the user in visual mode comes back, and one buffer has the keys'] = function()
@@ -376,7 +376,11 @@ T['a key pressed where there is no review any more does nothing'] = function()
   open()
   child.cmd('noautocmd tabprevious')
   child.type_keys(',]')
-  eq({ notes(), child.v.errmsg }, { {}, '' })
+  child.type_keys('?', '<Esc>', 'v', '?', '<Esc>')
+  local floats = child.lua([[return #vim.tbl_filter(function(win)
+    return vim.api.nvim_win_get_config(win).relative ~= ''
+  end, vim.api.nvim_list_wins())]])
+  eq({ notes(), child.v.errmsg, floats }, { {}, '', 0 })
 end
 
 T['help is over the panel, and an error on leaving it is none'] = function()
@@ -452,6 +456,7 @@ T['? lists the keys that are mapped'] = function()
     '  ,s       Send all drafts',
     '  ,f       Finish the review',
     '  ,w       Turn line wrapping on or off in both sides',
+    '  ?        Show these keys',
   }, true, false })
 end
 
@@ -485,6 +490,7 @@ T['? shows the keys as they are, and leaves out an action with none'] = function
     '  ,s       Send all drafts',
     '  ,f       Finish the review',
     '  ,w       Turn line wrapping on or off in both sides',
+    '  ?        Show these keys',
   })
 end
 
@@ -504,7 +510,7 @@ T['q, ? and leaving close the help window']['with'] = function(keys)
   open()
   go('panel')
   child.type_keys('?')
-  eq(#help()[1], 23)
+  eq(#help()[1], 24)
   child.type_keys(keys)
   child.lua('vim.wait(20)')
   eq({ help(), child.fn.tabpagenr('$'), child.v.errmsg }, { {}, 2, '' })
@@ -519,7 +525,7 @@ T['the help window fits a small screen'] = function()
   child.o.lines = 8
   child.o.columns = 40
   child.type_keys('?')
-  eq({ #help()[1], child.v.errmsg }, { 23, '' })
+  eq({ #help()[1], child.v.errmsg }, { 24, '' })
   eq({ child.api.nvim_win_get_height(0), child.api.nvim_win_get_width(0) }, { 3, 36 })
 end
 
@@ -572,6 +578,76 @@ T['a count moves that many files, past what is not shown, and stops at the end']
   eq(name_in('new'), 'c.txt')
   child.type_keys('2<S-Tab>')
   eq(name_in('new'), 'a.txt')
+end
+
+-- The help window's lines when opened from a side: as from the panel.
+local SIDE_HELP_LINES = 24
+
+T['? in a side shows the keys over that side, with or without a selection'] = MiniTest.new_set({
+  parametrize = { { 'new', '' }, { 'old', '' }, { 'new', 'vjj' }, { 'old', 'vjj' } },
+})
+T['? in a side shows the keys over that side, with or without a selection']['in'] = function(side, select)
+  H.write(top .. '/a.txt', 'new\n2\n3\n4\n5\n')
+  open()
+  go(side)
+  child.type_keys('gg', select, '?')
+  eq({ #help()[1], child.fn.mode(), child.v.errmsg }, { SIDE_HELP_LINES, 'n', '' })
+  eq(child.lua('return vim.api.nvim_win_get_config(0).win == wins()[...]', { side }), true)
+end
+
+T['closing the help leaves the cursor at the selection, which gv selects again'] = function()
+  H.write(top .. '/a.txt', 'new\ntwo\nthree\nfour\n')
+  open()
+  child.type_keys('gg', 'vjjl', '?', 'q')
+  eq(child.lua('return vim.api.nvim_get_current_win() == wins().new'), true)
+  eq({ child.api.nvim_win_get_cursor(0), mapped('new') }, { { 3, 1 }, DIFF })
+  child.type_keys('gv')
+  eq({ child.fn.mode(), child.fn.line('v'), child.fn.line('.') }, { 'v', 1, 3 })
+end
+
+T['<C-o>? in Insert mode in a side shows the keys in Normal mode'] = function()
+  open()
+  child.type_keys('i', '<C-o>?')
+  eq({ #help()[1], child.fn.mode(1), child.v.errmsg }, { SIDE_HELP_LINES, 'n', '' })
+  child.type_keys('q')
+  eq({ child.lua('return vim.api.nvim_get_current_win() == wins().new'), child.fn.mode(1) }, { true, 'n' })
+end
+
+T['<C-o>v then ? in Insert mode in a side shows the keys in Normal mode'] = function()
+  open()
+  child.type_keys('i', '<C-o>v', '?')
+  eq({ #help()[1], child.fn.mode(1), child.v.errmsg }, { SIDE_HELP_LINES, 'n', '' })
+  child.type_keys('q')
+  eq({ child.lua('return vim.api.nvim_get_current_win() == wins().new'), child.fn.mode(1) }, { true, 'n' })
+end
+
+T['guard: d? in a side still deletes back to a match'] = function()
+  H.write(top .. '/a.txt', 'new\n2\n3\n4\n5\n')
+  open()
+  child.type_keys('G', 'd?3<CR>')
+  eq({ help(), child.api.nvim_buf_get_lines(0, 0, -1, false) }, { {}, { 'new', '2', '5' } })
+end
+
+T['guard: keys.diff.help = false leaves ? to Neovim'] = function()
+  H.write(top .. '/a.txt', 'new\n2\n3\n4\n5\n')
+  setup('{ keys = { diff = { help = false } } }')
+  open()
+  child.type_keys('G', '?2<CR>')
+  eq({ help(), child.fn.line('.') }, { {}, 2 })
+  child.type_keys('G', 'v', '?3<CR>')
+  eq({ help(), child.fn.mode(), child.fn.line('v'), child.fn.line('.') }, { {}, 'v', 5, 3 })
+end
+
+T['the help over the right-hand side is drawn whole on an 80-column screen'] = function()
+  child.o.columns = 80
+  open()
+  child.type_keys('v', '?')
+  -- Neovim draws a float that runs past the screen's edge further left.
+  local rows = vim.tbl_map(function(row) return table.concat(row) end, child.get_screenshot().text)
+  local foot = rows[3 + child.api.nvim_win_get_height(0) + 1]
+  -- Both corners of the top and of the foot, the right ones in the last column.
+  eq({ #help()[1], rows[3]:find('╭', 1, true) ~= nil, vim.endswith(rows[3], '╮'), foot:find('╰', 1, true) ~= nil,
+    vim.endswith(foot, '╯') }, { SIDE_HELP_LINES, true, true, true, true })
 end
 
 -- Not in pre_case: what a hook makes is removed when the hook ends.

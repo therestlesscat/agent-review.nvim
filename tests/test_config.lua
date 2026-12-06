@@ -43,7 +43,7 @@ local function get(name) return child.lua('return require("agent_review.config")
 local DIFF = {
   change = { ',c nx' }, question = { ',q nx' }, thread = { ',t n' }, next_comment = { ',n n' },
   prev_comment = { ',p n' }, next_file = { ',] n', '<Tab> n' }, prev_file = { ',[ n', '<S-Tab> n' }, send = { ',s n' },
-  finish = { ',f n' }, wrap = { ',w n' },
+  finish = { ',f n' }, wrap = { ',w n' }, help = { '? nx' },
 }
 local INPUT = { save = { '<C-S> ni' }, toggle_kind = { '<Tab> n' }, cancel = { 'q n' } }
 

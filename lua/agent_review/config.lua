@@ -15,6 +15,7 @@ local ACTIONS = {
   { 'diff', 'send', '<localleader>s', { 'n' }, 'Send all drafts' },
   { 'diff', 'finish', '<localleader>f', { 'n' }, 'Finish the review' },
   { 'diff', 'wrap', '<localleader>w', { 'n' }, 'Turn line wrapping on or off in both sides' },
+  { 'diff', 'help', '?', { 'n', 'x' }, 'Show these keys' },
   { 'panel', 'open', '<CR>', { 'n' }, 'Open a file, or toggle a folder' },
   { 'panel', 'refresh', 'R', { 'n' }, 'Refresh the file list' },
   { 'panel', 'next_file', '<Tab>', { 'n' }, 'Next file' },

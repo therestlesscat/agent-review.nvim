@@ -607,6 +607,9 @@ end
 -- through draw.
 local write_comment, show_thread
 
+-- Shows the keys of the panel and of the sides over the current window; below.
+local show_help
+
 -- What the keys of the diff windows do, in the review of the current tab.
 local DIFF_ACTIONS = {
   change = function() write_comment('change') end,
@@ -637,6 +640,14 @@ local DIFF_ACTIONS = {
       if vim.api.nvim_win_is_valid(win) and vim.wo[win].diff then vim.wo[win][0].wrap = review.wrap end
     end
     level(review)
+  end,
+  help = function()
+    local review = M.current()
+    if not review then return end
+    -- Reached from Insert mode by <C-o>, also through a selection made
+    -- there: the help is read in Normal mode.
+    vim.cmd.stopinsert()
+    show_help(review)
   end,
 }
 
@@ -683,13 +694,15 @@ local ACTIONS = {
   close = function(review) M.close(review) end,
   send = function(review) M.send(review) end,
   finish = function(review) M.finish(review) end,
-  help = function(review)
-    keys.help(vim.api.nvim_get_current_win(), {
-      { title = 'File panel', keys = review.keys },
-      { title = 'Old and new side', keys = built('diff', DIFF_ACTIONS) },
-    })
-  end,
+  help = function(review) show_help(review) end,
 }
+
+function show_help(review)
+  keys.help(vim.api.nvim_get_current_win(), {
+    { title = 'File panel', keys = review.keys },
+    { title = 'Old and new side', keys = built('diff', DIFF_ACTIONS) },
+  })
+end
 
 -- Maps the keys of the panel, and notes them in `review.keys`.
 local function map_panel(review)

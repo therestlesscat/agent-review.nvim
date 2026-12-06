@@ -170,8 +170,8 @@ update.
    nothing there. The agent answers what was sent, then reads the final
    comment and does what it asks, and the review turns read-only.
 
-`?` in the file panel shows the keys of the file panel and of the two
-sides. |:AgentReview-comments| lists every
+`?` in the file panel or in a side shows the keys of the file panel and of
+the two sides. |:AgentReview-comments| lists every
 comment of the review in the quickfix list.
 
 ==============================================================================
@@ -270,12 +270,15 @@ while the cursor is in a review window that shows it.
     keys.diff.finish         <localleader>f  Finish the review
     keys.diff.wrap           <localleader>w  Turn line wrapping on or off
                                              in both sides
+    keys.diff.help           ?               Show these keys (and Visual)
 
 A count before next or previous file moves that many files, in the sides
 and in the file panel (`3<Tab>`), and stops at the last or the first. In
 most terminals `<Tab>` is the same key as `<C-i>`, so in the sides `<C-i>`
 (forward in the jump list) shows the next file instead; to keep it, set
-`keys.diff.next_file` to `'<localleader>]'`.
+`keys.diff.next_file` to `'<localleader>]'`. In the same way, `?` in a side
+shows the keys instead of searching backward; to keep the search, give the
+help another key (`'<localleader>?'`) or none (`false`).
 
 The wrap key acts on both sides at once, and its choice holds for every
 file shown after it, until the review's tab closes (|agent-review.wrap|

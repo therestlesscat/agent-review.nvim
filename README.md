@@ -124,12 +124,16 @@ key, or press its own keys for the next or previous file.
 | `keys.diff.send` | `<localleader>s` | Send all drafts |
 | `keys.diff.finish` | `<localleader>f` | Finish the review |
 | `keys.diff.wrap` | `<localleader>w` | Turn line wrapping on or off in both sides |
+| `keys.diff.help` | `?` | Show these keys (Normal and Visual mode) |
 
 A count before next or previous file moves that many files, in the sides
 and in the file panel (`3<Tab>`), and stops at the last or the first. In
 most terminals `<Tab>` is the same key as `<C-i>`, so in the sides `<C-i>`,
 forward in the jump list, shows the next file instead; to keep `<C-i>`, set
-`keys.diff.next_file = '<localleader>]'`.
+`keys.diff.next_file = '<localleader>]'`. In the same way, `?` in a side
+shows the keys instead of searching backward; to keep the search, give
+the help another key (`keys.diff.help = '<localleader>?'`) or none
+(`false`).
 
 The file panel (`panel`):
 
@@ -227,6 +231,7 @@ require('agent-review').setup({
       send = '<localleader>s', -- Send all drafts
       finish = '<localleader>f', -- Finish the review
       wrap = '<localleader>w', -- Turn line wrapping on or off in both sides
+      help = '?', -- Show these keys (Normal and Visual mode)
     },
     -- The file panel.
     panel = {
@@ -307,7 +312,8 @@ opens, unless it is set already: set your own with `:highlight` or
    Closing the review's tab or quitting Neovim before that asks whether to
    finish it, leave it open, or cancel.
 
-`?` in the file list shows its keys and those of the two sides.
+`?` in the file list or in a side shows the keys of the file list and of
+the two sides.
 
 ### Updating
 
