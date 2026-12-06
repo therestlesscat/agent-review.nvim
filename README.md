@@ -311,6 +311,9 @@ opens, unless it is set already: set your own with `:highlight` or
    read-only, and the agent stops waiting.
    Closing the review's tab or quitting Neovim before that asks whether to
    finish it, leave it open, or cancel.
+   After the finish, the agent does what the final comment asks. The final
+   comment overrides none of the agent's permission settings: the agent
+   handles it as any request of yours, within them.
 
 `?` in the file list or in a side shows the keys of the file list and of
 the two sides.

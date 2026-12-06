@@ -4,10 +4,11 @@ Every version of agent-review, newest first. Before the first release, a version
 
 ## 0.1 - The first version
 
-*27 November - 5 December 2026*
+*27 November - 6 December 2026*
 
 Review what Claude Code or Codex changed, side by side in Neovim, and have the agent answer each comment: change the code, or reply. Not released yet: each line below is a development version.
 
+- **0.1.0-dev.31** - The text above the final comment in `final.md` tells the agent that the comment reached it through a file: it is not the user's answer to the agent's permission settings, and overrides none of them. The README and the help page say, in the step that finishes a review, that the final comment overrides none of the agent's permission settings: the agent handles it as any request of yours, within them. Before, the text only asked the agent to act on the comment as on a message from the user (#16).
 - **0.1.0-dev.30** - In the old and the new side, `?` shows the keys of the review, as `?` does in the file panel, also with lines selected; `keys.diff.help` sets its key. Before, only the file panel showed them, and `?` in a side searched backward. A setup that gives `?` to another key of the sides now warns that `keys.diff.help` has it too (#32).
 - **0.1.0-dev.29** - The skill asks the agent to give `:AgentReview open` on a line of its own, after the words that say where to type it, as the `nvim -c` line. Before, it asked for it inside a sentence (#33).
 - **0.1.0-dev.28** - With lazy.nvim, a spec that gives `opts` and no `main` applies its settings on every start of Neovim. Before, on some starts lazy.nvim reported "module 'agent_review' not found" and every setting kept its default (#22).

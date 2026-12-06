@@ -168,7 +168,9 @@ update.
    the window as below. Leaving the window finishes nothing, and puts what
    was typed in the unnamed register; so do `:x` and `ZZ`, which save
    nothing there. The agent answers what was sent, then reads the final
-   comment and does what it asks, and the review turns read-only.
+   comment and does what it asks, and the review turns read-only. The final
+   comment overrides none of the agent's permission settings: the agent
+   handles it as any request of yours, within them.
 
 `?` in the file panel or in a side shows the keys of the file panel and of
 the two sides. |:AgentReview-comments| lists every
