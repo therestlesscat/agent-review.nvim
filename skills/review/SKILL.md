@@ -54,8 +54,20 @@ of this step.
 Give the user the `OPEN` line exactly as printed, as a command for them to run
 in a terminal. Then give them the other way, as a choice, not a second step:
 or, in a Neovim already open in a folder of the repository under review,
-`:AgentReview open` opens it. If the tool printed `OPENED` instead, the review
-opened in the user's own Neovim: say so.
+`:AgentReview open` opens it. Each command stands on a line of its own, after
+the words that say where to type it, so that it can be copied as it is; the
+first is the `OPEN` line as printed, without the word `OPEN`:
+
+    Open it with this in a terminal:
+
+    nvim -c 'AgentReview open <id> <repository>'
+
+    Or, in a Neovim already open in this repository, run:
+
+    :AgentReview open
+
+If the tool printed `OPENED` instead, the review opened in the user's own
+Neovim: say so.
 
 Never run the `OPEN` line yourself. It starts a Neovim you cannot see, which
 takes the review, and the user's own Neovim then opens it read-only.

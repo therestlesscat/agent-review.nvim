@@ -222,6 +222,13 @@ T['the skill gives :AgentReview open as the other way to open a review'] = funct
   -- On one line: the scans of the skill's code spans read a span only within
   -- a line, and one broken across lines pairs the wrong backticks after it.
   eq(step(skill, 3, true):find('`:AgentReview open`', 1, true) ~= nil, true)
+  -- Each command on a line of its own, so it can be copied whole (#33): the
+  -- sentence that asks for it, and the example's two lines.
+  eq(step(skill, 3):find('Each command stands on a line of its own', 1, true) ~= nil, true)
+  -- The printed line, not the example's placeholders: it escapes the path.
+  eq(step(skill, 3):find('the first is the `OPEN` line as printed, without the word `OPEN`', 1, true) ~= nil, true)
+  eq(step(skill, 3, true):find('\n    :AgentReview open\n', 1, true) ~= nil, true)
+  eq(step(skill, 3, true):find("\n    nvim -c 'AgentReview open ", 1, true) ~= nil, true)
   -- With several reviews open, the newest may be another than the one the
   -- user continues.
   eq(step(skill, 2):find('when several reviews are open, give only that `OPEN` line', 1, true) ~= nil, true)
