@@ -33,6 +33,11 @@ local ALLOWED = {
   -- A check of Claude Code's plugin catalog, which matters only for a
   -- submission: the icon comes later.
   'ICON_MISSING',
+  -- The tool is in bin/ so that Claude Code puts it on the PATH of the
+  -- commands it runs, as the skill expects. claude.ai's plugin catalog
+  -- refuses such a plugin; the plugin is not published there. The warning
+  -- has no code, so it is matched by its words.
+  'claude.ai refuses a plugin with files in its bin/ folder',
 }
 
 -- Everything the validator's report says is wrong, wherever it is: its
@@ -54,11 +59,40 @@ local function findings(report, out)
   return out
 end
 
+-- The files an install of the plugin gets, copied into a folder of their
+-- own: those git tracks and the new ones it does not ignore. The validator
+-- reads every folder under the one it is given, git-ignored ones too, and on
+-- a slow disk a working copy's own folders (work/, deps/) take it past
+-- H.run's 10 seconds. A folder that is not the top of a git repository, such
+-- as a reviewer's copy, is given as it is.
+local function shipped()
+  local top = vim.system({ 'git', '-C', H.root, 'rev-parse', '--show-toplevel' }, { text = true }):wait()
+  if top.code ~= 0 or vim.uv.fs_realpath(vim.trim(top.stdout)) ~= vim.uv.fs_realpath(H.root) then
+    return H.root
+  end
+  local list = vim.system({ 'git', '-C', H.root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard' },
+    { text = true }):wait()
+  assert(list.code == 0, list.stderr)
+  local copy = H.tmpdir()
+  for path in list.stdout:gmatch('[^%z]+') do
+    -- Files only: a tracked file deleted from the working copy is still
+    -- listed, and a reviewer's copy may link deps/ (WORKFLOW 7.9).
+    local stat = vim.uv.fs_stat(H.root .. '/' .. path)
+    if stat and stat.type == 'file' then
+      vim.fn.mkdir(vim.fs.dirname(copy .. '/' .. path), 'p')
+      assert(vim.uv.fs_copyfile(H.root .. '/' .. path, copy .. '/' .. path))
+    end
+  end
+  return copy
+end
+
 T["Claude Code's validator passes the plugin and its marketplace"] = function()
   if vim.fn.executable('claude') == 0 then MiniTest.skip('no claude on PATH') end
-  local home = H.tmpdir()
-  for _, target in ipairs({ H.root, PLUGIN, MARKETPLACE }) do
-    local res = H.run({ 'claude', 'plugin', 'validate', '--json', target }, {
+  local home, root = H.tmpdir(), shipped()
+  -- Each target is named by its place in the repository, not by the copy's
+  -- temporary folder.
+  for _, target in ipairs({ '.', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json' }) do
+    local res = H.run({ 'claude', 'plugin', 'validate', '--json', target == '.' and root or root .. '/' .. target }, {
       env = H.env({ HOME = home, XDG_CONFIG_HOME = home .. '/.config' }),
     })
     eq({ target, res.code }, { target, 0 })

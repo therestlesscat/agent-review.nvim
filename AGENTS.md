@@ -113,11 +113,14 @@ A proposed item says how it passed each.
   grep for `FAIL` runs after `sed 's/\x1b\[[0-9;]*m//g'` (#4's first break
   run counted no failing case for any of its 11 breaks, 2026-12-02).
 - **`tests/test_adapters.lua` runs the installed `claude plugin validate`,**
-  so a Claude Code update can fail it with no change here: 2.1.336 added a
-  warning about the plugin's `bin/` folder, and the case has failed on every
-  run since (#30). With 2.1.337, under the whole suite it exits 124 instead:
-  `claude plugin validate` runs past the 10 seconds of `H.run`
-  (`tests/helpers.lua:57`); run alone, it fails on the warning (2026-12-06).
+  so a Claude Code update can fail it with no change here, as 2.1.336 did
+  with a new warning about the plugin's `bin/` folder (#30). The validator's
+  time grows with each folder under the one it is given, git-ignored ones
+  and nested repositories too, at about 4 ms a folder on the Windows drive:
+  with 2,872 folders, most under `work/`, the repository took 10.6 s and ran
+  past `H.run`'s 10 seconds, against 0.6 s for its 85 tracked files alone on
+  the same drive (2.1.337, 2026-12-06). So the case validates a copy of the
+  files git ships, not the working copy; its limit is not the fix.
 - **A child Neovim answers requests while it waits in a plain `vim.wait`,**
   so a test can read its state halfway through a command that waits. Such a
   test waits for the command's effect, such as a message, not for a fixed
