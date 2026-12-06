@@ -9,7 +9,7 @@ local eq = MiniTest.expect.equality
 local child = MiniTest.new_child_neovim()
 
 -- The text of the loading line, after its mark.
-local LOADING = 'agent-review: opening the newest open review'
+local LOADING = 'agent-review: opening the newest review'
 local MARKS = { '|', '/', '-', '\\' }
 
 -- Whether `s` is the loading line: a mark, a space and its text.

@@ -42,7 +42,7 @@ T[':AgentReview open says when there is no session'] = function()
   child.fn.chdir(top)
   child.cmd('AgentReview open')
   eq(child.lua_get('_G.notes'), {
-    { 'agent-review: no review session to open in ' .. top, child.lua_get('vim.log.levels.ERROR') },
+    { 'agent-review: no review session in ' .. top, child.lua_get('vim.log.levels.ERROR') },
   })
 end
 

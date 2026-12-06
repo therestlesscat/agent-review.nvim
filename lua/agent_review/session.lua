@@ -280,19 +280,6 @@ function M.states(top)
   return list
 end
 
--- The folder of the newest open session of the repository `top`. Returns nil
--- and the reason when there is none: that of the newest whose state cannot be
--- told, as it may be open.
-function M.newest_open(top)
-  local list, err = M.states(top)
-  if not list then return nil, err end
-  for _, row in ipairs(list) do
-    if row.state == 'open' then return row.dir end
-    err = err or row.error
-  end
-  return nil, err or 'no review session to open in ' .. top
-end
-
 -- The mode of the session in `dir` and the number of its comments, or nil
 -- and the reason.
 local function details(dir)

@@ -1241,11 +1241,79 @@ T['open says what it did not find'] = function()
   child.cmd('AgentReview open')
   local said = notes()
   eq({ said[1], said[2], #said }, {
-    'agent-review: no review session to open in ' .. top,
+    'agent-review: no review session in ' .. top,
     "agent-review: no review session '20200101-000000' in " .. top, 3,
   })
   eq(said[3]:find('git cannot use ' .. outside, 1, true) ~= nil, true)
   eq(tabs(), 1)
+end
+
+-- What :AgentReview open with no id shows, from the folder of `top`: the
+-- review in the tab, why it is read-only, the messages and the tabs.
+local function open_newest(top)
+  child.fn.chdir(top)
+  child.cmd('AgentReview open')
+  local id = child.lua('local r = require("agent_review.ui.layout").current() return r and r.id or ""')
+  return { id = id, read_only = id ~= '' and panel()[3] or nil, notes = notes(), tabs = tabs() }
+end
+
+local FINISHED = '{"type":"finish","seq":1}\n'
+
+T['open with no id opens the newest review when it is finished, read-only'] = function()
+  local top = repo(TWO, TWO_AFTER)
+  local id = session(top)
+  H.write(dir_of(top, id) .. '/events.jsonl', FINISHED)
+  eq(open_newest(top), { id = id, read_only = 'Read-only: finished', notes = {}, tabs = 2 })
+end
+
+T['open with no id opens the newest review, finished, over an older open one'] = function()
+  local top = repo(TWO, TWO_AFTER)
+  local _, newer = session(top), session(top)
+  H.write(dir_of(top, newer) .. '/events.jsonl', FINISHED)
+  eq(open_newest(top), { id = newer, read_only = 'Read-only: finished', notes = {}, tabs = 2 })
+end
+
+T['open with no id opens the newest review when its events cannot be read, and says why'] = function()
+  local top = repo(TWO, TWO_AFTER)
+  local _, newer = session(top), session(top)
+  H.write(dir_of(top, newer) .. '/events.jsonl', 'nonsense\n')
+  eq(open_newest(top), {
+    id = newer, notes = {}, tabs = 2,
+    read_only = ('Read-only: %s/events.jsonl is damaged: line 1 is not an event'):format(dir_of(top, newer)),
+  })
+end
+
+T['open with no id opens the newest review when it was replaced'] = function()
+  local top = repo(TWO, TWO_AFTER)
+  local _, newer = session(top), session(top)
+  H.write(dir_of(top, newer) .. '/closed', '{"version":1}\n')
+  eq(open_newest(top), { id = newer, read_only = 'Read-only: replaced by a newer review', notes = {}, tabs = 2 })
+end
+
+T['open with no id says why when the newest review cannot be looked into'] = function()
+  -- Registered before the folders' own removal, so it runs first: a folder
+  -- left closed could not be removed.
+  local closed
+  MiniTest.finally(function()
+    if closed then vim.uv.fs_chmod(closed, tonumber('755', 8)) end
+  end)
+  local top = repo(TWO, TWO_AFTER)
+  local _, newer = session(top), session(top)
+  closed = dir_of(top, newer)
+  vim.uv.fs_chmod(closed, 0)
+  local seen = open_newest(top)
+  eq({ seen.id, seen.tabs, #seen.notes }, { '', 1, 1 })
+  eq(seen.notes[1], 'agent-review: EACCES: permission denied: ' .. closed .. '/session.json')
+end
+
+T['open with no id goes to the tab of a review finished while it was open'] = function()
+  local top, id = opened(TWO, TWO_AFTER)
+  H.write(dir_of(top, id) .. '/events.jsonl', FINISHED)
+  child.cmd('AgentReview refresh')
+  notes()
+  child.cmd('tabfirst')
+  eq(open_newest(top), { id = id, read_only = 'Read-only: finished', notes = {}, tabs = 2 })
+  eq(child.fn.tabpagenr(), 2)
 end
 
 T['opening a review twice goes to its tab'] = function()

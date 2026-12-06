@@ -41,14 +41,15 @@ function M.parse(args, bang)
   return out
 end
 
--- Opens the review `id` of the repository at `repo`, or the newest open one of
--- the repository of the current folder. Returns true, or nil and the reason.
+-- Opens the review `id` of the repository at `repo`, or the newest one of the
+-- repository of the current folder, whatever its state: a finished one opens
+-- read-only. Returns true, or nil and the reason.
 local function open(id, repo, force, quiet, wait)
   -- Full, so that a ~ is a home folder.
   local top, err = git.toplevel(repo and vim.fn.fnamemodify(repo, ':p') or vim.fn.getcwd())
   if not top then return nil, err end
   local dir
-  if id then dir, err = session.resolve(top, id) else dir, err = session.newest_open(top) end
+  dir, err = session.resolve(top, id)
   if not dir then return nil, err end
   return layout.open(top, dir, force, quiet, wait)
 end
@@ -62,7 +63,7 @@ local function run(args, bang)
     if vim.v.vim_did_enter == 0 then return open(words.id, words.repo, words.force) end
     local tab = vim.api.nvim_get_current_tabpage()
     local loading = spinner.start(('agent-review: opening %s'):format(
-      words.id and 'review ' .. words.id or 'the newest open review'), 100)
+      words.id and 'review ' .. words.id or 'the newest review'), 100)
     local called, ok, why = pcall(open, words.id, words.repo, words.force, true, loading.wait)
     loading.stop()
     if not called then error(ok, 0) end

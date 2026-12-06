@@ -1054,40 +1054,6 @@ T['guard: load takes commit ids of both lengths, and none'] = function()
   end
 end
 
-T['newest_open passes over sessions that are over'] = function()
-  local top = changed_repo()
-  eq({ S().newest_open(top) }, { nil, 'no review session to open in ' .. top })
-  local open = start(top)
-  local function over(id, file, text)
-    vim.fn.mkdir(dir_of(top, id), 'p')
-    H.write(dir_of(top, id) .. '/session.json', H.read(dir_of(top, open) .. '/session.json'))
-    H.write(dir_of(top, id) .. '/' .. file, text)
-  end
-  over('29990101-000000', 'closed', '{"version":1}\n')
-  over('29990101-000001', 'events.jsonl', '{"type":"finish","seq":1}\n')
-  eq({ S().newest_open(top) }, { dir_of(top, open) })
-  -- The newest of two.
-  over('29990101-000002', 'comments.json', '{}')
-  eq({ S().newest_open(top) }, { dir_of(top, '29990101-000002') })
-end
-
-T['newest_open passes over a session that cannot be read, and gives its reason when no other is open'] = function()
-  local top = changed_repo()
-  local open = start(top)
-  local bad = dir_of(top, '29990101-000000')
-  H.write(bad .. '/session.json', '{}')
-  H.write(bad .. '/events.jsonl', 'nonsense\n')
-  eq({ S().newest_open(top) }, { dir_of(top, open) })
-  H.write(dir_of(top, open) .. '/closed', '{}')
-  -- And that of the newest of two.
-  local older = dir_of(top, '29980101-000000')
-  H.write(older .. '/session.json', '{}')
-  H.write(older .. '/events.jsonl', 'nonsense\n')
-  eq({ S().newest_open(top) }, { nil, bad .. '/events.jsonl is damaged: line 1 is not an event' })
-  local dir, err = S().newest_open(H.tmpdir())
-  eq({ dir, err:find('not a git repository', 1, true) ~= nil }, { nil, true })
-end
-
 T['guard: resolve without an id still takes the newest in any state'] = function()
   local top = changed_repo()
   local id = start(top)

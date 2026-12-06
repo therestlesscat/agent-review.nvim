@@ -179,11 +179,12 @@ comment of the review in the quickfix list.
 :AgentReview open [id] [repository]                     *:AgentReview-open*
     Opens the review `id` of the git repository at the path `repository`,
     in a tab of its own, or goes to its tab when it is open already. Without
-    `id`, the newest open review; without `repository`, the
-    repository of the current folder. A space in the path is written "\ ".
-    A review that another Neovim has open opens read-only. While the review
-    loads, the message area says so, with a mark that turns while git lists
-    the changed files; CTRL-C stops the open.
+    `id`, the newest review, which opens read-only when it is finished or
+    replaced; without `repository`, the repository of the current folder.
+    A space in the path is written "\ ". A review that another Neovim has
+    open opens read-only. While the review loads, the message area says so,
+    with a mark that turns while git lists the changed files; CTRL-C stops
+    the open.
 
 :AgentReview open! [id] [repository]                   *:AgentReview-open!*
     As `open`, but takes the review over from another Neovim that has it
