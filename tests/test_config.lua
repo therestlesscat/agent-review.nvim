@@ -372,4 +372,25 @@ T['a table given to setup can change afterwards'] = function()
   eq(keys('diff').send, { 'Z n' })
 end
 
+-- lazy.nvim, given `opts` and no `main`, calls setup() on the first module
+-- under lua/ whose letters are the plugin's (#22), in an order that changes
+-- from start to start. Each module that fits must give the same setup().
+T['every module lazy.nvim can guess gives the same setup()'] = function()
+  local names = {}
+  for entry in vim.fs.dir(H.root .. '/lua') do
+    local name = entry:gsub('%.lua$', '')
+    if name:lower():gsub('[^a-z]', '') == 'agentreview' then table.insert(names, name) end
+  end
+  table.sort(names)
+  eq(names, { 'agent-review', 'agent_review' })
+  for _, name in ipairs(names) do
+    eq(child.lua([[
+      local ok, mod = pcall(require, ...)
+      if not ok then return mod end
+      return mod.setup == require('agent_review.config').setup
+    ]], { name }), true)
+  end
+  eq(child.lua("return require('agent_review') == require('agent-review')"), true)
+end
+
 return T

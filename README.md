@@ -56,17 +56,11 @@ With lazy.nvim:
 ```lua
 {
   'therestlesscat/agent-review.nvim',
-  main = 'agent-review',
   -- Optional: icons in the file panel.
   dependencies = { 'nvim-tree/nvim-web-devicons' },
   opts = { panel_width = 40 },
 }
 ```
-
-`main` names the module whose `setup()` lazy.nvim calls with `opts`.
-Without it, lazy.nvim guesses the module from the plugin's name, and finds
-two that fit: `agent-review`, and the folder `agent_review`, which has no
-`setup()`. When it picks the folder, the configuration fails.
 
 With any other plugin manager:
 
@@ -429,12 +423,14 @@ independently.
   folder of a plugin loaded from a local folder, or one just installed or
   updated, and so writes `doc/tags` into it; the reason `.gitignore`
   ignores `doc/tags`. And from its source of `get_main`
-  (`lua/lazy/core/loader.lua`), `normname` (`lua/lazy/core/util.lua`) and
-  `Loader.lsmod` (`lua/lazy/core/cache.lua`): without `main`, a spec's
-  `opts` go to the first top-level module, a folder under `lua/` counted
-  as one, whose name matches the plugin's once lowercased and stripped to
-  its letters, in the order of a hash table; the reason the README's spec
-  names `main`.
+  (`lua/lazy/core/loader.lua`) and `normname` (`lua/lazy/core/util.lua`);
+  `get_main` lists a plugin's modules with Neovim's `vim.loader`, which
+  lazy.nvim puts in place of its own cache (`lua/lazy/init.lua`): without
+  `main`, a spec's `opts` go to the first top-level module, a folder under
+  `lua/` counted as one, whose name matches the plugin's once both are
+  lowercased and cut to their letters, in the order of a hash table; the
+  reason `lua/agent_review/init.lua` returns the entry module,
+  `agent-review`.
 - **mini.test** - <https://github.com/nvim-mini/mini.test> (MIT), part of
   mini.nvim. The test framework of this project; it is fetched by
   `tests/run` and is not part of the plugin. Learned from its documentation:
