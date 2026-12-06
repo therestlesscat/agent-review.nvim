@@ -91,7 +91,12 @@ A proposed item says how it passed each.
 - **In a mini.test `pre_case` hook, `H.tmpdir()` and `H.repo()` are removed
   when the hook ends** (`MiniTest.finally` runs then). They are made in the
   case; `tests/test_keys.lua` and `tests/test_lock.lua` wrap each case for
-  it.
+  it. `MiniTest.finally` runs its callbacks first in, first out
+  (`deps/mini.test/lua/mini/test.lua`, 387 and 1779): a cleanup that must run
+  before a folder is removed, such as giving it back its permissions, is
+  registered before the `H.repo()` or `H.tmpdir()` that made it. Registered
+  after, the removal fails and Neovim prints `E484` in the run's line of
+  results, with no case failing (`tests/test_sides.lua`, until #20).
 - **In Lua, `ok, err = a and f()` keeps one value and drops the error.** Call
   `f()` by itself. And `a and f() or c` gives `c` when `f()` returns nil:
   #10's closed-fold skip never ran.
@@ -207,6 +212,18 @@ A proposed item says how it passed each.
   (U+F00BA, nvim-web-devicons' icon of `README.md`) two cells where Neovim
   counts one. How icons look is a step for the owner in their own terminal
   (#3, 2026-12-05).
+- **Claude Code's copy of the plugin, the skill with it, comes from the `rc`
+  branch on GitHub, not from the working copy.** A change to the skill
+  reaches an agent only once it is pushed and the plugin updated, and a
+  session follows the installed skill
+  (`~/.claude/plugins/cache/agent-review/agent-review/<version>`). A skill
+  commit's ask says so: on 2026-12-05 an update after #20's two commits, both
+  unpushed, installed 0.1.0-dev.25, and the agent gave the old message.
+- **"A review, step by step" is written twice: in the README and in the help
+  page (`agent-review-usage`).** A change to one step is made in both. Tests
+  check only that step 2 names `:AgentReview open` in each, not that the two
+  agree (#20's plan missed the help page's copy until its plan review,
+  2026-12-05).
 - **Leave nothing running.** Kill any server, watcher, headless Neovim or
   background job you start, in the turn you use it.
 
