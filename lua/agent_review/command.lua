@@ -112,17 +112,33 @@ function M.remote(id, top)
   if not ok then err = opened end
   local review = layout.find(session.resolve(top, id) or '')
   if vim.api.nvim_tabpage_is_valid(tab) then vim.api.nvim_set_current_tabpage(tab) end
-  if err then
-    vim.notify('agent-review: ' .. sides.printable(tostring(err):match('^[^\n]*')), vim.log.levels.ERROR)
-  end
+  local number = review and vim.api.nvim_tabpage_get_number(review.tab)
+  local notice = review and review.notice
+  local why = err and sides.printable(tostring(err):match('^[^\n]*'))
+  -- Shown once this request has answered, so a prompt the message causes
+  -- cannot hold the answer. One message: a message shown after an error goes
+  -- on a line of its own, and two lines are the hit-enter prompt.
+  vim.schedule(function()
+    local function joined(ready)
+      local parts = { ready }
+      if why then table.insert(parts, 1, why) end
+      if notice then table.insert(parts, notice) end
+      return 'agent-review: ' .. table.concat(parts, '; ')
+    end
+    if not number then
+      if why then vim.notify('agent-review: ' .. why, vim.log.levels.ERROR) end
+      return
+    end
+    local message = joined(('the review is ready in tab %d (:AgentReview open goes there)'):format(number))
+    -- Within the space a message has on the last line, where a longer one
+    -- causes the prompt. A notice asks the user to act: it keeps the whole.
+    if not notice and vim.fn.strdisplaywidth(message) > vim.v.echospace then
+      message = joined(('review in tab %d'):format(number))
+    end
+    local level = why and vim.log.levels.ERROR or notice and vim.log.levels.WARN or vim.log.levels.INFO
+    vim.notify(message, level)
+  end)
   if not review then return 'not opened' end
-  local message = ('agent-review: the review is ready in tab %d (:AgentReview open goes there)')
-    :format(vim.api.nvim_tabpage_get_number(review.tab))
-  if review.notice then
-    vim.notify(message .. '; ' .. review.notice, vim.log.levels.WARN)
-  else
-    vim.notify(message, vim.log.levels.INFO)
-  end
   return 'OPENED'
 end
 

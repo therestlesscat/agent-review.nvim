@@ -12,7 +12,7 @@ local T = MiniTest.new_set({ hooks = { post_once = child.stop } })
 local function start_child(bare)
   child.restart(bare and {} or { '--cmd', 'set runtimepath^=' .. vim.fn.fnameescape(H.root) })
   child.lua([[
-    _G.notes = {}
+    _G.notes, _G.shown = {}, vim.notify
     vim.notify = function(msg) table.insert(_G.notes, msg) end
   ]])
 end
@@ -111,6 +111,8 @@ end
 T['OPENED: a Neovim with the plugin opens the review in a tab of its own, and stays where it was'] = function()
   local top = repo_named('opened')
   local address = host()
+  -- Wide enough for the whole message that says where the review is.
+  child.o.columns = 120
   local code, out = start(top, { NVIM = address })
   local id = out[1]:match('^SESSION (%S+)$')
   eq({ code, out[4] }, { 0, 'OPENED' })
@@ -296,6 +298,7 @@ T['keys typed to a terminal just after OPENED stay in the terminal'] = MiniTest.
 T['keys typed to a terminal just after OPENED stay in the terminal']['in'] = function(mode)
   local top = repo_named('typing')
   local address = host()
+  child.o.columns = 120
   child.cmd('terminal cat')
   if mode == 't' then child.cmd('startinsert') end
   if mode == 'n' then child.cmd('enew') end
@@ -344,6 +347,121 @@ T['OPENED for a review that is open already goes nowhere either'] = function()
   local res = H.run({ vim.v.progpath, '--clean', '--headless', '--server', address, '--remote-expr',
     ("v:lua.require'agent_review.command'.remote('%s', '%s')"):format(id, top) }, { env = H.env() })
   eq({ res.stdout, child.fn.tabpagenr('$'), child.fn.tabpagenr() }, { 'OPENED', 2, 1 })
+end
+
+-- Shows each message for real too, besides noting it: one longer than the
+-- space a message has puts Neovim at the hit-enter prompt.
+local function shown()
+  child.lua([[
+    local note = vim.notify
+    vim.notify = function(msg, level) note(msg, level) _G.shown(msg, level) end
+  ]])
+end
+
+-- Keeps the level of each message the child shows, in _G.levels.
+local function levels()
+  child.lua([[
+    _G.levels = {}
+    local notify = vim.notify
+    vim.notify = function(msg, level) table.insert(_G.levels, level) notify(msg, level) end
+  ]])
+end
+
+-- Shown after the answer: inside the request, a prompt it caused held the
+-- answer until start gave up. The whole message is 73 cells; the space a
+-- message has is the width less 12: 72 at 84 columns, 73 at 85.
+T['the message that says where the review is fits the screen, or takes its short form'] = MiniTest.new_set({
+  parametrize = {
+    { 84, 'agent-review: review in tab 2' },
+    { 85, 'agent-review: the review is ready in tab 2 (:AgentReview open goes there)' },
+  },
+})
+T['the message that says where the review is fits the screen, or takes its short form']['at'] = function(cols, message)
+  local top = repo_named('fits')
+  local address = host()
+  screen(cols)
+  shown()
+  local line = timed_start(top, address)
+  eq({ line, child.api.nvim_get_mode() }, { 'OPENED', { mode = 'n', blocking = false } })
+  eq(vim.wait(1000, function() return #child.lua_get('_G.notes') > 0 end, 20), true)
+  eq({ child.lua_get('_G.notes'), child.api.nvim_get_mode() }, { { message }, { mode = 'n', blocking = false } })
+end
+
+T['an error and the message that says where the review is show as one, without a prompt'] = function()
+  local top = repo_named('both')
+  local address = host()
+  screen(80)
+  shown()
+  child.lua([[
+    local layout = require('agent_review.ui.layout')
+    local open = layout.open
+    layout.open = function(...)
+      open(...)
+      error('no room', 0)
+    end
+  ]])
+  levels()
+  local line = timed_start(top, address)
+  eq({ line, child.api.nvim_get_mode() }, { 'OPENED', { mode = 'n', blocking = false } })
+  -- One message, an error: an error and a message after it are two lines,
+  -- a prompt.
+  eq(vim.wait(1000, function() return #child.lua_get('_G.notes') > 0 end, 20), true)
+  eq({ child.lua_get('_G.notes'), child.lua_get('_G.levels'), child.api.nvim_get_mode() },
+    { { 'agent-review: no room; review in tab 2' }, { vim.log.levels.ERROR }, { mode = 'n', blocking = false } })
+end
+
+T['an error that opened nothing shows on its own, as an error'] = function()
+  local top = repo_named('alone')
+  local address = host()
+  screen(80)
+  shown()
+  child.lua([[require('agent_review.ui.layout').open = function() error('no room', 0) end]])
+  levels()
+  local line = timed_start(top, address)
+  eq(vim.startswith(line, 'OPEN nvim'), true)
+  eq(vim.wait(1000, function() return #child.lua_get('_G.notes') > 0 end, 20), true)
+  eq({ child.lua_get('_G.notes'), child.lua_get('_G.levels'), child.api.nvim_get_mode() },
+    { { 'agent-review: no room' }, { vim.log.levels.ERROR }, { mode = 'n', blocking = false } })
+end
+
+-- The error first, then where the review is, then the notice, in one error.
+T['an error and the version notice join the message that says where the review is'] = function()
+  local top = repo_named('notice')
+  local address = host()
+  screen(120)
+  shown()
+  child.lua([[
+    local layout = require('agent_review.ui.layout')
+    local open = layout.open
+    layout.open = function(...)
+      open(...)
+      layout.current().notice = 'the agent runs 99'
+      error('no room', 0)
+    end
+  ]])
+  levels()
+  local line = timed_start(top, address)
+  eq({ line, child.api.nvim_get_mode() }, { 'OPENED', { mode = 'n', blocking = false } })
+  eq(vim.wait(1000, function() return #child.lua_get('_G.notes') > 0 end, 20), true)
+  eq({ child.lua_get('_G.notes'), child.lua_get('_G.levels'), child.api.nvim_get_mode() }, {
+    { 'agent-review: no room; the review is ready in tab 2 (:AgentReview open goes there); the agent runs 99' },
+    { vim.log.levels.ERROR }, { mode = 'n', blocking = false },
+  })
+end
+
+-- The space a message has is less without a status line: 85 columns no
+-- longer hold the whole message.
+T['the message that says where the review is fits the space a message has, not the width'] = function()
+  local top = repo_named('nostatus')
+  local address = host()
+  child.o.laststatus = 0
+  screen(85)
+  shown()
+  local line = timed_start(top, address)
+  eq({ line, child.api.nvim_get_mode() }, { 'OPENED', { mode = 'n', blocking = false } })
+  eq(vim.wait(1000, function() return #child.lua_get('_G.notes') > 0 end, 20), true)
+  eq({ child.lua_get('_G.notes'), child.api.nvim_get_mode() },
+    { { 'agent-review: review in tab 2' }, { mode = 'n', blocking = false } })
 end
 
 -- Sets agent_terminal.open in the child, and clears its notes after: the

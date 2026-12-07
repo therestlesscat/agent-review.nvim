@@ -199,6 +199,8 @@ end
 
 T['the notice']['opened from the agent, joins the one message that says where the review is'] = function()
   local top, id = started_by('99.0.0')
+  -- Wide enough for the whole message that says where the review is.
+  child.o.columns = 120
   local own = child.lua('return require("agent_review.version").version')
   child.lua([[
     _G.levels = {}
