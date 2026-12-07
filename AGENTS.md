@@ -136,6 +136,37 @@ A proposed item says how it passed each.
   characters with "…": #14's mark at the end of
   `agent-review: opening review <id> /` never showed; drawn first, it turned
   (seen in tmux under noice, 2026-12-02).
+- **A message longer than `v:echospace` puts Neovim at the hit-enter
+  prompt; one as long does not** (68 cells showed none at 80 columns, 69
+  did; 0.10.0 and 0.12.5). Under the default `ruler`, `showcmd` and
+  `laststatus=2` it is the width less 12; without a status line it is less
+  (51 at 80 columns), with `noshowcmd noruler` more (79). A message that
+  must not prompt is measured against `v:echospace`, never the width (#18,
+  2026-12-06).
+- **After an error message, any message puts Neovim at the hit-enter
+  prompt.** `vim.notify` at error level writes with `nvim_err_writeln`, and
+  the next message goes on a line of its own: an error followed by info or
+  another error prompted at 80 columns, also from two scheduled callbacks;
+  info followed by an error prompted on 0.10.0 only (0.10.0, 0.12.5).
+  Messages that go together after an error are joined into one, as
+  `command.remote` does (#18, 2026-12-06).
+- **A request from another process waits while Neovim waits at a prompt.**
+  `--remote-expr` goes through `nvim_eval`, which Neovim does not run at a
+  hit-enter or "more" prompt, or (on 0.10) in `confirm()`; and a message
+  shown inside a request that causes a prompt holds that request's own
+  answer, so `command.remote` shows its messages from `vim.schedule`. Only
+  api-fast calls such as `nvim_get_mode` are answered there. Its `blocking`
+  is also true while a key sequence is pending (`g`, `"`, `<C-w>`, a
+  mapping's first key until `timeoutlen`), so a prompt is told by a mode
+  starting with `r`. Inside `system()` Neovim answers nothing, not even
+  `nvim_get_mode` (#18, 0.10.0 and 0.12.5, 2026-12-06).
+- **A headless test Neovim shows no prompt; a test that needs one attaches
+  a screen over a raw socket** (`screen` in `tests/test_remote.lua`): an RPC
+  channel is closed by the redraw messages ("Invalid channel"). While the
+  child waits at a prompt, mini.test refuses `child.v` and `child.fn`;
+  `child.api.nvim_get_mode` still works, so the server name is read before
+  the keys are typed. With a screen, `confirm()` is mode `r?`, blocking only
+  on 0.10, and mode `c` on 0.11.2 (#18, 2026-12-06).
 - **To run keys with nothing scheduled running between them, a test uses a
   macro (`@q`).** `nvim_input` hands the keys over in turn, and callbacks put
   off with `vim.schedule` run between them, so a bug that needs them to wait
