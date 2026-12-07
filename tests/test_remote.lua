@@ -157,6 +157,96 @@ T['OPEN when that Neovim has no plugin, answers nothing, or is not there'] = fun
   eq(vim.startswith(out[4], 'OPEN nvim'), true)
 end
 
+-- Attaches a screen `cols` columns wide to the child, over a socket of its
+-- own: a headless Neovim shows no prompt. What Neovim draws is dropped; an
+-- RPC channel closes on it ("Invalid channel").
+local function screen(cols)
+  local ui = vim.fn.sockconnect('pipe', child.v.servername, { on_data = function() end })
+  MiniTest.finally(function() pcall(vim.fn.chanclose, ui) end)
+  vim.fn.chansend(ui, vim.mpack.encode({ 0, 1, 'nvim_ui_attach', { cols, 24, { ext_linegrid = true } } }))
+  eq(vim.wait(2000, function() return #child.api.nvim_list_uis() > 0 end, 20), true)
+end
+
+-- Runs `start` in `top` against the Neovim at `address`; returns its fourth
+-- line and the seconds it took.
+local function timed_start(top, address)
+  local before = vim.uv.hrtime()
+  local _, out = start(top, { NVIM = address })
+  return out[4], (vim.uv.hrtime() - before) / 1e9
+end
+
+-- At a prompt Neovim answers no --remote-expr, but it answers what mode it
+-- is in. A dialog is a prompt that blocks on 0.10 only; with a screen, 0.11.2
+-- shows it in mode c, where remote says busy.
+T['OPEN at once when that Neovim waits at a prompt, and nothing opens after it'] = MiniTest.new_set({
+  parametrize = { { ':echo "a\\nb"<CR>' }, { ':echo repeat("x\\n", 100)<CR>' }, { ':call confirm("x")<CR>' } },
+})
+T['OPEN at once when that Neovim waits at a prompt, and nothing opens after it']['in'] = function(keys)
+  local top = repo_named('prompt')
+  local address = host()
+  screen(80)
+  child.type_keys(keys)
+  eq(vim.wait(2000, function() return child.api.nvim_get_mode().mode ~= 'n' end, 20), true)
+  local line, took = timed_start(top, address)
+  eq({ vim.startswith(line, 'OPEN nvim'), took < 1 }, { true, true })
+  child.type_keys('<Esc>')
+  eq(vim.wait(2000, function() return child.api.nvim_get_mode().mode == 'n' end, 20), true)
+  vim.uv.sleep(300)
+  eq(child.fn.tabpagenr('$'), 1)
+end
+
+-- $NVIM is a host and port when that Neovim was started with --listen on one.
+T['OPENED from a Neovim that listens on a TCP port'] = function()
+  local top = repo_named('tcp')
+  host()
+  local address = child.fn.serverstart('127.0.0.1:0')
+  eq(address:match('^127%.0%.0%.1:%d+$') ~= nil, true)
+  local line = timed_start(top, address)
+  eq({ line, child.fn.tabpagenr('$') }, { 'OPENED', 2 })
+end
+
+-- Blocking too, but no prompt: it ends by itself, and the review opens then,
+-- as before the mode was asked. Wide, so that the message that says where
+-- the review is shows no prompt of its own.
+T['a key of a mapping still pending holds the open until it times out'] = function()
+  local top = repo_named('pending')
+  local address = host()
+  screen(120)
+  child.cmd('set timeoutlen=1000')
+  child.cmd('nnoremap <Space>a <Nop>')
+  child.type_keys('<Space>')
+  eq(child.api.nvim_get_mode(), { mode = 'n', blocking = true })
+  local line, took = timed_start(top, address)
+  eq({ line, took > 0.5, took < 4, child.fn.tabpagenr('$') }, { 'OPENED', true, true, 2 })
+end
+
+-- One that answers the mode after 2 seconds, its first bytes at once and the
+-- rest then, and then says nothing: the open request gets the time left of
+-- the 5 seconds, not 5 more.
+T['the open request has the time the mode left, within the 5 seconds'] = function()
+  local top = repo_named('slow')
+  local path = H.tmpdir() .. '/slow.sock'
+  local server = vim.uv.new_pipe(false)
+  local held, timer = {}, vim.uv.new_timer()
+  server:bind(path)
+  server:listen(8, function()
+    local client = vim.uv.new_pipe(false)
+    server:accept(client)
+    table.insert(held, client)
+    if #held > 1 then return end
+    local answer = vim.mpack.encode({ 1, 1, vim.NIL, { mode = 'n', blocking = false } })
+    client:write(answer:sub(1, 6))
+    timer:start(2000, 0, function() client:write(answer:sub(7)) end)
+  end)
+  MiniTest.finally(function()
+    timer:close()
+    for _, client in ipairs(held) do client:close() end
+    server:close()
+  end)
+  local line, took = timed_start(top, path)
+  eq({ vim.startswith(line, 'OPEN nvim'), #held, took > 4.5, took < 6 }, { true, 2, true, true })
+end
+
 T['a Neovim where text is being typed opens nothing'] = MiniTest.new_set({
   parametrize = { { 'i' }, { ':' }, { 'v' }, { 'q:' } },
 })

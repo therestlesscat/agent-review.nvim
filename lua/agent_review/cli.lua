@@ -104,9 +104,46 @@ local function open_command(id, top)
   return 'nvim -c ' .. require('agent_review.batch').quoted(words)
 end
 
+-- Asks the Neovim at `address` for its mode, over a socket of its own: a
+-- Neovim waiting at a prompt answers that (an api-fast call) but not the
+-- --remote-expr below. Returns the mode table; false when it never answered
+-- within `ms`; nil when it could not be reached or answered with an error.
+local function mode_of(address, ms)
+  local kind = (address:find('[/\\]') or not address:find(':%d+$')) and 'pipe' or 'tcp'
+  local answer
+  local unpack = vim.mpack.Unpacker()
+  local ok, chan = pcall(vim.fn.sockconnect, kind, address, {
+    on_data = function(_, data)
+      -- The unpacker keeps the start of a message cut between two pieces of
+      -- data, so each piece is given to it alone, from its first byte.
+      local piece, pos = table.concat(data, '\n'), 1
+      while answer == nil and pos <= #piece do
+        local read, msg, after = pcall(unpack, piece, pos)
+        if not read or not after or after <= pos then break end
+        pos = after
+        if type(msg) == 'table' and msg[1] == 1 and msg[2] == 1 then answer = msg end
+      end
+    end,
+  })
+  if not ok or chan == 0 then return nil end
+  vim.fn.chansend(chan, vim.mpack.encode({ 0, 1, 'nvim_get_mode', {} }))
+  vim.wait(ms, function() return answer ~= nil end, 10)
+  pcall(vim.fn.chanclose, chan)
+  if not answer then return false end
+  return type(answer[4]) == 'table' and answer[4] or nil
+end
+
 -- Asks the Neovim at `address`, the one the agent runs in, to open the review
 -- `id` of the repository `top`, within 5 seconds. Returns true when it did.
 local function open_in(address, id, top)
+  local limit, started = 5000, vim.uv.hrtime()
+  local mode = mode_of(address, limit)
+  -- At a prompt (hit-enter, more, a dialog) its mode starts with r. Other
+  -- blocking states, such as a key of a mapping still pending, end by
+  -- themselves, and the request below is answered then.
+  if not mode or (mode.blocking and tostring(mode.mode):sub(1, 1) == 'r') then return false end
+  local left = limit - math.floor((vim.uv.hrtime() - started) / 1e6)
+  if left <= 0 then return false end
   local function literal(text) return "'" .. text:gsub("'", "''") .. "'" end
   local nvim = vim.env.AGENT_REVIEW_NVIM
   if nvim == nil or nvim == '' then nvim = vim.v.progpath end
@@ -117,7 +154,7 @@ local function open_in(address, id, top)
   if not ok then return false end
   -- A Neovim that never answers ignores the TERM of the option timeout; this
   -- one ends it with KILL.
-  local res = job:wait(5000)
+  local res = job:wait(left)
   return res.code == 0 and res.stdout == 'OPENED'
 end
 
