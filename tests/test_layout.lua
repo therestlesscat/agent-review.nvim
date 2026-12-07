@@ -14,10 +14,15 @@ local T = MiniTest.new_set({
       child.lua([[
         _G.notes = {}
         vim.notify = function(msg) table.insert(_G.notes, msg) end
-        -- The windows of the review in this tab, by what they are.
+        -- The windows of the review in this tab, by what they are: by the
+        -- review's own handles while it is open, as a side can be hidden;
+        -- nil for a hidden side. `count` counts every window of the tab.
         function _G.wins()
           local w = vim.api.nvim_tabpage_list_wins(0)
-          return { panel = w[1], old = w[2], new = w[3], count = #w }
+          local r = require('agent_review.ui.layout').current()
+          if not r then return { panel = w[1], old = w[2], new = w[3], count = #w } end
+          local function shown(win) return vim.api.nvim_win_is_valid(win) and win or nil end
+          return { panel = r.panel_win, old = shown(r.old_win), new = shown(r.new_win), count = #w }
         end
         function _G.look(name)
           local win = wins()[name]
@@ -62,6 +67,8 @@ local function panel()
   return lines
 end
 local function tabs() return child.fn.tabpagenr('$') end
+-- The side the review of this tab hides, 'old' or 'new'; nil when both show.
+local function hidden() return child.lua('return require("agent_review.ui.layout").current().hidden or false') end
 
 -- Goes to the review window `name`.
 local function go(name) child.lua('vim.api.nvim_set_current_win(wins()[...])', { name }) end
@@ -695,9 +702,10 @@ T['guard: a file whose first change is at its top opens on line 1'] = function()
   local seen = { cursors() }
   press('b.txt', '<CR>')
   table.insert(seen, cursors())
+  -- Added: its new side alone.
   press('c.txt', '<CR>')
-  table.insert(seen, cursors())
-  eq(seen, { { 1, 1 }, { 1, 1 }, { 1, 1 } })
+  table.insert(seen, { hidden(), child.lua('return vim.fn.line(".", wins().new)') })
+  eq(seen, { { 1, 1 }, { 1, 1 }, { 'old', 1 } })
 end
 
 T['guard: refresh leaves the cursor where the reviewer put it'] = function()
@@ -714,16 +722,18 @@ T['the old side cannot be changed'] = function()
   eq(look('old').lines[1], 'one')
 end
 
-T['an added file has an empty left side, a deleted one an empty right side'] = function()
+T['a deleted file shows its old side alone, an added file its new side alone'] = function()
   local top = opened({ ['gone.lua'] = 'was\n' }, { ['gone.lua'] = false, ['new.lua'] = 'is\n' })
   press('gone.lua', '<CR>')
-  eq({ look('old').lines, look('new').lines, look('new').bar }, { { 'was' }, { '' }, 'new · deleted' })
-  eq({ look('new').modifiable, look('new').diff, look('old').diff }, { false, true, true })
+  local commit = vim.trim(H.git(top, 'rev-parse', '--short=7', 'HEAD'))
+  eq({ hidden(), child.lua_get('wins().count'), look('old').lines, look('old').bar },
+    { 'new', 2, { 'was' }, 'old · HEAD ' .. commit .. ' · deleted' })
+  eq({ look('old').modifiable, look('old').diff }, { false, true })
   eq(pcall(child.cmd, 'write'), false)
   eq(vim.uv.fs_stat(top .. '/gone.lua'), nil)
   press('new.lua', '<CR>')
-  eq({ look('old').lines, look('old').bar, look('new').lines }, { { '' }, 'old · no such file', { 'is' } })
-  eq({ look('old').modifiable, look('old').diff }, { false, true })
+  eq({ hidden(), child.lua_get('wins().count'), look('new').lines, look('new').bar, look('new').diff },
+    { 'old', 2, { 'is' }, 'new · working tree · added', true })
 end
 
 T['the fifth file opened shows only its own change'] = function()
@@ -858,7 +868,7 @@ end
 T['refresh tells a rename from what the file was before'] = function()
   local top = opened({ ['a.txt'] = 'kept\nhere\n' }, { ['b.txt'] = 'kept\nhere\n', ['a.txt'] = false })
   press('b.txt', '<CR>')
-  eq(look('old').lines, { '' })
+  eq(hidden(), 'old')
   H.git(top, 'add', '-A')
   child.cmd('AgentReview refresh')
   eq(panel()[4], 'R a.txt → b.txt')
@@ -2076,8 +2086,9 @@ T['an added file pads nothing'] = function()
   go('new')
   child.type_keys('\\w')
   child.lua('vim.wait(50)')
-  eq({ look('new').name, wraps(), padding('vim.api.nvim_win_get_buf(wins().new)'),
-    padding('vim.api.nvim_win_get_buf(wins().old)'), notes(), child.v.errmsg }, { top .. '/c.txt', { true, true }, 0, 0, {}, '' })
+  -- The new side alone wraps, and nothing pads it.
+  eq({ look('new').name, hidden(), child.lua('return vim.wo[wins().new].wrap'),
+    padding('vim.api.nvim_win_get_buf(wins().new)'), notes(), child.v.errmsg }, { top .. '/c.txt', 'old', true, 0, {}, '' })
 end
 
 T['nothing pads while the sides do not wrap'] = function()
@@ -2147,6 +2158,206 @@ T['panel_side is read when the tab is made, also when it is made again after a w
   ]], { dir }), true)
   p = placed(dir)
   eq({ tabs(), p.old.col < p.new.col, p.new.col < p.panel.col, p.panel.width, p.in_new }, { 2, true, true, 32, true })
+end
+
+
+-- A file with one side (#38): the side with no file is not shown, and the
+-- other side's bar says why.
+
+-- The windows of the review's tab that are no floats.
+local function split_wins() return child.lua([[return #vim.tbl_filter(function(win)
+  return vim.api.nvim_win_get_config(win).relative == ''
+end, vim.api.nvim_tabpage_list_wins(0))]]) end
+
+-- The width of the panel and of each side shown, nil for a hidden side.
+local function widths()
+  return child.lua([[
+    local w = wins()
+    return { vim.api.nvim_win_get_width(w.panel), w.old and vim.api.nvim_win_get_width(w.old) or vim.NIL,
+      w.new and vim.api.nvim_win_get_width(w.new) or vim.NIL }
+  ]])
+end
+
+-- A modified, an added, a deleted and a modified file, in the panel's order.
+local FOUR = { ['a.lua'] = 'a\n', ['c.lua'] = 'c\n', ['d.lua'] = 'd\n' }
+local FOUR_AFTER = { ['a.lua'] = 'A\n', ['b.lua'] = 'b\n', ['c.lua'] = false, ['d.lua'] = 'D\n' }
+
+T['a review whose first file is added opens with its new side alone, the panel kept'] = function()
+  child.o.columns = 120
+  opened({}, { ['a.txt'] = 'new\n' })
+  eq({ split_wins(), hidden(), widths(), look('new').diff, look('new').bar, where() },
+    { 2, 'old', { 32, vim.NIL, 87 }, true, 'new · working tree · added', 'new' })
+end
+
+T['a deleted file shows its old side alone, also after a refresh'] = function()
+  local top = opened({ ['gone.lua'] = 'was\n' }, { ['gone.lua'] = false })
+  child.cmd('AgentReview refresh')
+  eq({ hidden(), split_wins(), look('old').lines, vim.endswith(look('old').bar, ' · deleted'), notes(), child.v.errmsg },
+    { 'new', 2, { 'was' }, true, {}, '' })
+  eq(look('panel').lines[4], 'D gone.lua')
+  eq(top ~= nil, true)
+end
+
+T['next file through an added, a deleted and a modified file closes and opens a side, asking nothing'] = function()
+  child.o.columns = 120
+  local top, id = opened(FOUR, FOUR_AFTER)
+  local seen = { { split_wins(), hidden() } }
+  for _ = 1, 3 do
+    child.type_keys('\\]')
+    table.insert(seen, { split_wins(), hidden() })
+  end
+  eq(seen, { { 3, false }, { 2, 'old' }, { 2, 'new' }, { 3, false } })
+  eq({ look('new').name:match('[^/]*$'), widths(), look('old').diff, look('new').diff, tabs(), notes() },
+    { 'd.lua', { 32, 43, 43 }, true, true, 2, {} })
+  -- The new side came back right of the old side; back to the added file
+  -- and to a.lua, the old side comes back left of the new.
+  local p = placed(dir_of(top, id))
+  eq({ p.panel.col < p.old.col, p.old.col < p.new.col }, { true, true })
+  for _ = 1, 3 do child.type_keys('\\[') end
+  p = placed(dir_of(top, id))
+  eq({ look('new').name:match('[^/]*$'), p.panel.col < p.old.col, p.old.col < p.new.col, p.old.width, p.new.width },
+    { 'a.lua', true, true, 43, 43 })
+end
+
+T['panel_side right: a side opened again goes back left of the new side'] = function()
+  child.o.columns = 120
+  child.lua('require("agent-review").setup({ panel_side = "right" })')
+  notes()
+  local top, id = opened(FOUR, FOUR_AFTER)
+  child.type_keys('\\]')
+  -- The added file: its new side alone, the panel still on the right.
+  eq({ hidden(), split_wins(), widths() }, { 'old', 2, { 32, vim.NIL, 87 } })
+  -- Back to a.lua: the old side comes back left of the new.
+  child.type_keys('\\[')
+  local p = placed(dir_of(top, id))
+  eq({ p.old.col < p.new.col, p.new.col < p.panel.col, p.old.width, p.new.width }, { true, true, 43, 43 })
+  for _ = 1, 3 do child.type_keys('\\]') end
+  p = placed(dir_of(top, id))
+  eq({ p.old.col < p.new.col, p.new.col < p.panel.col, p.panel.width, p.old.width, p.new.width }, { true, true, 32, 43, 43 })
+end
+
+T['the cursor in the old side goes to the new side when the old one is hidden'] = function()
+  opened(FOUR, FOUR_AFTER)
+  go('old')
+  child.type_keys('\\]')
+  eq({ hidden(), where() }, { 'old', 'new' })
+end
+
+T['another file put in a side shown alone takes it out of diff mode, and its own file puts it back'] = function()
+  local top = opened({ ['a.lua'] = 'a\n' }, { ['a.lua'] = 'A\n', ['b.txt'] = 'new\n' })
+  child.type_keys('\\]')
+  go('new')
+  -- Another file in the side shown alone shows no diff mode; the side's
+  -- own file back, diff mode and the bar are back.
+  child.cmd('edit ' .. top .. '/a.lua')
+  eq({ hidden(), child.wo.diff }, { 'old', false })
+  child.cmd('buffer #')
+  eq({ child.wo.diff, look('new').bar }, { true, 'new · working tree · added' })
+end
+
+T['Enter on a deleted file puts the cursor in its old side'] = function()
+  opened(FOUR, FOUR_AFTER)
+  press('c.lua', '<CR>')
+  eq({ hidden(), where() }, { 'new', 'old' })
+end
+
+T['guard: a comment on the old side shows again in the window the old side gets back'] = function()
+  local top = repo(FOUR, FOUR_AFTER)
+  local id = session(top)
+  local at = require('agent_review.anchor').capture({ 'a' }, 1, 1)
+  assert(require('agent_review.store').add(dir_of(top, id), {
+    kind = 'change', body = 'Why?', side = 'old', path = 'a.lua',
+    line = at.line, line_end = at.line_end, anchor = at.anchor, fingerprint = at.fingerprint,
+  }))
+  child.o.columns = 120
+  child.fn.chdir(top)
+  child.cmd('AgentReview open')
+  child.type_keys('\\]')
+  child.type_keys('\\[')
+  eq(hidden(), false)
+  -- Read from the screen: a namespace kept to the closed window would draw nothing.
+  local row = child.lua([[
+    vim.cmd('redraw')
+    local win = wins().old
+    local row, left = vim.fn.screenpos(win, 1, 1).row, vim.fn.win_screenpos(win)[2]
+    local text = ''
+    for col = left, left + vim.api.nvim_win_get_width(win) - 1 do text = text .. vim.fn.screenstring(row, col) end
+    return text
+  ]])
+  eq(row:find('C1 change · draft', 1, true) ~= nil, true)
+end
+
+T[':q in a side shown alone asks the close question, and Cancel opens the review again as it was'] = function()
+  child.lua([[
+    _G.asked = 0
+    local before = vim.fn.confirm
+    vim.fn.confirm = function(msg, ...)
+      if type(msg) == 'string' and msg:find('is not finished', 1, true) then
+        _G.asked = _G.asked + 1
+        return 3
+      end
+      return before(msg, ...)
+    end
+  ]])
+  opened({ ['gone.lua'] = 'was\n' }, { ['gone.lua'] = false })
+  go('old')
+  child.cmd('quit')
+  eq(child.lua('return vim.wait(1000, function() return _G.asked == 1 and require("agent_review.ui.layout").current() ~= nil end)'), true)
+  eq({ tabs(), split_wins(), hidden(), vim.endswith(look('old').bar, ' · deleted'), look('old').lines },
+    { 2, 2, 'new', true, { 'was' } })
+end
+
+T['the wrap key wraps a new side shown alone, and the file keeps its own wrap after'] = function()
+  local top = opened({}, { ['a.txt'] = ('long line '):rep(20) .. '\n' })
+  go('new')
+  child.type_keys('\\w')
+  eq({ hidden(), child.lua('return vim.wo[wins().new].wrap') }, { 'old', true })
+  child.type_keys('\\w')
+  eq(child.lua('return vim.wo[wins().new].wrap'), false)
+  child.cmd('AgentReview close')
+  eq(fresh_wrap(top .. '/a.txt'), true)
+end
+
+T['a repository with no commits shows each file\'s new side alone'] = function()
+  local top = H.repo()
+  H.write(top .. '/a.txt', 'one\n')
+  assert(require('agent_review.session').create(top, { mode = 'worktree', files = {} }))
+  child.fn.chdir(top)
+  child.cmd('AgentReview open')
+  eq({ notes(), hidden(), split_wins(), look('new').bar }, { {}, 'old', 2, 'new · working tree · no commits yet' })
+end
+
+T['guard: an added file gone from disk has both sides empty, and both are shown'] = function()
+  local top = opened(TWO, vim.tbl_extend('force', TWO_AFTER, { ['c.txt'] = 'x\n' }))
+  vim.uv.fs_unlink(top .. '/c.txt')
+  press('c.txt', '<CR>')
+  eq({ hidden(), split_wins(), look('old').bar, look('new').bar }, { false, 3, 'old · no such file', 'new · not on disk' })
+end
+
+T['nohidden: unsaved text in a new side shown alone keeps it, and its window, when Neovim refuses the next file'] = function()
+  child.o.hidden = false
+  local top = opened({ ['gone.lua'] = 'was\n' }, { ['gone.lua'] = false, ['new.lua'] = 'is\n' })
+  press('new.lua', '<CR>')
+  go('new')
+  child.type_keys('Ax<Esc>')
+  press('gone.lua', '<CR>')
+  eq({ notes(), hidden(), split_wins(), look('new').name, look('new').diff, look('new').bar },
+    { { 'agent-review: new.lua has unsaved text; save it first' }, 'old', 2, top .. '/new.lua', true,
+      'new · working tree · added' })
+  child.cmd('bufdo! set nomodified')
+end
+
+T['a comment window over the new side moves onto the old side when the file is deleted'] = function()
+  local top = opened(TWO, TWO_AFTER)
+  go('new')
+  child.type_keys('\\c', 'why')
+  vim.uv.fs_unlink(top .. '/a.lua')
+  child.cmd('AgentReview refresh')
+  eq(child.lua([[
+    local float = vim.api.nvim_get_current_win()
+    local c = vim.api.nvim_win_get_config(float)
+    return { c.relative, c.win == wins().old, require('agent_review.ui.layout').current().hidden, vim.fn.mode() }
+  ]]), { 'win', true, 'new', 'i' })
 end
 
 return T

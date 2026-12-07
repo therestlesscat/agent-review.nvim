@@ -6,7 +6,8 @@
 --   'file'   the user's own buffer of the file at `path`
 --   'text'   the `lines`, read-only; `crlf` when they came from a file whose
 --            lines end in a carriage return and a line feed
---   'empty'  nothing, read-only
+--   'empty'  nothing, read-only; `why` is what the bar of the other side
+--            adds, as that side is shown alone
 local git = require('agent_review.git')
 
 local M = {}
@@ -19,7 +20,7 @@ function M.printable(text)
   return (text:gsub('%c', function(c) return '^' .. string.char((c:byte() + 64) % 128) end))
 end
 
-local function empty(label) return { kind = 'empty', label = label } end
+local function empty(label, why) return { kind = 'empty', label = label, why = why } end
 
 -- The side of the `lines` git gave, as Neovim reads the same bytes from disk:
 -- the other side is read that way, and all lines would differ otherwise.
@@ -51,8 +52,8 @@ end
 -- The old side of `row`, a row of git.changed_files, in the `session` of the
 -- repository `top`. Returns nil and the reason when git cannot give it.
 function M.old(top, session, row)
-  if not session.base_commit then return empty('old · no commits yet') end
-  if row.status == 'added' then return empty('old · no such file') end
+  if not session.base_commit then return empty('old · no commits yet', 'no commits yet') end
+  if row.status == 'added' then return empty('old · no such file', 'added') end
   local lines, unended = git.old_lines(top, session.base_commit, row.old_path or row.path)
   if not lines then return nil, unended end
   return text(lines, unended, old_label(session, row))
@@ -61,7 +62,7 @@ end
 -- The same for the new side. A link is not followed, as it may lead out of
 -- the repository: like git, the side shows where it leads.
 function M.new(top, session, row)
-  if row.status == 'deleted' then return empty('new · deleted') end
+  if row.status == 'deleted' then return empty('new · deleted', 'deleted') end
   if session.mode == 'staged' then
     local lines, unended = git.staged_lines(top, row.path)
     if not lines then return nil, unended end
@@ -69,7 +70,7 @@ function M.new(top, session, row)
   end
   local label, path = 'new · working tree', top .. '/' .. row.path
   local stat, err, name = vim.uv.fs_lstat(path)
-  if name == 'ENOENT' or name == 'ENOTDIR' then return empty('new · not on disk') end
+  if name == 'ENOENT' or name == 'ENOTDIR' then return empty('new · not on disk', 'not on disk') end
   if not stat then return nil, err end
   if stat.type == 'file' then return { kind = 'file', path = path, label = label } end
   if stat.type ~= 'link' then return nil, path .. ' is not a regular file' end

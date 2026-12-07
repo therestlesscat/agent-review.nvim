@@ -86,10 +86,12 @@ update.
    unless |agent-review.agent_terminal.open| is off, the review opens there
    instead, in a tab of its own, and a message names the tab.
 
-3. Neovim shows a tab with three windows: the file panel on the left (or
-   the right, with |agent-review.panel_side|), and the old and the new side
-   of the selected file, in diff mode. A file opens at its first change;
-   one you come back to is where you left it.
+3. Neovim shows a tab with the file panel on the left (or the right, with
+   |agent-review.panel_side|), and the old and the new side of the selected
+   file, in diff mode. A file opens at its first change;
+   one you come back to is where you left it. A file that is on one side
+   only, such as an added or a deleted file, shows that side alone, the
+   whole width, and its bar says why: `new · working tree · added`.
 
    The file panel holds, from the top:
    - What is reviewed and how many files: "Working tree · 3 files",
@@ -256,8 +258,9 @@ keys (`{ 'q', '<Esc>' }`), or `false` for none. Two actions of one window
 given one key: the one you set keeps it (of two you set, the one lower
 in the lists below), and Neovim warns.
 
-The old and the new side (`diff`). The keys are on the side's buffer only
-while the cursor is in a review window that shows it.
+The old and the new side (`diff`), or the one side shown alone. The keys
+are on the side's buffer only while the cursor is in a review window that
+shows it.
 
     keys.diff.change         <localleader>c  New change request (and Visual)
     keys.diff.question       <localleader>q  New question (and Visual)

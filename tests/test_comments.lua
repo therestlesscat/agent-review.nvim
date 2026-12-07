@@ -26,7 +26,13 @@ local T = MiniTest.new_set({
           return _G.answer
         end
         function _G.review() return require('agent_review.ui.layout').current() end
+        -- The side windows by the review's own handles: a side can be hidden.
         function _G.wins()
+          local r = review()
+          if r then
+            local function shown(win) return vim.api.nvim_win_is_valid(win) and win or nil end
+            return { panel = r.panel_win, old = shown(r.old_win), new = shown(r.new_win) }
+          end
           local w = vim.tbl_filter(function(win) return vim.api.nvim_win_get_config(win).relative == '' end,
             vim.api.nvim_tabpage_list_wins(0))
           return { panel = w[1], old = w[2], new = w[3] }
@@ -118,18 +124,22 @@ end
 T['an empty side and a read-only review take no comments, where a side with lines does'] = function()
   local top, dir, id = repo()
   open(top)
+  -- Added: its new side, shown alone, takes one.
+  show('c.lua')
+  go('new')
+  child.type_keys(',c')
+  eq(#floats(), 1)
+  child.type_keys('<Esc>', 'q')
+  -- Gone from disk as well: both sides empty, both shown, neither takes one.
+  vim.uv.fs_unlink(top .. '/c.lua')
+  show('d.lua')
   show('c.lua')
   go('old')
   child.type_keys(',c')
   eq({ floats(), notes() }, { {}, { 'agent-review: there is nothing to comment on: old · no such file' } })
   go('new')
   child.type_keys(',c')
-  eq(#floats(), 1)
-  child.type_keys('<Esc>', 'q')
-  show('d.lua')
-  go('new')
-  child.type_keys(',c')
-  eq({ floats(), notes() }, { {}, { 'agent-review: there is nothing to comment on: new · deleted' } })
+  eq({ floats(), notes() }, { {}, { 'agent-review: there is nothing to comment on: new · not on disk' } })
   child.cmd('AgentReview close')
   H.write(dir .. '/events.jsonl', '{"type":"finish","seq":1}\n')
   open(top, id)

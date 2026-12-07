@@ -50,7 +50,7 @@ T['an added and an untracked file have an empty old side'] = function()
   H.write(top .. '/untracked.txt', 'new\n')
   for _, path in ipairs({ 'added.txt', 'untracked.txt' }) do
     local old, new = sides(top, path)
-    eq(old, { kind = 'empty', label = 'old · no such file' })
+    eq(old, { kind = 'empty', label = 'old · no such file', why = 'added' })
     eq(new, { kind = 'file', path = top .. '/' .. path, label = 'new · working tree' })
   end
 end
@@ -63,7 +63,7 @@ T['a deleted file has an empty new side, in each mode'] = function()
   for _, mode in ipairs({ 'worktree', 'staged', 'branch' }) do
     local old, new = sides(top, 'a.txt', mode, mode == 'branch' and 'main' or nil)
     eq({ old.kind, old.lines }, { 'text', { 'one' } })
-    eq(new, { kind = 'empty', label = 'new · deleted' })
+    eq(new, { kind = 'empty', label = 'new · deleted', why = 'deleted' })
   end
 end
 
@@ -74,7 +74,7 @@ T['a deleted file that is back on disk stays empty until the list is made again'
   vim.uv.fs_unlink(top .. '/a.txt')
   local data, rows = session(top, 'worktree')
   H.write(top .. '/a.txt', 'back\n')
-  eq(S().new(top, data, rows['a.txt']), { kind = 'empty', label = 'new · deleted' })
+  eq(S().new(top, data, rows['a.txt']), { kind = 'empty', label = 'new · deleted', why = 'deleted' })
 end
 
 T['a renamed file shows its old path on the left'] = function()
@@ -139,7 +139,7 @@ T['a repository with no commits has an empty old side that says so'] = function(
   H.git(top, 'add', 'a.txt')
   for _, mode in ipairs({ 'worktree', 'staged' }) do
     local data, rows = session(top, mode)
-    eq(S().old(top, data, rows['a.txt']), { kind = 'empty', label = 'old · no commits yet' })
+    eq(S().old(top, data, rows['a.txt']), { kind = 'empty', label = 'old · no commits yet', why = 'no commits yet' })
     eq(S().new(top, data, rows['a.txt']).kind, mode == 'staged' and 'text' or 'file')
   end
 end
@@ -221,11 +221,11 @@ T['a file that went away since it was listed'] = function()
   H.write(top .. '/sub/a.txt', 'two\n')
   local data, rows = session(top, 'worktree')
   vim.uv.fs_unlink(top .. '/sub/a.txt')
-  eq(S().new(top, data, rows['sub/a.txt']), { kind = 'empty', label = 'new · not on disk' })
+  eq(S().new(top, data, rows['sub/a.txt']), { kind = 'empty', label = 'new · not on disk', why = 'not on disk' })
   -- The folder is a file now.
   vim.uv.fs_rmdir(top .. '/sub')
   H.write(top .. '/sub', 'x\n')
-  eq(S().new(top, data, rows['sub/a.txt']), { kind = 'empty', label = 'new · not on disk' })
+  eq(S().new(top, data, rows['sub/a.txt']), { kind = 'empty', label = 'new · not on disk', why = 'not on disk' })
 end
 
 T['a file that cannot be looked at is an error, not one that is gone'] = function()

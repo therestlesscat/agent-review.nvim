@@ -466,6 +466,24 @@ local function set_bar(win, label)
   vim.wo[win][0].winbar = label:gsub('%%', '%%%%')
 end
 
+-- The windows of the sides that are shown: both, or the one that has the
+-- file when the other side is hidden (`review.hidden`, 'old' or 'new').
+local function side_wins(review)
+  local wins = {}
+  for _, side in ipairs({ 'old', 'new' }) do
+    if review.hidden ~= side and vim.api.nvim_win_is_valid(review[side .. '_win']) then
+      table.insert(wins, review[side .. '_win'])
+    end
+  end
+  return wins
+end
+
+-- The window the cursor goes to in a shown file: the new side, or the old
+-- side when the new one is hidden.
+local function main_win(review)
+  return review.hidden == 'new' and review.old_win or review.new_win
+end
+
 -- Whether a mark must say it is kept to its namespace's windows: on 0.10,
 -- as in marks.lua.
 local SCOPED = vim.api.nvim__win_add_ns ~= nil and vim.api.nvim__ns_set == nil
@@ -683,7 +701,7 @@ local ACTIONS = {
     end
     local ok, err = M.show(review, row)
     if not ok then return say(err) end
-    vim.api.nvim_set_current_win(review.new_win)
+    vim.api.nvim_set_current_win(main_win(review))
   end,
   refresh = function(review)
     local ok, err = M.refresh(review)
@@ -815,23 +833,88 @@ local function follow(review)
   end
 end
 
--- Turns diff mode on in both sides.
+-- Turns diff mode on in the sides that are shown. A side shown alone stays
+-- in diff mode, as every side: it has nothing to compare, but it keeps the
+-- review's 'nowrap' and its wrap key.
 local function join(review)
-  diff(review.old_win, 'diffthis')
-  diff(review.new_win, 'diffthis')
-  -- :diffthis turns 'wrap' off; a choice made in the review holds.
-  if review.wrap ~= nil then
-    vim.wo[review.old_win][0].wrap = review.wrap
-    vim.wo[review.new_win][0].wrap = review.wrap
+  for _, win in ipairs(side_wins(review)) do
+    local side = win == review.old_win and 'old' or 'new'
+    diff(win, 'diffthis')
+    -- :diffthis turns 'wrap' off; a choice made in the review holds.
+    if review.wrap ~= nil then vim.wo[win][0].wrap = review.wrap end
+    set_bar(win, review[side .. '_label'])
   end
-  set_bar(review.old_win, review.old_label)
-  set_bar(review.new_win, review.new_label)
   level(review)
+end
+
+-- The window of the side shown alone, and its buffer; nil when both are shown.
+local function lone(review)
+  if review.hidden == 'old' then return review.new_win, review.new_buf end
+  if review.hidden == 'new' then return review.old_win, review.old_buf end
+end
+
+-- Keeps the review's marks and padding to the side windows there: on 0.11
+-- and later, a closed window in the list makes Neovim refuse all of it.
+local function scope(review)
+  local wins = side_wins(review)
+  marks.scope(review.ns, wins)
+  marks.scope(review.level_ns, wins)
+end
+
+-- Closes the window of `side`, which has no file, so that the other side
+-- takes its columns. It is the review's own close: the WinClosed watch lets
+-- it go. A comment, thread or help window over it moves onto the other side;
+-- left, Neovim would draw it at the top left of the screen.
+local function hide(review, side)
+  local win = review[side .. '_win']
+  local other = side == 'old' and review.new_win or review.old_win
+  local current = vim.api.nvim_get_current_win()
+  review.hidden = side
+  if vim.api.nvim_win_is_valid(win) then
+    for _, float in ipairs(vim.api.nvim_tabpage_list_wins(review.tab)) do
+      local config = vim.api.nvim_win_get_config(float)
+      if config.relative == 'win' and config.win == win then
+        vim.api.nvim_win_set_config(float, { relative = 'win', win = other, row = config.row, col = config.col })
+      end
+    end
+    -- Its diff mode is off already: put turned it off in every side. Its
+    -- buffer, the review's own, takes no bar along: join sets it again.
+    review.hiding = win
+    vim.api.nvim_win_close(win, true)
+    review.hiding = nil
+  end
+  -- Neovim puts the cursor in the window that takes the columns, the other
+  -- side while the panel keeps 'winfixwidth'; without it, maybe the panel.
+  if current == win and vim.api.nvim_win_is_valid(other) then vim.api.nvim_set_current_win(other) end
+  scope(review)
+end
+
+-- Opens the window of the hidden side again, with `buf` in it, as a split of
+-- the side shown alone: to its left for the old side, to its right for the
+-- new. The split halves it, and the cursor stays where it is.
+local function unhide(review, buf)
+  local side = review.hidden
+  local win = vim.api.nvim_open_win(buf, false, { split = side == 'old' and 'left' or 'right', win = (lone(review)) })
+  review[side .. '_win'] = win
+  review.hidden = nil
+  scope(review)
 end
 
 -- Turns diff mode off when one of the sides is another file, and on again
 -- when both are back.
 local function check_sides(review)
+  -- A side shown alone: in diff mode while it shows its file.
+  if review.hidden then
+    local win, buf = lone(review)
+    if not vim.api.nvim_win_is_valid(win) then return end
+    local shown = vim.api.nvim_win_get_buf(win) == buf
+    if shown and not vim.wo[win].diff then
+      join(review)
+    elseif not shown and vim.wo[win].diff then
+      diff(win, 'diffoff')
+    end
+    return
+  end
   if not (vim.api.nvim_win_is_valid(review.old_win) and vim.api.nvim_win_is_valid(review.new_win)) then return end
   local old_in = vim.api.nvim_win_get_buf(review.old_win) == review.old_buf
   local new_in = vim.api.nvim_win_get_buf(review.new_win) == review.new_buf
@@ -857,20 +940,31 @@ local function put_buf(win, buf)
 end
 
 -- Puts both sides in their windows, or, when Neovim refuses one, leaves them
--- as they were.
-local function put(review, old_buf, old_label, new_buf, new_label)
+-- as they were. `alone` names the side to hide, which has no file: its
+-- window closes once the other side is in, and opens again for a file with
+-- two sides.
+local function put(review, old_buf, old_label, new_buf, new_label, alone)
+  local was = review.hidden
+  if was and was ~= alone then unhide(review, was == 'old' and old_buf or new_buf) end
+  local wins = side_wins(review)
   -- What leaves a window takes the options it has there along.
-  diff(review.new_win, 'diffoff!')
-  set_bar(review.old_win, '')
-  set_bar(review.new_win, '')
-  local before = vim.api.nvim_win_get_buf(review.new_win)
-  local ok, err = put_buf(review.new_win, new_buf)
-  if ok then
+  diff(wins[1], 'diffoff!')
+  for _, win in ipairs(wins) do set_bar(win, '') end
+  local ok, err, before = true, nil, nil
+  if review.hidden ~= 'new' then
+    before = vim.api.nvim_win_get_buf(review.new_win)
+    ok, err = put_buf(review.new_win, new_buf)
+  end
+  if ok and review.hidden ~= 'old' then
     ok, err = put_buf(review.old_win, old_buf)
-    if not ok then put_buf(review.new_win, before) end
+    if not ok and before then put_buf(review.new_win, before) end
   end
   if ok then
     review.old_buf, review.old_label, review.new_buf, review.new_label = old_buf, old_label, new_buf, new_label
+    if alone and alone ~= review.hidden then hide(review, alone) end
+  elseif was and was ~= review.hidden then
+    -- The side opened for this file goes again.
+    hide(review, was)
   end
   check_sides(review)
   return ok, err
@@ -1167,7 +1261,7 @@ end
 -- when the change starts there, which ]c from line 1 would skip. No jump is
 -- left in the jump lists.
 local function to_first_change(review)
-  for _, win in ipairs({ review.old_win, review.new_win }) do
+  for _, win in ipairs(side_wins(review)) do
     vim.api.nvim_win_call(win, function()
       vim.fn.cursor(1, 1)
       if vim.fn.diff_hlID(1, 1) == 0 and vim.fn.diff_filler(1) == 0 then vim.cmd('keepjumps normal! ]c') end
@@ -1202,8 +1296,16 @@ function M.show(review, row)
     new_buf, err = text_buf(review, review.session.mode == 'staged' and 'staged' or 'new', row.path, new)
     if not new_buf then return nil, err end
   end
+  -- A side with no file is not shown, unless neither side has one; the bar
+  -- of the side shown says why.
+  local alone, old_label, new_label = nil, old.label, new.label
+  if old.kind == 'empty' and new.kind ~= 'empty' then
+    alone, new_label = 'old', new.label .. ' · ' .. old.why
+  elseif new.kind == 'empty' and old.kind ~= 'empty' then
+    alone, old_label = 'new', old.label .. ' · ' .. new.why
+  end
   local ok
-  ok, err = put(review, old_buf, old.label, new_buf, new.label)
+  ok, err = put(review, old_buf, old_label, new_buf, new_label, alone)
   if not ok then return nil, err end
   local moved = not review.row or review.row.path ~= row.path
   review.row = row
@@ -1254,7 +1356,8 @@ function M.refresh(review)
   -- The panel's window may have held another buffer while the file was shown.
   if review.row and review.row.path ~= before then follow(review) end
   if not ok then return nil, err end
-  vim.cmd('checktime ' .. vim.api.nvim_win_get_buf(review.new_win))
+  -- A hidden new side has no file to check.
+  if review.hidden ~= 'new' then vim.cmd('checktime ' .. vim.api.nvim_win_get_buf(review.new_win)) end
   return true
 end
 
@@ -2055,6 +2158,8 @@ local function watch_windows(review)
   vim.api.nvim_create_autocmd('WinClosed', { group = review.group, callback = function(event)
     local win = tonumber(event.match)
     if win ~= review.panel_win and win ~= review.old_win and win ~= review.new_win then return end
+    -- A side the review hides itself.
+    if win == review.hiding then return end
     if win ~= review.panel_win then
       -- Neovim turns diff mode off in the other side before that one closes,
       -- so 'nowrap' goes back in both now.
@@ -2262,7 +2367,7 @@ function M.open(top, dir, force, quiet, wait, at)
   end
   if ok and row then ok, err = M.show(review, row) end
   pcall(vim.api.nvim_buf_delete, empty, {})
-  vim.api.nvim_set_current_win(review.new_win)
+  vim.api.nvim_set_current_win(main_win(review))
   review.notice = M.version_notice(data)
   if review.notice and not quiet then vim.notify('agent-review: ' .. review.notice, vim.log.levels.WARN) end
   return ok, err

@@ -108,9 +108,10 @@ into a side; the keys of the comment and thread windows each time one
 opens; the file panel's when a review opens, so a review already open keeps
 its own until its tab is closed and it is opened again.
 
-The old and the new side, the review's two editor windows (`diff`). These
-keys work only there: in the file panel, move to a file and press its open
-key, or press its own keys for the next or previous file.
+The old and the new side, the review's editor windows (`diff`): two, or one
+for a file that is on one side only. These keys work only there: in the file
+panel, move to a file and press its open key, or press its own keys for the
+next or previous file.
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -292,8 +293,9 @@ opens, unless it is set already: set your own with `:highlight` or
 3. Neovim shows a tab with the changed files, as a tree of folders, on the
    left (or the right, with `panel_side`) and the old and new side of the
    selected file, in Neovim's diff mode. A file opens at its first change; one
-   you come back to is where you left it. `<localleader>w` wraps long lines in
-   both sides, or stops.
+   you come back to is where you left it. An added or a deleted file shows its
+   one side alone, the whole width, and its bar says why. `<localleader>w`
+   wraps long lines in both sides, or stops.
 4. Put the cursor on a line, or select several, and press
    `<localleader>c` for a change request or `<localleader>q` for a question.
    Write the comment and save it with `<C-s>`: it is a draft.

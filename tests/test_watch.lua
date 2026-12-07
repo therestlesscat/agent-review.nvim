@@ -21,7 +21,13 @@ local T = MiniTest.new_set({
         vim.g.maplocalleader = ','
         require('agent-review').setup({ poll_interval_ms = 100 })
         function _G.review() return require('agent_review.ui.layout').current() end
+        -- The side windows by the review's own handles: a side can be hidden.
         function _G.wins()
+          local r = review()
+          if r then
+            local function shown(win) return vim.api.nvim_win_is_valid(win) and win or nil end
+            return { panel = r.panel_win, old = shown(r.old_win), new = shown(r.new_win) }
+          end
           local w = vim.tbl_filter(function(win) return vim.api.nvim_win_get_config(win).relative == '' end,
             vim.api.nvim_tabpage_list_wins(0))
           return { panel = w[1], old = w[2], new = w[3] }
@@ -401,7 +407,26 @@ T['in a staged review, the file shown deleted and staged is shown afresh as dele
   open(top)
   H.git(top, 'rm', '-q', '-f', 'a.lua')
   wait_for('review().row.status == "deleted"')
-  eq({ child.lua_get('vim.wo[wins().new].winbar'), notes() }, { 'new · deleted', {} })
+  -- The old side alone, its bar saying why.
+  eq({ child.lua_get('review().hidden'), vim.endswith(child.lua_get('vim.wo[wins().old].winbar'), ' · deleted'), notes() },
+    { 'new', true, {} })
+end
+
+T['a staged review in a tab not shown hides the new side of a file staged as deleted, and the tab stays'] = function()
+  local top = staged_setup()
+  open(top)
+  local dir = vim.fs.dirname(vim.fn.glob(top .. '/.agent-review/*/session.json'))
+  child.cmd('tabfirst')
+  H.git(top, 'rm', '-q', '-f', 'a.lua')
+  local find = 'require("agent_review.ui.layout").find(' .. vim.inspect(dir) .. ')'
+  wait_for(find .. '.row.status == "deleted"')
+  eq(child.lua([[
+    local r, tab = ]] .. find .. [[, vim.api.nvim_get_current_tabpage()
+    local wins = vim.tbl_filter(function(win) return vim.api.nvim_win_get_config(win).relative == '' end,
+      vim.api.nvim_tabpage_list_wins(r.tab))
+    return { vim.api.nvim_tabpage_get_number(tab), r.hidden, #wins, vim.endswith(vim.wo[r.old_win].winbar, ' · deleted') }
+  ]]), { 1, 'new', 2, true })
+  eq(notes(), {})
 end
 
 T['in a staged review, the file shown turned binary stays as it was'] = function()
