@@ -55,6 +55,11 @@ The rest - the code, its tests, the facts learned the hard way - is in
 - **1.7** An issue lets someone take it up without redoing the work: what the user sees; why, with the code by file, function and line; every case seen, by the shape of its data; how to see it, with a made-up example; what a fix touches; what is not yet known. Its text follows 5.4. Before a draft is shown, each section is checked to be there, and what was seen is told apart from what was counted or read from code.
 - **1.8** An issue that does not reproduce, or works again with no commit shown to fix it, is not closed: it gets a comment - what was tested, on which Neovim and which agent, what would settle it - and the labels `investigate` and `low-priority`.
 - **1.9** An ask that can be read more than one way is taken in one reading, and the reply says which.
+- **1.10** When an issue is taken, its complexity is judged before a plan is drafted, by 2.10's measures: the files and shared modules it touches, new state or a new moving part, what else runs through the code, and how sure the agent is that nothing else breaks. When it is very low - a change of a few lines, with high confidence that nothing else regresses - the agent asks the owner whether to take the short path: the plan in chat (2.21), with no plan doc and no plan review. The path is taken only on the owner's yes; everything else in the loop stays.
+
+### Where these come from
+
+- **1.10 The short path.** On 2026-12-06, after #30's 45-line test change had gone through a plan doc, a plan review and two rounds, the owner asked that a change of a few lines go without a plan doc or a plan review, the agent asking first.
 
 ## 2. Write the plan
 
@@ -78,7 +83,7 @@ The rest - the code, its tests, the facts learned the hard way - is in
 - **2.18** The plan lists its commits, 200 to 400 lines each with tests, in build order: part, files, checks, size, version, what it needs built first. Each is a part that works on its own. Over about 600, the plan says why it cannot be cut further, and the owner decides. A size counts each check with its setup; tests are about 70 % of a part, and estimates here have run low (background below).
 - **2.19** A planned check is read against the rules of what it drives before the plan goes out, so it is not one that cannot run.
 - **2.20** A new plan for an issue that already has a plan doc is a new root tab in that doc, after the old root and linked from its byline.
-- **2.21** A waived plan doc moves the plan into the chat, written as the doc would hold it. It waives nothing else: choices asked, a fresh review, an explicit yes, a build review against it. A waived doc does not mean the work should be done as fast as possible.
+- **2.21** A waived plan doc moves the plan into the chat, written as the doc would hold it. It waives nothing else: choices asked, a fresh review (unless the owner took 1.10's short path), an explicit yes, a build review against it. A waived doc does not mean the work should be done as fast as possible.
 - **2.22** A bug fix's plan proposes a live check in a running Neovim, before and after: the failure seen with the old code, gone with the new. A plan that would skip it asks that as a question, with a recommendation. A live check writes only what the owner names, and can make its own case where none exists.
 - **2.23** Every suggestion of a new issue - a plan question, a reply, a finding - says how complex folding it in would be, in the first draft. A follow-up that is researched and cheap is offered for folding, with its cost (2.14), rather than filed.
 - **2.24** Before offering readings of a rule, trace how the value it reads is built, from the code and the data, and have a fresh agent derive the readings from the code, not from yours.
@@ -98,7 +103,7 @@ The rest - the code, its tests, the facts learned the hard way - is in
 
 ## 3. Plan review
 
-- **3.1** Every plan round is read by a fresh agent before it goes to the owner: handed the doc, pointed at the code, `AGENTS.md` and this file, never the conversation or the author's conclusions. It looks for what the plan assumes without saying.
+- **3.1** Every plan round is read by a fresh agent before it goes to the owner, except on 1.10's short path: handed the doc, pointed at the code, `AGENTS.md` and this file, never the conversation or the author's conclusions. It looks for what the plan assumes without saying.
 - **3.2** Two or more when one would take over about 7 minutes (A.1), asked first with the cost (A.2). Each gets the doc exported to one file, the files and functions to read, about 30 tool calls, a numbered list for its report, and the contract between the halves.
 - **3.3** What it finds is surveyed and dealt with in the round's one write; the message to the owner names it, and the agent's cost.
 - **3.4** A reviewer's fix is read for what it newly allows before it enters the plan. Before code that cleans up, look for not making the thing. When fixes start stacking on fixes, step back and look for the simpler model that removes the need for them.
