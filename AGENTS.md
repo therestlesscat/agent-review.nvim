@@ -283,6 +283,19 @@ A proposed item says how it passed each.
   check only that step 2 names `:AgentReview open` in each, not that the two
   agree (#20's plan missed the help page's copy until its plan review,
   2026-12-05).
+- **The final comment window and the comment window open in Insert mode**
+  (`startinsert` in `ui/comments.lua`): keys a live check sends go in as
+  text until `<Esc>`. #19's first live check typed `:w` into Neovim B's
+  final comment window, so B never finished the review, and its "before and
+  after" compared two runs in which nothing happened (2026-12-07).
+- **`look` (`ui/layout.lua`) says `taken over by another Neovim (process N)`
+  once this Neovim's lock token is gone, whether or not that Neovim still
+  holds the lock:** that branch reads neither `released` nor `alive`. A
+  reason from the session's state (`over`) keeps the token, so a later look
+  can make the review writable again. A look outside `M.check` renders when
+  it changes the reason, and rereads when it makes the review writable:
+  `M.check` acts only on a change it finds itself, so a reason stored
+  elsewhere was never drawn (#19's plan and build reviews, 2026-12-07).
 - **Leave nothing running.** Kill any server, watcher, headless Neovim or
   background job you start, in the turn you use it.
 
