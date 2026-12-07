@@ -1465,6 +1465,16 @@ end
 -- it read-only and says how many comments still wait for a reply. Returns
 -- true, or nil after saying why not.
 local function complete(review, what, check, text)
+  -- Why it was read-only may be out of date: another Neovim may have finished
+  -- it since, or it may be writable again. As the 30-second look does, what
+  -- changed is shown, and what was placed meanwhile is written.
+  if review.read_only and look(review) then
+    if not review.read_only then
+      reread(review)
+      draw(review)
+    end
+    render(review)
+  end
   if review.read_only then return not_finished(review, nil, text) end
   local result, err, repaired = send.finish(review.dir, review.session, what, check, text)
   -- Finished, the review is read-only now.
@@ -1647,12 +1657,25 @@ local function finish_after(review)
   finishing[review.dir] = review
   sync_keys()
   M.finish(review, function(finished, kept)
-    -- Found finished, it is not left open: not_finished said so.
-    if review.read_only == 'finished' and kept then
-      vim.notify('agent-review: the final comment is in the unnamed register', vim.log.levels.WARN)
-    elseif not finished and review.read_only ~= 'finished' then
-      vim.notify(('agent-review: review %s was left open; the agent keeps waiting%s'):format(review.id,
-        kept and '; the final comment is in the unnamed register' or ''), vim.log.levels.WARN)
+    local register = kept and '; the final comment is in the unnamed register' or ''
+    if not finished then
+      -- Set when a refused finish has said why already.
+      local before = review.read_only
+      -- Another Neovim, or the agent, may have ended it meanwhile.
+      look(review)
+      local now = review.read_only
+      -- Ended for the agent. A review taken over is still open: a look cannot
+      -- tell whether that Neovim has let go since.
+      local ended = now == 'finished' or now == 'replaced by a newer review'
+      if ended and now ~= before then
+        vim.notify(('agent-review: review %s is %s%s'):format(review.id, now, register),
+          (now == 'finished' and not kept) and vim.log.levels.INFO or vim.log.levels.WARN)
+      elseif before and now then
+        if kept then vim.notify('agent-review: the final comment is in the unnamed register', vim.log.levels.WARN) end
+      else
+        vim.notify(('agent-review: review %s was left open; the agent keeps waiting%s'):format(review.id, register),
+          vim.log.levels.WARN)
+      end
     end
     forget(review)
   end, true)

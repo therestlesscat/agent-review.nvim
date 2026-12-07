@@ -808,6 +808,164 @@ T[':q, Finish, the review finished by another Neovim before the save']['is not s
   eq({ has_tab(dir), final_open(), session.state(dir) }, { false, false, 'finished' })
 end
 
+-- What another Neovim or the agent did while the final comment window was
+-- open, after :q and Finish (#19), each message with its level.
+local REGISTER = '; the final comment is in the unnamed register'
+local WARN, INFO, ERROR = vim.log.levels.WARN, vim.log.levels.INFO, vim.log.levels.ERROR
+
+local function hear()
+  notes()
+  child.lua('_G.heard = {} local shown = vim.notify vim.notify = function(m, l) table.insert(_G.heard, { m, l }) shown(m, l) end')
+end
+local function heard() return child.lua('local h = _G.heard _G.heard = {} return h') end
+
+-- As another Neovim's open! leaves the lock of the review in `dir`: its
+-- process runs (this test's own), and with `released` it has let go again.
+local function take_over(dir, released)
+  H.write(dir .. '/nvim.lock', vim.json.encode({ version = 1, pid = vim.fn.getpid(), token = 'other', released = released }))
+end
+-- As another Neovim's Finish leaves the review in `dir`.
+local function finish_elsewhere(dir) assert(require('agent_review.events').append(dir, { type = 'finish' })) end
+-- As start --replace leaves it.
+local function replace(dir) H.write(dir .. '/closed', '{}') end
+
+local function until_left()
+  child.lua('vim.wait(2000, function() return not require("agent_review.ui.comments").current() end, 10)')
+end
+
+-- Why a save was refused when the Neovim of process `pid` (this test's own
+-- when not given) took the review over.
+local function refused(pid)
+  return ('agent-review: this review is taken over by another Neovim (process %d); it was not finished')
+    :format(pid or vim.fn.getpid())
+end
+
+T[':q, Finish, finished by another Neovim, the window left'] = MiniTest.new_set({
+  parametrize = { { 'Later.' }, { '' } },
+})
+
+T[':q, Finish, finished by another Neovim, the window left']['says it is finished'] = function(text)
+  local top, dir, id = repo()
+  open(top)
+  finish_after_q(dir)
+  take_over(dir)
+  finish_elsewhere(dir)
+  hear()
+  if text ~= '' then child.type_keys(text) end
+  child.type_keys('<Esc>', '<C-w>w')
+  until_left()
+  if text ~= '' then
+    eq(heard(), { { ('agent-review: review %s is finished%s'):format(id, REGISTER), WARN } })
+    eq(child.fn.getreg('"'), 'Later.')
+  else
+    eq(heard(), { { ('agent-review: review %s is finished'):format(id), INFO } })
+  end
+  eq({ final_open(), session.state(dir), lock(dir).token }, { false, 'finished', 'other' })
+end
+
+T[':q, Finish, replaced by a newer review, the window left: says so, and gives the lock up'] = function()
+  local top, dir, id = repo()
+  open(top)
+  finish_after_q(dir)
+  replace(dir)
+  hear()
+  child.type_keys('<Esc>', '<C-w>w')
+  until_left()
+  eq(heard(), { { ('agent-review: review %s is replaced by a newer review'):format(id), WARN } })
+  eq({ session.state(dir), lock(dir).released }, { 'closed', true })
+end
+
+T[':q, Finish, taken over, a save refused, finished by the other Neovim: the next save says so'] = function()
+  local top, dir = repo()
+  open(top)
+  finish_after_q(dir)
+  take_over(dir)
+  hear()
+  child.type_keys('Done.', '<Esc>', ':w<CR>')
+  eq(heard(), { { refused(), ERROR } })
+  finish_elsewhere(dir)
+  child.type_keys(':w<CR>')
+  eq(heard(), { { 'agent-review: your final comment was not sent; this review is already finished', WARN } })
+  child.type_keys('<C-w>w')
+  until_left()
+  eq(heard(), { { 'agent-review: the final comment is in the unnamed register', WARN } })
+  eq(child.fn.getreg('"'), 'Done.')
+end
+
+T[':q, Finish, taken over, a save refused, the window left'] = MiniTest.new_set({
+  parametrize = { { 'still held' }, { 'finished' }, { 'replaced' } },
+})
+
+T[':q, Finish, taken over, a save refused, the window left']['says only what is new since the save'] = function(since)
+  local top, dir, id = repo()
+  open(top)
+  finish_after_q(dir)
+  take_over(dir)
+  hear()
+  child.type_keys('Done.', '<Esc>', ':w<CR>')
+  eq(heard(), { { refused(), ERROR } })
+  if since == 'finished' then finish_elsewhere(dir) end
+  if since == 'replaced' then replace(dir) end
+  child.type_keys('<C-w>w')
+  until_left()
+  local said = {
+    ['still held'] = 'agent-review: the final comment is in the unnamed register',
+    finished = ('agent-review: review %s is finished%s'):format(id, REGISTER),
+    replaced = ('agent-review: review %s is replaced by a newer review%s'):format(id, REGISTER),
+  }
+  eq(heard(), { { said[since], WARN } })
+  eq(lock(dir).token, 'other')
+end
+
+T[':q, Finish, taken over by another Neovim, the window left'] = MiniTest.new_set({
+  parametrize = { { false }, { true } },
+})
+
+T[':q, Finish, taken over by another Neovim, the window left']['is left open, held or let go'] = function(released)
+  local top, dir, id = repo()
+  open(top)
+  finish_after_q(dir)
+  take_over(dir, released or nil)
+  hear()
+  child.type_keys('<Esc>', '<C-w>w')
+  until_left()
+  eq(heard(), { { ('agent-review: review %s was left open; the agent keeps waiting'):format(id), WARN } })
+  eq({ lock(dir).token, lock(dir).released == true }, { 'other', released })
+end
+
+T['Finish in the tab, taken over, a save refused, finished by the other Neovim, saved again: the panel says finished'] = function()
+  local top, dir = repo()
+  open(top)
+  go('panel')
+  child.type_keys('F')
+  eq(final_open(), true)
+  take_over(dir)
+  hear()
+  child.type_keys('Done.', '<Esc>', ':w<CR>')
+  eq(heard(), { { refused(), ERROR } })
+  finish_elsewhere(dir)
+  child.type_keys(':w<CR>')
+  eq(heard(), { { 'agent-review: your final comment was not sent; this review is already finished', WARN } })
+  eq(child.lua([[return vim.tbl_filter(function(l) return l:find('Read-only:', 1, true) ~= nil end,
+    vim.api.nvim_buf_get_lines(review().panel_buf, 0, -1, false))]]), { 'Read-only: finished' })
+end
+
+T['Finish in the tab, session.json missing at the 30-second look, then back: the save finishes'] = function()
+  local top, dir = repo()
+  open(top)
+  go('panel')
+  child.type_keys('F')
+  eq(final_open(), true)
+  -- As on a Windows drive while another process replaces it.
+  assert(vim.uv.fs_rename(dir .. '/session.json', dir .. '/session.json.x'))
+  child.lua('require("agent_review.ui.layout").check()')
+  assert(vim.uv.fs_rename(dir .. '/session.json.x', dir .. '/session.json'))
+  notes()
+  child.type_keys('Done.', '<Esc>', ':w<CR>')
+  eq(session.state(dir), 'finished')
+  eq(notes(), { 'agent-review: the review is finished; your final comment was sent' })
+end
+
 -- With ask_on_close off: a close or a quit leaves the review open, asking
 -- nothing; a close says so.
 local function off() child.lua('require("agent-review").setup({ ask_on_close = false })') end
@@ -1042,7 +1200,7 @@ T['final_comment off: q in the panel, Finish, taken over at the drafts question:
   eq({ has_tab(dir), session.state(dir), #assert(store.load(dir)).comments }, { true, 'open', 1 })
 end
 
-T['final_comment off: :q in a side, Finish, taken over at the drafts question: nothing finished, left open'] = function()
+T['final_comment off: :q in a side, Finish, taken over at the drafts question: nothing finished, only why said'] = function()
   local top, dir = repo()
   comment(dir, 2)
   open(top)
@@ -1051,9 +1209,33 @@ T['final_comment off: :q in a side, Finish, taken over at the drafts question: n
   answer(1, 2)
   go('old')
   close_by(':q<CR>', 2)
-  local said = table.concat(until_not_finished(), '\n')
+  local said = until_not_finished()
   eq({ session.state(dir), #assert(store.load(dir)).comments }, { 'open', 1 })
-  eq(said:find('was left open', 1, true) ~= nil, true)
+  -- The error alone: a message after it brings the hit-enter prompt.
+  -- taken_at_drafts writes the test Neovim's own process.
+  eq(said, { refused(child.fn.getpid()) })
+end
+
+T[':q in a side, Finish, taken over at the drafts question, Send: nothing sent, only why said'] = function()
+  local top, dir = repo()
+  comment(dir, 2)
+  open(top)
+  taken_at_drafts(dir)
+  answer(1, 1)
+  go('old')
+  close_by(':q<CR>', 2)
+  local said = child.lua([[
+    vim.wait(2000, function()
+      for _, n in ipairs(_G.notes) do if n:find('taken over', 1, true) then return true end end
+    end, 10)
+    local n = _G.notes
+    _G.notes = {}
+    return n
+  ]])
+  eq({ session.state(dir), final_open() }, { 'open', false })
+  -- The error alone: a message after it brings the hit-enter prompt.
+  eq(said, { ('agent-review: this review is taken over by another Neovim (process %d); nothing more was sent')
+    :format(child.fn.getpid()) })
 end
 
 return T
