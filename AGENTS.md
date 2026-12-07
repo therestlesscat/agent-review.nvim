@@ -90,7 +90,10 @@ A proposed item says how it passed each.
   windows.** On 0.11 and later `nvim__ns_set` replaces the windows, so each
   review needs a namespace of its own; on 0.10 a mark shows in other windows
   unless it carries `scoped = true` (seen on 0.10.0, 0.11.2 and 0.12.5,
-  2026-12-01).
+  2026-12-01). `nvim__ns_set` refuses the whole list when one window in it
+  is closed (`Invalid window id`), and `marks.scope` calls it under `pcall`,
+  so the old windows stay with no error: only windows that are there are
+  passed (#38, 0.11 and later).
 - **A sign column with `'signcolumn'` set to `auto` takes its width at the
   next redraw.** A height measured right after a sign is placed uses the old
   width: #10's padding was a row off after a draft was saved, and measuring
@@ -296,6 +299,17 @@ A proposed item says how it passed each.
   it changes the reason, and rereads when it makes the review writable:
   `M.check` acts only on a change it finds itself, so a reason stored
   elsewhere was never drawn (#19's plan and build reviews, 2026-12-07).
+- **When a window of the review's tab closes, Neovim gives its columns,
+  and the cursor if it was there, to the neighbour without `winfixwidth`:**
+  the other side, as the panel has it. Without `winfixwidth` on the panel,
+  closing the new side with the panel on the right gave the panel both
+  (0.10.0 and 0.12.5, #38).
+- **Since #38 a side can be hidden.** `wins()` finds the side windows
+  through the review in `tests/test_layout.lua`, `test_comments.lua` and
+  `test_watch.lua`, but by their place in the tab in `test_closing.lua`,
+  `test_drafts.lua`, `test_keys.lua`, `test_loop.lua`, `test_marks.lua`,
+  `test_saving.lua`, `test_thread.lua` and `tests/e2e/test_e2e.lua`: there,
+  a case that shows an added or a deleted file reads the wrong windows.
 - **Leave nothing running.** Kill any server, watcher, headless Neovim or
   background job you start, in the turn you use it.
 
