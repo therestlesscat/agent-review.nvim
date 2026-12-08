@@ -153,6 +153,14 @@ A proposed item says how it passed each.
   info followed by an error prompted on 0.10.0 only (0.10.0, 0.12.5).
   Messages that go together after an error are joined into one, as
   `command.remote` does (#18, 2026-12-06).
+- **In Terminal mode with `'showmode'` on, Neovim draws `-- TERMINAL --`
+  over a message on the last line at its next redraw.** On 0.12.5 every
+  message went; on 0.10.0 an info message went once the terminal printed,
+  and an error stayed. The message stays in `:messages`, and under noice it
+  shows. `command.remote` shows its message again once Terminal mode ends.
+  A test reads the last line from the last row of `child.get_screenshot()`,
+  with a screen attached (`screen` in `tests/test_remote.lua`) (#36, seen
+  in tmux, 2026-12-07).
 - **A request from another process waits while Neovim waits at a prompt.**
   `--remote-expr` goes through `nvim_eval`, which Neovim does not run at a
   hit-enter or "more" prompt, or (on 0.10) in `confirm()`; and a message
@@ -186,6 +194,10 @@ A proposed item says how it passed each.
   the same second is refused ("there is a buffer ... already", `scratch` in
   `ui/layout.lua`). The test then passes or fails by the clock: such cases go
   in separate test cases, not behind a sleep.
+- **A review opens in a new tab right after the current one, and the tabs
+  after it move right:** a second review opened from tab 1 is tab 2, and
+  the first moves to tab 3. A test that checks a tab number in a message
+  counts from the current tab (#36, 2026-12-07).
 - **A test that opens a help page puts its folder first on the child's
   runtime path, never in its place.** On 0.12.5, Neovim's own
   `ftplugin/help.lua` starts treesitter with the vimdoc parser, which it
@@ -212,11 +224,13 @@ A proposed item says how it passed each.
   `WinClosed`, so the quit's answer was lost, and closing the comment window
   fired no `WinLeave`, so its draft went unsaved; the `ExitPre` autocommand is
   made `nested = true` (#12 commit 3, 2026-12-02).
-- **A message at error level from inside a `BufWriteCmd` autocommand shows
-  Neovim's `Error in BufWriteCmd Autocommands for "<buffer=N>":` line above
-  it;** one at warning or info level shows alone. The final comment window's
-  save runs there, so its refusals show that way (seen in tmux on 0.10.0 and
-  0.12.5, #4, 2026-12-02).
+- **A message at error level from inside an autocommand shows Neovim's
+  `Error in <event> Autocommands for ...` line above it;** one at warning or
+  info level shows alone. The final comment window's save runs in
+  `BufWriteCmd`, so its refusals show that way (#4, 2026-12-02). From a
+  `ModeChanged` one, the two lines put Neovim at the hit-enter prompt, so
+  #36's repeat is shown from `vim.schedule` (seen in tmux on 0.10.0 and
+  0.12.5).
 - **Called from Lua, `confirm()` throws `Keyboard interrupt` on Ctrl-C, where
   Esc returns 0** (the bare string, no prefix; in a key's callback, a user
   command, a scheduled callback and an autocommand; 0.10.0 and 0.12.5,
@@ -266,7 +280,14 @@ A proposed item says how it passed each.
   help key runs `stopinsert` before every window it opens (0.10.0 and
   0.12.5, 2026-12-05). Opening a float from a Visual-mode mapping ends
   Visual mode by itself: `'<` and `'>` keep the selection, and closing the
-  float returns to the window it was opened from.
+  float returns to the window it was opened from. Terminal mode's
+  `<C-\><C-o>` does the same. It goes from `t` to `ntT`; when the command
+  leaves the terminal's window, Neovim goes to Insert mode in the window it
+  moved to (`ntT` to `i`), which a `ModeChanged` pattern `t:*` never sees.
+  `:AgentReview open` run that way leaves the user in Insert mode in the new
+  side (#39). `nvim_set_current_tabpage` from Terminal mode ends Terminal
+  mode at Neovim's next look at it, not at once: a test waits for the mode
+  (#36, 0.12.5).
 - **A float that would run past the screen's right edge is drawn further
   left, but `nvim_win_get_position` reports the column off the screen:**
   115 at 80 columns, for the help window over the new side (0.10.0 and
