@@ -427,6 +427,9 @@ independently.
   only, so no scheduled callback, redraw or request runs while git runs,
   which the `wait` argument in `lua/agent_review/git.lua` and
   `lua/agent_review/ui/spinner.lua` go around.
+  And from its source of `vim.health` (`runtime/lua/vim/health.lua`): a
+  page is found as `lua/**/<name>/health.lua` and named by its folder,
+  which `lua/agent-review/health.lua` goes by.
 - **noice.nvim** - <https://github.com/folke/noice.nvim> (Apache-2.0). A
   Neovim plugin that replaces the message area. Learned from running it:
   it shows a message in a narrow box and cuts its end, the reason the
@@ -445,6 +448,9 @@ independently.
   lowercased and cut to their letters, in the order of a hash table; the
   reason `lua/agent_review/init.lua` returns the entry module,
   `agent-review`.
+  And from its source under `lua/lazy`: it does nothing of its own for
+  health pages, so a plugin loaded only on its command has no page until
+  it loads, as `agent-review-health` in the help page says.
 - **mini.test** - <https://github.com/nvim-mini/mini.test> (MIT), part of
   mini.nvim. The test framework of this project; it is fetched by
   `tests/run` and is not part of the plugin. Learned from its documentation:

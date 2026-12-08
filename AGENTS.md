@@ -204,6 +204,14 @@ A proposed item says how it passed each.
   finds on the default runtime path; with the path replaced, `:help` fails
   there. `tests/test_help.lua` prepends its copy and asserts that only the
   copy's page is found.
+- **`:checkhealth <name>` finds a page at `lua/**/<name>/health.lua` and
+  names it by that folder.** The page is `lua/agent-review/health.lua`,
+  beside `lua/agent-review.lua`: in `lua/agent_review/` it would answer only
+  `:checkhealth agent_review`, and `:checkhealth agent-review` would say
+  `No healthcheck found` (`runtime/lua/vim/health.lua`; run on 0.10.0 and
+  0.12.5, #40). A plain `:checkhealth`, which runs every page, ends a
+  headless 0.10.0 with signal 11 also without this plugin, so a test always
+  names the page (2026-12-07).
 - **In diff mode, moving one side's cursor moves the other side's to the
   matching line.** A test that checks each side's own cursor move needs
   lines added or deleted between the sides: with 3 lines deleted, the old
