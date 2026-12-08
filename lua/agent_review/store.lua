@@ -99,7 +99,17 @@ function M.load(dir)
   local path = path_in(dir)
   local data, err = files.read_json(path, VERSION)
   if err then return nil, err end
-  if not data then return { next_id = 1, comments = {} } end
+  if not data then
+    -- The first Send makes batches/, from drafts this file held. With it
+    -- there, the file was lost: numbering again from C1 would give new
+    -- comments the ids of sent ones, and their replies.
+    local stat, stat_err, name = vim.uv.fs_lstat(dir .. '/batches')
+    if not stat and name ~= 'ENOENT' then return nil, stat_err end
+    if stat then
+      return nil, ('%s is missing, though this review sent comments: new ones would take their ids, so no comment is read or written'):format(path)
+    end
+    return { next_id = 1, comments = {} }
+  end
   local reason = wrong_in(data)
   if reason then return nil, ('%s is damaged: %s'):format(path, reason) end
   return data

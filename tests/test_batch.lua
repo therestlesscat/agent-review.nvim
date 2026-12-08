@@ -238,8 +238,10 @@ T['render']['the commands name the tool the review was started with'] = function
   eq({ res.code, res.stdout }, { 0, path })
   -- A shape an agent may have written instead is not used.
   for name, tool in pairs({
-    none = vim.NIL, number = 5, text = 'x', relative = { path = 'bin/agent-review' }, ['line break'] = { path = '/a\nb' },
-    ['not text'] = { path = 5 }, control = { path = '/a\tb' },
+    none = vim.NIL, number = 5, text = 'x', relative = { path = 'x/bin/agent-review' },
+    ['line break'] = { path = '/a\n/bin/agent-review' }, ['not text'] = { path = 5 }, control = { path = '/a\t/bin/agent-review' },
+    ['another program'] = { path = '/bin/sh' }, ['not in a bin folder'] = { path = '/opt/x/agent-review' },
+    ['a longer name'] = { path = '/opt/x/bin/agent-review2' }, ['a folder of that name'] = { path = '/opt/x/bin/agent-review/' },
   }) do
     local fields = { tool = tool }
     if tool == vim.NIL then fields = nil end

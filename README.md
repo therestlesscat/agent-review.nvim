@@ -348,6 +348,14 @@ changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 - `agent-review start` run from inside Neovim through `:!` or `system()`
   waits 5 seconds and then prints the line to open the review: that Neovim
   is busy waiting for the command and cannot open it itself.
+- The newest review is told by its folder's name, which is the time it
+  started. A folder named with a later time, made while the clock was
+  ahead or copied in, is taken as the newest by `:AgentReview open` with no
+  id, and by `status` and `wait` without `--session`. The agent's own
+  commands name their review, and are not affected.
+- Two Neovims that take the same review within a few milliseconds of each
+  other can both write to it for that moment: taking it over is not an
+  exclusive step.
 
 ## Development
 

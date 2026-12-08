@@ -55,6 +55,32 @@ T['load: no file is no comments'] = function()
   eq({ S().load(H.tmpdir()) }, { { next_id = 1, comments = {} } })
 end
 
+T['load: no file, though batches/ is there, is refused by every action that reads it, and none is made'] = function()
+  local dir = H.tmpdir()
+  vim.fn.mkdir(dir .. '/batches')
+  local reason = path_in(dir) .. ' is missing, though this review sent comments: new ones would take their ids, so no comment is read or written'
+  refused(reason, 'load', dir)
+  refused(reason, 'add', dir, new())
+  refused(reason, 'update', dir, 'C1', { line = 4 })
+  refused(reason, 'remove', dir, 'C1')
+  refused(reason, 'mark_sent', dir, { 'C1' }, 1)
+  refused(reason, 'move', dir, { C1 = { line = 7, line_end = 7 } })
+  refused(reason, 'unsend', dir, { 'C1' })
+  eq(H.ls(dir), { 'batches' })
+end
+
+T['load: no file, and batches/ cannot be looked at: refused with the reason'] = function()
+  local dir = H.tmpdir()
+  local lstat = vim.uv.fs_lstat
+  MiniTest.finally(function() vim.uv.fs_lstat = lstat end)
+  vim.uv.fs_lstat = function(path)
+    if path == dir .. '/batches' then return nil, 'EACCES: permission denied', 'EACCES' end
+    return lstat(path)
+  end
+  refused('EACCES: permission denied', 'load', dir)
+  refused('EACCES: permission denied', 'add', dir, new())
+end
+
 T['add: gives the next id, the state and the time'] = function()
   local dir = H.tmpdir()
   local comment = new()

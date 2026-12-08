@@ -38,12 +38,14 @@ end
 -- How the commands for the agent name the tool: by the path of the copy that
 -- started the review, which session.json records as `tool.path`. An agent
 -- can write session.json, so a path that is not a string, is not absolute,
--- or holds a control character is not used, and the commands name
--- `agent-review`, the tool on PATH.
+-- holds a control character or is not that of a tool, `.../bin/agent-review`,
+-- is not used, and the commands name `agent-review`, the tool on PATH.
 function M.tool_command(session)
   local tool = type(session) == 'table' and session.tool or nil
   local path = type(tool) == 'table' and tool.path or nil
-  if type(path) == 'string' and path:sub(1, 1) == '/' and not path:find('%c') then return M.quoted(path) end
+  if type(path) == 'string' and path:sub(1, 1) == '/' and not path:find('%c') and path:find('/bin/agent%-review$') then
+    return M.quoted(path)
+  end
   return 'agent-review'
 end
 

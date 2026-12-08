@@ -82,6 +82,21 @@ T['send']['writes the batch files, the marks and the event; the next is batch 2'
   eq(states(dir).C4, { 'sent', 2 })
 end
 
+T['send']['comments.json lost after a reply: a new comment is refused, so no id is used again'] = function()
+  local dir = with_drafts(1)
+  eq(send(dir), { n = 1, ids = { 'C1' } })
+  assert(require('agent_review.reply').write(dir, { comment = 'C1', verdict = 'fixed', body = 'Done.', files = {} }))
+  vim.uv.fs_unlink(dir .. '/comments.json')
+  local ok, err = store().add(dir, {
+    kind = 'question', side = 'new', path = 'a.lua', line = 3, line_end = 3,
+    anchor = { before = {}, lines = { 'x' }, after = {} }, body = 'And this?',
+  })
+  eq({ ok, err }, { nil, dir .. '/comments.json is missing, though this review sent comments: new ones would take their ids, so no comment is read or written' })
+  eq({ send(dir) }, { nil, err })
+  eq({ exists(dir .. '/comments.json'), batch().pending(dir) }, { false, {} })
+  eq(H.ls(dir .. '/batches'), { '1.json', '1.md' })
+end
+
 T['send']['no drafts: refused, nothing written'] = function()
   local dir = with_drafts(0)
   eq({ send(dir) }, { nil, 'no drafts to send' })

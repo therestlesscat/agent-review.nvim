@@ -4,10 +4,11 @@ Every version of agent-review, newest first. Before the first release, a version
 
 ## 0.1 - The first version
 
-*27 November - 7 December 2026*
+*27 November - 8 December 2026*
 
 Review what Claude Code or Codex changed, side by side in Neovim, and have the agent answer each comment: change the code, or reply. Not released yet: each line below is a development version.
 
+- **0.1.0-dev.41** - A review whose `comments.json` is gone after a Send says so when it opens, and takes no new comment until the file is back; Finish and `agent-review status` say so too, so the review cannot be finished, and `start` no longer closes it without asking. Before, its next comment took the id `C1` again: the old reply showed under it, and the agent was never asked to answer it. The commands a batch gives the agent name the tool from `session.json` only when its path ends in `/bin/agent-review`; otherwise they name `agent-review` (#42).
 - **0.1.0-dev.40** - `:checkhealth agent-review` also tells of the repository Neovim's folder is in: how many reviews it holds, the newest one's state, and whether a copy at another version started it, with the version notice's words; a newest review that cannot be read is named with the reason. Outside a repository, or with no git, it says so in one line (#40).
 - **0.1.0-dev.39** - `:checkhealth agent-review` shows a page: the versions of Neovim, agent-review and git (2.22 or later; 2.17 to 2.21 with a warning), whether the file panel can show icons, and what the settings were warned of, a key clash included before its window is made. Before, Neovim found no page (#40).
 - **0.1.0-dev.38** - Nothing a user sees changes: the version notice moved from the review's layout code to `version.lua`, for the health page (#40).
