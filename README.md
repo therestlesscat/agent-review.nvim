@@ -10,11 +10,13 @@ Status: being built; usable, not released. The v1 plan is
 ## Requirements
 
 - Neovim 0.10 or later. The test suite passes on Neovim 0.10.0, 0.10.4,
-  0.11.2, 0.11.3 and 0.12.5, each on Linux with git 2.43.
+  0.11.2, 0.11.3, 0.12.5 and 0.12.7, the newest release on 8 December
+  2026, each on Linux with git 2.43.
 - git 2.22 or later. On Neovim 0.12.5 the test suite passes on git 2.22,
   2.23, 2.24, 2.25 and 2.43; its SHA-256 repository case runs only on git
-  2.29 or later, the first that can make one. Older git (2.17 to 2.21
-  tested) works with one difference: a nested repository that has no
+  2.29 or later, the first that can make one, and its case of a repository
+  git refuses to read runs only on git 2.35.2 or later, the first with that
+  check. Older git (2.17 to 2.21 tested) works with one difference: a nested repository that has no
   commits yet shows its files one by one, instead of as one "nested
   repository" row.
 
@@ -33,24 +35,25 @@ settings; then the reviews of the repository Neovim's folder is in, and
 whether a copy at another version started the newest.
 
 **Claude Code** (the plugin passes the plugin validator of Claude Code
-2.1.332). In Claude Code:
+2.1.339, with three warnings that do not apply to it; they are listed in
+`tests/test_adapters.lua`). In Claude Code:
 
     /plugin marketplace add therestlesscat/agent-review.nvim
     /plugin install agent-review@agent-review
 
 or from a shell, `claude plugin marketplace add therestlesscat/agent-review.nvim`
 and `claude plugin install agent-review@agent-review`. The plugin adds the
-skill `/agent-review:review`; Claude Code's documentation says it also puts
-the `agent-review` command on the PATH of the commands Claude runs.
+skill `/agent-review:review`, and puts the `agent-review` command on the
+PATH of the commands Claude runs.
 
-**Codex** (these commands installed it in Codex 0.172.0). From a shell:
+**Codex** (these commands installed it in Codex 0.174.0). From a shell:
 
     codex plugin marketplace add therestlesscat/agent-review.nvim
     codex plugin add agent-review@agent-review
 
 then start a new session. The skill is `$agent-review:review`. Codex is kept
-from starting it on its own (`skills/review/agents/openai.yaml`); it is meant
-to start when you name it, which has not been tried yet.
+from starting it on its own (`skills/review/agents/openai.yaml`); it starts
+when you name it.
 
 ### Configuration
 
@@ -292,7 +295,8 @@ opens, unless it is set already: set your own with `:highlight` or
    `nvim -c 'AgentReview open 20261127-101530 /path/to/project'`, or, in a
    Neovim already open in a folder of the repository, `:AgentReview open`.
    When the agent runs in a terminal of your Neovim, the review opens there
-   instead, unless `agent_terminal.open` is off.
+   instead, unless `agent_terminal.open` is off, or Codex runs under its
+   default sandbox (Known limits).
 3. Neovim shows a tab with the changed files, as a tree of folders, on the
    left (or the right, with `panel_side`) and the old and new side of the
    selected file, in Neovim's diff mode. A file opens at its first change; one
@@ -356,6 +360,15 @@ changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 - Two Neovims that take the same review within a few milliseconds of each
   other can both write to it for that moment: taking it over is not an
   exclusive step.
+- Under Codex's default sandbox, the review does not open by itself in the
+  Neovim Codex runs in: the sandbox refuses the connection to that Neovim.
+  Codex gives the line to open it instead, and `:AgentReview open` in that
+  Neovim opens it. Setting `sandbox_workspace_write.network_access = true`
+  in Codex's configuration lets the connection through, and also lets every
+  command Codex runs reach the network.
+- Claude Code puts the plugin's `agent-review` on the PATH after the folders
+  already there. Another `agent-review` earlier on your PATH, such as one
+  linked from a clone of this repository, is the one the agent runs.
 
 ## Development
 

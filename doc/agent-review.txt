@@ -68,7 +68,7 @@ From a shell, then start a new session: >
     codex plugin add agent-review@agent-review
 <
 The skill is `$agent-review:review`. Codex does not start it on its own; it
-is meant to start when you name it, which has not been tried yet.
+starts when you name it.
 
 Updating ~
 The Neovim plugin, Claude Code and Codex each keep their own copy of the
@@ -94,7 +94,8 @@ update.
 <   or, in a Neovim already open in a folder of the repository,
    `:AgentReview open`. When the agent runs in a terminal of your Neovim,
    unless |agent-review.agent_terminal.open| is off, the review opens there
-   instead, in a tab of its own, and a message names the tab.
+   instead, in a tab of its own, and a message names the tab; not when
+   Codex runs under its default sandbox (|agent-review-limits|).
 
 3. Neovim shows a tab with the file panel on the left (or the right, with
    |agent-review.panel_side|), and the old and the new side of the selected
@@ -490,7 +491,8 @@ agent-review start [--staged | --base <ref>] [--replace] [--repo <path>]
         FILES <n>           how many files changed
         OPENED              the review opened in the Neovim whose terminal
                             the agent runs in, unless that Neovim's
-                            `agent_terminal.open` is off; or else:
+                            `agent_terminal.open` is off or it cannot be
+                            reached; or else:
         OPEN <command>      the command that opens it, for the user
         NEXT <command>      the wait command for the agent to run
         CLOSED <id>         an earlier open review this start closed, one
@@ -596,5 +598,22 @@ Deleting a review's folder deletes its comments, drafts included.
 - `agent-review start` run from inside Neovim through |:!| or |system()|
   waits 5 seconds and then prints the line to open the review: that Neovim
   is busy waiting for the command and cannot open it itself.
+- The newest review is told by its folder's name, which is the time it
+  started. A folder named with a later time, made while the clock was ahead
+  or copied in, is taken as the newest by `:AgentReview open` with no id,
+  and by `status` and `wait` without `--session`. The agent's own commands
+  name their review, and are not affected.
+- Two Neovims that take the same review within a few milliseconds of each
+  other can both write to it for that moment: taking it over is not an
+  exclusive step.
+- Under Codex's default sandbox, the review does not open by itself in the
+  Neovim Codex runs in: the sandbox refuses the connection to that Neovim.
+  Codex gives the line to open it instead, and `:AgentReview open` in that
+  Neovim opens it. Setting `sandbox_workspace_write.network_access = true`
+  in Codex's configuration lets the connection through, and also lets every
+  command Codex runs reach the network.
+- Claude Code puts the plugin's `agent-review` on the PATH after the folders
+  already there. Another `agent-review` earlier on your PATH, such as one
+  linked from a clone of this repository, is the one the agent runs.
 
  vim:tw=78:ts=8:noet:ft=help:norl:
