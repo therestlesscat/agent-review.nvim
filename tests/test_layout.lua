@@ -155,7 +155,7 @@ T['the notice'] = MiniTest.new_set()
 
 -- What the child says of a review that the tool `tool` started.
 local function notice_of(tool)
-  return child.lua('return require("agent_review.ui.layout").version_notice({ tool = ... })', { tool })
+  return child.lua('return require("agent_review.version").notice({ tool = ... })', { tool })
 end
 
 T['the notice']['names the side to update when the versions differ'] = function()
@@ -176,7 +176,7 @@ T['the notice']['says nothing of the same version or of a tool it cannot read'] 
   eq(notice_of({ version = own }), vim.NIL)
   -- What follows a + names a build, which says nothing of the version.
   eq(notice_of({ version = own .. '+abc' }), vim.NIL)
-  eq(child.lua('return require("agent_review.ui.layout").version_notice({}) == nil'), true)
+  eq(child.lua('return require("agent_review.version").notice({}) == nil'), true)
   for _, tool in ipairs({ 5, 'x', { version = 5 }, { path = '/a' } }) do
     eq({ tool, notice_of(tool) }, { tool, vim.NIL })
   end

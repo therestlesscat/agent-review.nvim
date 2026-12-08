@@ -2256,30 +2256,9 @@ local function make_tab(review, place)
   return empty
 end
 
--- What the user should know when the review `data` (its session.json) was
--- started by a copy of the tool at another version than this Neovim's
--- plugin: both versions, and which side to update. nil when they are the
--- same, or when the review does not say which tool started it. The version is
--- parsed strictly: on Neovim 0.10.0 the plain parse throws on a text it cannot
--- read, where the strict one returns nil, and an agent can write
--- session.json.
-function M.version_notice(data)
-  local tool = type(data) == 'table' and data.tool or nil
-  local theirs = type(tool) == 'table' and tool.version or nil
-  if type(theirs) ~= 'string' then return nil end
-  local own = require('agent_review.version').version
-  local a, b = vim.version.parse(theirs, { strict = true }), vim.version.parse(own, { strict = true })
-  local order = a and b and vim.version.cmp(a, b)
-  if order == 0 then return nil end
-  local what = order == 1 and 'update the plugin in Neovim'
-    or order == -1 and "update the agent's plugin (README, Updating)"
-    or 'update the older one (README, Updating)'
-  return ('the agent runs %s, this Neovim %s: %s'):format(sides.printable(theirs), own, what)
-end
-
 -- Opens the review in the folder `dir` of the repository `top` in a tab of
 -- its own, or goes to its tab. Returns true, or nil and the reason. When the
--- review opens in a new tab, `review.notice` holds what version_notice says,
+-- review opens in a new tab, `review.notice` holds what version.notice says,
 -- and unless `quiet` it is shown. `at`, when given, says where the new tab
 -- goes in the tab line (`place`) and the file it shows first (`path`).
 function M.open(top, dir, force, quiet, wait, at)
@@ -2368,7 +2347,7 @@ function M.open(top, dir, force, quiet, wait, at)
   if ok and row then ok, err = M.show(review, row) end
   pcall(vim.api.nvim_buf_delete, empty, {})
   vim.api.nvim_set_current_win(main_win(review))
-  review.notice = M.version_notice(data)
+  review.notice = require('agent_review.version').notice(data)
   if review.notice and not quiet then vim.notify('agent-review: ' .. review.notice, vim.log.levels.WARN) end
   return ok, err
 end
