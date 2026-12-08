@@ -112,31 +112,61 @@ function M.remote(id, top)
   if not ok then err = opened end
   local review = layout.find(session.resolve(top, id) or '')
   if vim.api.nvim_tabpage_is_valid(tab) then vim.api.nvim_set_current_tabpage(tab) end
-  local number = review and vim.api.nvim_tabpage_get_number(review.tab)
+  local dir = review and review.dir
   local notice = review and review.notice
   local why = err and sides.printable(tostring(err):match('^[^\n]*'))
-  -- Shown once this request has answered, so a prompt the message causes
-  -- cannot hold the answer. One message: a message shown after an error goes
-  -- on a line of its own, and two lines are the hit-enter prompt.
-  vim.schedule(function()
+  local level = why and vim.log.levels.ERROR or notice and vim.log.levels.WARN or vim.log.levels.INFO
+  -- What to say now, and the review it points at: where the review is, with
+  -- its tab number as it is now, or why there is none. Nothing once the
+  -- review is gone.
+  local function message()
+    if not dir then return why and 'agent-review: ' .. why end
+    local now = layout.find(dir)
+    if not now then return end
     local function joined(ready)
       local parts = { ready }
       if why then table.insert(parts, 1, why) end
       if notice then table.insert(parts, notice) end
       return 'agent-review: ' .. table.concat(parts, '; ')
     end
-    if not number then
-      if why then vim.notify('agent-review: ' .. why, vim.log.levels.ERROR) end
-      return
-    end
-    local message = joined(('the review is ready in tab %d (:AgentReview open goes there)'):format(number))
+    local number = vim.api.nvim_tabpage_get_number(now.tab)
+    local text = joined(('the review is ready in tab %d (:AgentReview open goes there)'):format(number))
     -- Within the space a message has on the last line, where a longer one
     -- causes the prompt. A notice asks the user to act: it keeps the whole.
-    if not notice and vim.fn.strdisplaywidth(message) > vim.v.echospace then
-      message = joined(('review in tab %d'):format(number))
+    if not notice and vim.fn.strdisplaywidth(text) > vim.v.echospace then
+      text = joined(('review in tab %d'):format(number))
     end
-    local level = why and vim.log.levels.ERROR or notice and vim.log.levels.WARN or vim.log.levels.INFO
-    vim.notify(message, level)
+    return text, now
+  end
+  -- Shown once this request has answered, so a prompt the message causes
+  -- cannot hold the answer. One message: a message shown after an error goes
+  -- on a line of its own, and two lines are the hit-enter prompt.
+  vim.schedule(function()
+    -- A newer start replaces what an older one has still to say.
+    local group = vim.api.nvim_create_augroup('agent_review_ready', { clear = true })
+    local text = message()
+    if not text then return end
+    vim.notify(text, level)
+    -- In Terminal mode, Neovim draws its mode message over the last line at
+    -- its next redraw: said again when Terminal mode ends.
+    if vim.api.nvim_get_mode().mode ~= 't' or not vim.o.showmode then return end
+    vim.api.nvim_create_autocmd('ModeChanged', {
+      group = group,
+      callback = function()
+        -- <C-\><C-o> runs one command, which may be typed on the command
+        -- line, and goes back to Terminal mode, unless the command leaves the
+        -- terminal's window.
+        local mode = vim.v.event.new_mode
+        if mode == 't' or mode == 'ntT' or mode:sub(1, 1) == 'c' then return end
+        -- Not inside the autocommand: an error there gets Neovim's line
+        -- naming it, and two lines are the hit-enter prompt.
+        vim.schedule(function()
+          local again, now = message()
+          if again and not (now and now.tab == vim.api.nvim_get_current_tabpage()) then vim.notify(again, level) end
+        end)
+        return true
+      end,
+    })
   end)
   if not review then return 'not opened' end
   return 'OPENED'

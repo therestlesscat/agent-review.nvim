@@ -464,6 +464,206 @@ T['the message that says where the review is fits the space a message has, not t
     { { 'agent-review: review in tab 2' }, { mode = 'n', blocking = false } })
 end
 
+-- In Terminal mode, Neovim draws -- TERMINAL -- over a message at its next
+-- redraw: what remote says is said again once Terminal mode ends. In a
+-- terminal of its own in the child, at 120 columns, where the whole message
+-- that says where the review is fits.
+local function in_terminal()
+  screen(120)
+  shown()
+  child.cmd('terminal cat')
+  child.cmd('startinsert')
+  eq(vim.wait(2000, function() return child.api.nvim_get_mode().mode == 't' end, 20), true)
+end
+
+-- The last line of the child's screen, without the spaces after it.
+local function last_line()
+  local rows = child.get_screenshot().text
+  return (table.concat(rows[#rows]):gsub('%s+$', ''))
+end
+
+-- Waits until the child has shown `n` messages, and returns them.
+local function notes(n)
+  eq(vim.wait(2000, function() return #child.lua_get('_G.notes') >= n end, 20), true)
+  return child.lua_get('_G.notes')
+end
+
+local READY = 'agent-review: the review is ready in tab 2 (:AgentReview open goes there)'
+
+T['in Terminal mode, the message that says where the review is shows again once it ends'] = function()
+  local top = repo_named('terminal')
+  local address = host()
+  in_terminal()
+  eq(timed_start(top, address), 'OPENED')
+  eq(notes(1), { READY })
+  child.type_keys([[<C-\><C-n>]])
+  eq(notes(2), { READY, READY })
+  eq(vim.wait(2000, function() return last_line() == READY end, 20), true)
+  eq({ child.api.nvim_get_mode().mode, child.fn.tabpagenr() }, { 'nt', 1 })
+  -- Said again once only.
+  child.cmd('startinsert')
+  eq(vim.wait(2000, function() return child.api.nvim_get_mode().mode == 't' end, 20), true)
+  child.type_keys([[<C-\><C-n>]])
+  vim.uv.sleep(200)
+  eq(#child.lua_get('_G.notes'), 2)
+end
+
+T['in Terminal mode, an error that opened nothing shows again once it ends'] = function()
+  local top = repo_named('terminalerror')
+  local address = host()
+  child.lua([[require('agent_review.ui.layout').open = function() error('no room', 0) end]])
+  in_terminal()
+  levels()
+  eq(vim.startswith(timed_start(top, address), 'OPEN nvim'), true)
+  eq(notes(1), { 'agent-review: no room' })
+  -- type_keys raises on the error message the keys bring.
+  child.api.nvim_input([[<C-\><C-n>]])
+  eq(notes(2), { 'agent-review: no room', 'agent-review: no room' })
+  -- One line, no prompt: not shown from inside the autocommand.
+  eq({ child.lua_get('_G.levels'), child.api.nvim_get_mode() },
+    { { vim.log.levels.ERROR, vim.log.levels.ERROR }, { mode = 'nt', blocking = false } })
+end
+
+-- <C-\><C-o> runs one command and goes back to Terminal mode, where the
+-- message would be drawn over again.
+T['in Terminal mode, one command run with Ctrl-\\ Ctrl-O does not show it again'] = function()
+  local top = repo_named('terminalone')
+  local address = host()
+  in_terminal()
+  eq(timed_start(top, address), 'OPENED')
+  eq(notes(1), { READY })
+  child.type_keys([[<C-\><C-o>:let g:ran = 1<CR>]])
+  eq(vim.wait(2000, function() return child.api.nvim_get_mode().mode == 't' end, 20), true)
+  eq({ child.g.ran, child.lua_get('_G.notes') }, { 1, { READY } })
+  child.type_keys([[<C-\><C-n>]])
+  eq(notes(2), { READY, READY })
+end
+
+-- Into a window of another buffer, as a click would: Terminal mode ends in
+-- Normal mode, not in the terminal's own.
+T['in Terminal mode, going to another window shows it again'] = function()
+  local top = repo_named('terminalwindow')
+  local address = host()
+  child.cmd('vnew')
+  in_terminal()
+  child.cmd('tnoremap <F2> <Cmd>wincmd p<CR>')
+  eq(timed_start(top, address), 'OPENED')
+  eq(notes(1), { READY })
+  child.type_keys('<F2>')
+  eq(notes(2), { READY, READY })
+  eq(child.api.nvim_get_mode().mode, 'n')
+end
+
+-- One command run with Ctrl-\ Ctrl-O that leaves the terminal's window ends
+-- Terminal mode too: what it says waits no longer.
+T['in Terminal mode, one command with Ctrl-\\ Ctrl-O that leaves its window shows it again'] = function()
+  local top = repo_named('terminalleft')
+  local address = host()
+  child.cmd('vnew')
+  in_terminal()
+  eq(timed_start(top, address), 'OPENED')
+  eq(notes(1), { READY })
+  child.type_keys([[<C-\><C-o>:wincmd p<CR>]])
+  eq(notes(2), { READY, READY })
+  eq(child.bo.buftype, '')
+end
+
+T['in Terminal mode, a review closed before it ends is not shown again'] = function()
+  local top = repo_named('terminalclosed')
+  local address = host()
+  child.lua('require("agent-review").setup({ ask_on_close = false })')
+  in_terminal()
+  eq(timed_start(top, address), 'OPENED')
+  eq(notes(1), { READY })
+  child.lua([[
+    local layout = require('agent_review.ui.layout')
+    local review = layout.find(require('agent_review.session').resolve(...))
+    layout.close(review)
+  ]], { top })
+  eq({ child.fn.tabpagenr('$'), child.api.nvim_get_mode().mode }, { 1, 't' })
+  local closed = notes(2)
+  child.type_keys([[<C-\><C-n>]])
+  vim.uv.sleep(200)
+  eq(child.lua_get('_G.notes'), closed)
+end
+
+-- As a click on its tab would: the review is in front of the user.
+T['in Terminal mode, going to the review\'s tab does not show it again'] = function()
+  local top = repo_named('terminaltab')
+  local address = host()
+  in_terminal()
+  eq(timed_start(top, address), 'OPENED')
+  eq(notes(1), { READY })
+  child.api.nvim_set_current_tabpage(child.api.nvim_list_tabpages()[2])
+  -- Terminal mode ends at Neovim's next look at it, not at once.
+  eq(vim.wait(2000, function() return child.api.nvim_get_mode().mode == 'n' end, 20), true)
+  vim.uv.sleep(200)
+  eq(child.lua_get('_G.notes'), { READY })
+end
+
+-- The newer start replaces what the older one had still to say. The newer
+-- review opens next to the terminal's tab, as tab 2, and the older one moves
+-- to tab 3: said again too, it would add a fourth message.
+T['in Terminal mode, a second start before it ends shows only the newer review again'] = function()
+  local top = repo_named('terminaltwice')
+  local address = host()
+  in_terminal()
+  eq(timed_start(top, address), 'OPENED')
+  eq(notes(1), { READY })
+  eq(timed_start(top, address), 'OPENED')
+  eq({ notes(2), child.fn.tabpagenr('$'), child.api.nvim_get_mode().mode }, { { READY, READY }, 3, 't' })
+  child.type_keys([[<C-\><C-n>]])
+  eq(notes(3), { READY, READY, READY })
+  vim.uv.sleep(200)
+  eq(#child.lua_get('_G.notes'), 3)
+end
+
+-- With its tab number as it is when Terminal mode ends: the review opens as
+-- tab 3, after the terminal's tab 2, and is tab 2 once tab 1 has closed.
+T['in Terminal mode, it is shown again with the tab number the review has then'] = function()
+  local top = repo_named('terminalmoved')
+  local address = host()
+  child.cmd('tabnew')
+  in_terminal()
+  eq(timed_start(top, address), 'OPENED')
+  eq(notes(1), { 'agent-review: the review is ready in tab 3 (:AgentReview open goes there)' })
+  child.cmd('tabclose 1')
+  eq({ child.fn.tabpagenr('$'), child.api.nvim_get_mode().mode }, { 2, 't' })
+  child.type_keys([[<C-\><C-n>]])
+  eq(notes(2)[2], READY)
+end
+
+-- Started in Normal mode, the message stays on the last line: Terminal mode
+-- entered and left after it says nothing more.
+T['started in Normal mode, Terminal mode entered and left after says nothing more'] = function()
+  local top = repo_named('normalfirst')
+  local address = host()
+  screen(120)
+  shown()
+  child.cmd('terminal cat')
+  eq(child.api.nvim_get_mode().mode, 'nt')
+  eq(timed_start(top, address), 'OPENED')
+  eq(notes(1), { READY })
+  child.cmd('startinsert')
+  eq(vim.wait(2000, function() return child.api.nvim_get_mode().mode == 't' end, 20), true)
+  child.type_keys([[<C-\><C-n>]])
+  vim.uv.sleep(200)
+  eq(child.lua_get('_G.notes'), { READY })
+end
+
+-- Without 'showmode' no -- TERMINAL -- draws over the message.
+T['in Terminal mode without showmode, the message is shown once'] = function()
+  local top = repo_named('noshowmode')
+  local address = host()
+  child.o.showmode = false
+  in_terminal()
+  eq(timed_start(top, address), 'OPENED')
+  eq(notes(1), { READY })
+  child.type_keys([[<C-\><C-n>]])
+  vim.uv.sleep(200)
+  eq(child.lua_get('_G.notes'), { READY })
+end
+
 -- Sets agent_terminal.open in the child, and clears its notes after: the
 -- code before warned of a setting it did not know.
 local function terminal_open(on)
