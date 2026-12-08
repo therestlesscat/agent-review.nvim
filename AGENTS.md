@@ -284,10 +284,20 @@ A proposed item says how it passed each.
   `<C-\><C-o>` does the same. It goes from `t` to `ntT`; when the command
   leaves the terminal's window, Neovim goes to Insert mode in the window it
   moved to (`ntT` to `i`), which a `ModeChanged` pattern `t:*` never sees.
-  `:AgentReview open` run that way leaves the user in Insert mode in the new
-  side (#39). `nvim_set_current_tabpage` from Terminal mode ends Terminal
+  While such a command runs, `mode(1)` reads `niI`, `niR` or `niV` (from
+  Insert, Replace or Virtual Replace mode) or `ntT`; after it, Neovim goes
+  back to `i`, `R`, `Rv` or `t`. `:AgentReview open` runs `stopinsert` only
+  then, and only when the cursor moved to another window: with the review
+  already open in the current tab the cursor stays, and the user's own
+  Insert or Terminal mode is kept (#39, 0.10.0 and 0.12.5).
+  `nvim_set_current_tabpage` from Terminal mode ends Terminal
   mode at Neovim's next look at it, not at once: a test waits for the mode
   (#36, 0.12.5).
+- **`:stopinsert` clears the last line, also in Normal mode:** a message
+  shown before it is gone. Run after every `:AgentReview open`, it removed a
+  message another plugin gave during the open, and two guards in
+  `tests/test_loading.lua` failed. Run through `<C-o>`, `-- INSERT --` draws
+  over such a message anyway (0.10.0 and 0.12.5, #39, 2026-12-07).
 - **A float that would run past the screen's right edge is drawn further
   left, but `nvim_win_get_position` reports the column off the screen:**
   115 at 80 columns, for the help window over the new side (0.10.0 and
