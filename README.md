@@ -4,8 +4,8 @@ Review what a CLI coding agent (Claude Code, Codex) changed - the working
 tree, the staged changes, or a branch - side by side in Neovim. Comment on a
 line or a range to ask the agent a question or to ask it to change the code.
 
-Status: being built; usable, not released. The v1 plan is
-[issue #1](https://github.com/therestlesscat/agent-review.nvim/issues/1).
+Status: 0.1.42, the first release. What changed in each version is in
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Requirements
 
@@ -54,6 +54,13 @@ PATH of the commands Claude runs.
 then start a new session. The skill is `$agent-review:review`. Codex is kept
 from starting it on its own (`skills/review/agents/openai.yaml`); it starts
 when you name it.
+
+**Releases and development builds.** `main`, the default branch, holds
+releases; `rc` holds development builds, each change as it is made. The
+commands above follow `main`. To follow tags instead with lazy.nvim, set
+`version = "*"`. To follow `rc`: in lazy.nvim `branch = "rc"`; in Claude
+Code `claude plugin marketplace add 'therestlesscat/agent-review.nvim#rc'`;
+in Codex `codex plugin marketplace add therestlesscat/agent-review.nvim@rc`.
 
 ### Configuration
 
@@ -337,10 +344,11 @@ plugin manager; in Claude Code with
 with `codex plugin marketplace upgrade agent-review` and then
 `codex plugin add agent-review@agent-review`, then a new session. When a
 review was started by a copy at another version than your Neovim's, Neovim
-says so when the review opens, and which side to update. Before the release,
-each change to the tool or the skill raises the last number of its version
-(`0.1.0-dev.1`, `0.1.0-dev.2`, ...), so these commands fetch it. What
-changed in each version is in [CHANGELOG.md](CHANGELOG.md).
+says so when the review opens, and which side to update. A release is
+tagged on `main` (`v0.1.42`). On `rc`, each change to the Neovim plugin,
+the tool or the skill raises the last number of its version (`0.1.43`,
+`0.1.44`, ...), so a copy that follows `rc` fetches each one; a release
+takes the version `rc` has then. What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 ### Known limits
 

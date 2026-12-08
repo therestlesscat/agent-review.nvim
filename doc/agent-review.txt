@@ -82,6 +82,20 @@ When a review was started by a copy of the tool at another version than the
 Neovim plugin, Neovim says so when the review opens, and which copy to
 update.
 
+`main`, the default branch, holds releases; `rc` holds development builds,
+each change as it is made. The commands above follow `main`. To follow tags
+instead with lazy.nvim, set `version = "*"`. To follow `rc`:
+- lazy.nvim: `branch = "rc"`.
+- Claude Code: >
+    claude plugin marketplace add 'therestlesscat/agent-review.nvim#rc'
+<
+- Codex: >
+    codex plugin marketplace add therestlesscat/agent-review.nvim@rc
+<
+A release is tagged on `main` (`v0.1.42`). On `rc`, each change to the
+Neovim plugin, the tool or the skill raises the last number of its version
+(`0.1.43`, `0.1.44`, ...); a release takes the version `rc` has then.
+
 ==============================================================================
 3. A REVIEW, STEP BY STEP                               *agent-review-usage*
 

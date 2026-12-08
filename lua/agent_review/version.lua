@@ -3,8 +3,9 @@
 -- itself load on any Neovim, however old.
 local M = {}
 
--- Nothing is tagged before v1 is done; "-dev" marks an untagged build.
-M.version = '0.1.0-dev.41'
+-- A release is tagged v<version> on main; a version on rc that no tag names
+-- is a development build.
+M.version = '0.1.42'
 
 -- Returns nil when the running Neovim is 0.10 or later. Otherwise returns
 -- the reason it is not enough, naming it as `name`.
@@ -20,7 +21,8 @@ end
 -- same, or when the review does not say which tool started it. The version is
 -- parsed strictly: on Neovim 0.10.0 the plain parse throws on a text it cannot
 -- read, where the strict one returns nil, and an agent can write
--- session.json.
+-- session.json. A build after a + is left out first: it says nothing of the
+-- order, and the strict parse reads none after a version with no -label.
 function M.notice(data)
   -- Here, not at the top: this file must load alone (see above).
   local sides = require('agent_review.ui.sides')
@@ -28,7 +30,8 @@ function M.notice(data)
   local theirs = type(tool) == 'table' and tool.version or nil
   if type(theirs) ~= 'string' then return nil end
   local own = require('agent_review.version').version
-  local a, b = vim.version.parse(theirs, { strict = true }), vim.version.parse(own, { strict = true })
+  local function parse(v) return vim.version.parse((v:gsub('%+.*$', '')), { strict = true }) end
+  local a, b = parse(theirs), parse(own)
   local order = a and b and vim.version.cmp(a, b)
   if order == 0 then return nil end
   local what = order == 1 and 'update the plugin in Neovim'
