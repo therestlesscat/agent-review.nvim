@@ -664,6 +664,116 @@ T['in Terminal mode without showmode, the message is shown once'] = function()
   eq(child.lua_get('_G.notes'), { READY })
 end
 
+-- A repository with a changed file and a review of it, made by a tool at
+-- version `tool` when given; the child, started afresh, is in its folder.
+local function review_in(name, tool)
+  local top = repo_named(name)
+  local git = require('agent_review.git')
+  assert(require('agent_review.session').create(top, {
+    mode = 'worktree', base_commit = git.base_commit(top, 'worktree'), files = {},
+    tool = tool and { version = tool, path = H.tool } or nil,
+  }))
+  start_child()
+  child.fn.chdir(top)
+  return top
+end
+
+-- The mode the child is in once the command typed has run, read after the
+-- review's tab is there when `tabs` is given: while the open waits for git,
+-- the mode reads ntT or niI.
+local function settled(tabs)
+  if tabs then eq(vim.wait(2000, function() return child.fn.tabpagenr('$') == tabs end, 20), true) end
+  local mode
+  eq(vim.wait(2000, function()
+    mode = child.api.nvim_get_mode().mode
+    return mode == 'n' or mode == 'nt' or mode == 'i' or mode == 'R' or mode == 'Rv' or mode == 't'
+  end, 20), true)
+  return mode
+end
+
+local function in_new_side()
+  return child.lua([[
+    local review = require('agent_review.ui.layout').current()
+    return review ~= nil and vim.api.nvim_get_current_win() == review.new_win
+  ]])
+end
+
+-- <C-\><C-o> runs one command and goes back to Insert mode in the window it
+-- left the cursor in: the review is read in Normal mode, and a key typed
+-- after it changes nothing.
+T['open with Ctrl-\\ Ctrl-O from Terminal mode stays in Normal mode in the new side'] = function()
+  review_in('ctrlterminal')
+  in_terminal()
+  child.type_keys([[<C-\><C-o>:AgentReview open<CR>]])
+  eq({ settled(2), in_new_side() }, { 'n', true })
+  child.type_keys('<CR>')
+  eq({ child.api.nvim_get_mode().mode, child.bo.modified }, { 'n', false })
+end
+
+T['open with Ctrl-O from Insert mode stays in Normal mode in the new side'] = MiniTest.new_set({
+  parametrize = { { 'i' }, { 'R' }, { 'gR' } },
+})
+T['open with Ctrl-O from Insert mode stays in Normal mode in the new side']['from'] = function(key)
+  review_in('ctrlinsert')
+  child.cmd('edit a.txt')
+  child.type_keys(key, '<C-o>:AgentReview open<CR>')
+  eq({ settled(2), in_new_side(), child.lua_get('_G.notes') }, { 'n', true, {} })
+end
+
+T['open with Ctrl-\\ Ctrl-O of a review open in another tab stays in Normal mode there'] = function()
+  review_in('ctrlagain')
+  child.cmd('AgentReview open')
+  child.cmd('tabnext 1')
+  in_terminal()
+  child.type_keys([[<C-\><C-o>:AgentReview open<CR>]])
+  eq({ child.fn.tabpagenr(), settled(), in_new_side() }, { 2, 'n', true })
+end
+
+-- The cursor stays where it was: Neovim goes back to the mode it came from.
+T['guard: open with Ctrl-O from Insert mode in the new side of the review stays in Insert mode'] = function()
+  review_in('ctrlside')
+  child.cmd('AgentReview open')
+  eq(in_new_side(), true)
+  child.type_keys('i', '<C-o>:AgentReview open<CR>')
+  eq({ settled(), in_new_side(), child.fn.tabpagenr('$') }, { 'i', true, 2 })
+end
+
+T['guard: open with Ctrl-\\ Ctrl-O from a terminal in the review\'s tab goes back to Terminal mode'] = function()
+  review_in('ctrlinside')
+  child.cmd('AgentReview open')
+  child.cmd('split')
+  in_terminal()
+  child.type_keys([[<C-\><C-o>:AgentReview open<CR>]])
+  eq({ settled(), child.bo.buftype, child.fn.tabpagenr('$') }, { 't', 'terminal', 2 })
+end
+
+-- Nothing opened, so nothing to read: Neovim goes back to Insert mode where
+-- the command was typed.
+T['guard: an open with Ctrl-O that fails goes back to Insert mode'] = function()
+  local top = repo_named('ctrlfails')
+  start_child()
+  child.fn.chdir(top)
+  child.cmd('edit a.txt')
+  child.type_keys('i', '<C-o>:AgentReview open<CR>')
+  eq(notes(1)[1]:match('^agent%-review: no review') ~= nil, true)
+  eq({ settled(), child.fn.bufname(), child.fn.tabpagenr('$') }, { 'i', 'a.txt', 1 })
+end
+
+-- Back in Insert mode, -- INSERT -- drew over it. :stopinsert clears the
+-- last line too: the notice is shown after it.
+T['the version notice shows after an open with Ctrl-O'] = function()
+  review_in('ctrlnotice', '0.0.1')
+  screen(160)
+  shown()
+  child.cmd('edit a.txt')
+  child.type_keys('i', '<C-o>:AgentReview open<CR>')
+  eq({ settled(2), in_new_side() }, { 'n', true })
+  local own = child.lua('return require("agent_review.version").version')
+  local notice = ("agent-review: the agent runs 0.0.1, this Neovim %s: update the agent's plugin (README, Updating)")
+    :format(own)
+  eq(vim.wait(2000, function() return last_line() == notice end, 20), true)
+end
+
 -- Sets agent_terminal.open in the child, and clears its notes after: the
 -- code before warned of a setting it did not know.
 local function terminal_open(on)

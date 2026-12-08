@@ -8,6 +8,12 @@ local spinner = require('agent_review.ui.spinner')
 
 local M = {}
 
+-- The modes `mode(1)` reports while a command typed after <C-o>, from
+-- Insert or Replace mode, or after <C-\><C-o>, from Terminal mode, runs.
+-- Neovim then goes back to Insert mode in the window the command left the
+-- cursor in.
+local PENDING = { niI = true, niR = true, niV = true, ntT = true }
+
 local USAGE = 'use :AgentReview open [id] [repository], :AgentReview send, :AgentReview finish, :AgentReview close, :AgentReview refresh or :AgentReview comments'
 
 -- What the words `args` after :AgentReview ask for: the `action`, the `id` and
@@ -62,11 +68,18 @@ local function run(args, bang)
     -- work Neovim's start has queued, in the middle of the open.
     if vim.v.vim_did_enter == 0 then return open(words.id, words.repo, words.force) end
     local tab = vim.api.nvim_get_current_tabpage()
+    local pending, win = PENDING[vim.fn.mode(1)], vim.api.nvim_get_current_win()
     local loading = spinner.start(('agent-review: opening %s'):format(
       words.id and 'review ' .. words.id or 'the newest review'), 100)
     local called, ok, why = pcall(open, words.id, words.repo, words.force, true, loading.wait)
     loading.stop()
     if not called then error(ok, 0) end
+    -- Run through <C-o> or <C-\><C-o>, with the cursor moved into the
+    -- review, Neovim would go back to Insert mode in the review's side: it is
+    -- read in Normal mode. Not otherwise: a cursor that stayed keeps the mode
+    -- it was typed in, and :stopinsert also clears the last line, with a
+    -- message given during the open.
+    if ok and pending and vim.api.nvim_get_current_win() ~= win then vim.cmd.stopinsert() end
     -- After the line is cleared, so that it stays; only for a tab this open
     -- made, as the notice of one that was open already was given.
     local review = layout.current()
