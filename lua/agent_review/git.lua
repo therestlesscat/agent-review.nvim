@@ -74,6 +74,25 @@ local function git(top, args, wait)
   return res.stdout or ''
 end
 
+-- What `git --version` prints, or nil and the reason. Run with no -C: a
+-- folder of Neovim's that was deleted does not make git look broken.
+function M.version()
+  local ok, job = pcall(vim.system, { 'git', '--version' }, { env = git_env(), clear_env = true })
+  if not ok then
+    local msg = tostring(job)
+    if msg:find('ENOENT', 1, true) then return nil, 'git not found on PATH' end
+    return nil, 'could not start git: ' .. msg
+  end
+  local res = job:wait()
+  -- vim.system reports a process killed by a signal with code 0.
+  if res.signal and res.signal ~= 0 then return nil, 'git --version was killed by signal ' .. res.signal end
+  if res.code ~= 0 then
+    local said = vim.trim(res.stderr or '')
+    return nil, ('git --version failed with code %d%s'):format(res.code, said ~= '' and ': ' .. said or '')
+  end
+  return res.stdout or ''
+end
+
 -- The options every diff gets, so no diff driver, textconv filter, color
 -- setting or ignored submodule changes its output.
 local DIFF = { '--no-color', '--no-ext-diff', '--no-textconv', '--ignore-submodules=none' }

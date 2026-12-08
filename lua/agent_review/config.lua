@@ -117,8 +117,9 @@ for name in pairs(OTHERS) do
 end
 
 -- What was set: the keys of an action by its name, such as diff.send, and the
--- values of the other settings. `warned` holds the clashes already told of.
-local keys, values, warned = {}, {}, {}
+-- values of the other settings. `warned` holds the clashes already told of;
+-- `told` what the last setup() warned of, for the health page.
+local keys, values, warned, told = {}, {}, {}, {}
 
 local function warn(messages)
   if #messages == 0 then return end
@@ -188,7 +189,7 @@ end
 -- Takes the settings in `opts`, and the defaults for all others. A setting
 -- that cannot be used keeps its default, and is warned about.
 function M.setup(opts)
-  keys, values, warned = {}, {}, {}
+  keys, values, warned, told = {}, {}, {}, {}
   local messages = {}
   if opts ~= nil and type(opts) ~= 'table' then
     table.insert(messages, 'the settings must be a table')
@@ -223,6 +224,8 @@ function M.setup(opts)
     end
   end
   table.sort(messages)
+  -- Before warn, which writes its prefix into the list.
+  told = vim.list_extend({}, messages)
   warn(messages)
 end
 
@@ -235,8 +238,10 @@ end
 -- The keys of the windows `where` ('diff', 'panel', 'input' or 'thread'), in
 -- the order of the list: the `action`, the key as `lhs`, its `modes` and
 -- `desc`, what it does. An action has as many of them as it has keys. The
--- local leader is read now, so a key may differ from call to call.
-function M.keys(where)
+-- local leader is read now, so a key may differ from call to call. Two keys
+-- that clash are warned of once; with `quiet`, they are returned as well,
+-- sorted, and neither warned of nor counted as told.
+function M.keys(where, quiet)
   -- The row that takes a key in a mode so far, by that mode and key.
   local taken, rows, messages = {}, {}, {}
   for _, action in ipairs(ACTIONS) do
@@ -268,11 +273,39 @@ function M.keys(where)
       table.insert(rows, row)
     end
   end
+  local kept = vim.tbl_filter(function(row) return #row.modes > 0 end, rows)
+  if quiet then
+    local clashes = vim.tbl_keys(messages)
+    table.sort(clashes)
+    return kept, clashes
+  end
   local new = vim.tbl_filter(function(message) return not warned[message] end, vim.tbl_keys(messages))
   for _, message in ipairs(new) do warned[message] = true end
   table.sort(new)
   warn(new)
-  return vim.tbl_filter(function(row) return #row.modes > 0 end, rows)
+  return kept
+end
+
+-- What the health page tells of the settings: what the last setup() warned
+-- of, and the keys that clash in any window, whether or not that window was
+-- made yet. Sorted, each once, without the agent-review: prefix. Warns of
+-- nothing.
+function M.problems()
+  local printable = require('agent_review.ui.sides').printable
+  local list, seen = {}, {}
+  local function add(message)
+    if not seen[message] then
+      seen[message] = true
+      table.insert(list, message)
+    end
+  end
+  for _, message in ipairs(told) do add(printable(message)) end
+  for _, where in ipairs({ 'diff', 'panel', 'input', 'thread' }) do
+    local _, clashes = M.keys(where, true)
+    for _, message in ipairs(clashes) do add(printable(message)) end
+  end
+  table.sort(list)
+  return list
 end
 
 return M

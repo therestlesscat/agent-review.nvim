@@ -375,11 +375,16 @@ end
 -- lazy.nvim, given `opts` and no `main`, calls setup() on the first module
 -- under lua/ whose letters are the plugin's (#22), in an order that changes
 -- from start to start. Each module that fits must give the same setup().
+-- lua/agent-review.lua and the folder of the health page, lua/agent-review/,
+-- are one module name.
 T['every module lazy.nvim can guess gives the same setup()'] = function()
-  local names = {}
+  local names, seen = {}, {}
   for entry in vim.fs.dir(H.root .. '/lua') do
     local name = entry:gsub('%.lua$', '')
-    if name:lower():gsub('[^a-z]', '') == 'agentreview' then table.insert(names, name) end
+    if name:lower():gsub('[^a-z]', '') == 'agentreview' and not seen[name] then
+      seen[name] = true
+      table.insert(names, name)
+    end
   end
   table.sort(names)
   eq(names, { 'agent-review', 'agent_review' })

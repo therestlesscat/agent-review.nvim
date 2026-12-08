@@ -41,6 +41,13 @@ Install the repository with your plugin manager, as any plugin. Calling
 `require('agent-review').setup({...})` is optional: it changes the keys and
 the settings (|agent-review-settings|), and the defaults work without it.
 
+                                                         *agent-review-health*
+`:checkhealth agent-review` shows what this Neovim has that a review needs:
+the versions of Neovim, of agent-review and of git, whether the file panel
+can show icons, and what the settings were warned of. It only reads. The
+page is found once the plugin is loaded: a plugin manager that loads it only
+on |:AgentReview| shows no page until then.
+
 Claude Code ~
 In Claude Code: >
     /plugin marketplace add therestlesscat/agent-review.nvim
