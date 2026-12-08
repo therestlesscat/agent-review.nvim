@@ -29,7 +29,8 @@ plugin. `require('agent-review').setup({...})` is optional: it changes the
 keys and the settings (see Configuration below), and the defaults work
 without it. `:checkhealth agent-review` shows what Neovim has that a review
 needs: the versions of Neovim, agent-review and git, the icons and the
-settings.
+settings; then the reviews of the repository Neovim's folder is in, and
+whether a copy at another version started the newest.
 
 **Claude Code** (the plugin passes the plugin validator of Claude Code
 2.1.332). In Claude Code:

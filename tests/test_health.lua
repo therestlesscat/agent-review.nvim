@@ -156,12 +156,14 @@ T['settings']['a setting there is not, and a key clash, each a row, and no messa
     vim.g.maplocalleader = ','
     require('agent-review').setup({ panel_icon = true, keys = { diff = { send = ',f' } } })
   ]])
+  -- Outside a repository, the next row is the one line about it.
+  child.fn.chdir(H.tmpdir())
   local before = #child.lua_get('_G.notes')
   local rows = page()
-  eq({ rows[5], rows[6], rows[7] }, {
+  eq({ rows[5], rows[6], vim.startswith(rows[7] or '', 'no repository to check: ') }, {
     'WARNING keys.diff.send and keys.diff.finish are both ,f; keys.diff.send keeps it',
     'WARNING there is no setting panel_icon',
-    nil,
+    true,
   })
   eq(#child.lua_get('_G.notes'), before)
 end
@@ -205,6 +207,131 @@ T['guard: a clash the page showed is still told when its window is made'] = func
   page()
   child.lua('_G.notes = {} require("agent_review.config").keys("diff") require("agent_review.config").keys("diff")')
   eq(child.lua_get('_G.notes'), { 'agent-review: keys.diff.send and keys.diff.finish are both ,f; keys.diff.send keeps it' })
+end
+
+
+T['the repository'] = MiniTest.new_set()
+
+-- The rows of the part about the repository, after the five about Neovim.
+local function repository_rows()
+  return vim.list_slice(page(), 6)
+end
+
+-- A repository with a commit, the child's folder; and `n` reviews of it,
+-- each started by a tool at `tool` when given. Returns the folder and the
+-- newest review's id.
+local function reviews(n, tool)
+  local top = H.repo()
+  H.write(top .. '/a.txt', 'one\n')
+  H.commit_all(top)
+  local session, id = require('agent_review.session'), nil
+  for _ = 1, n do
+    id = assert(session.create(top, {
+      mode = 'worktree', base_commit = vim.trim(H.git(top, 'rev-parse', 'HEAD')), files = {},
+      tool = tool and { version = tool, path = H.tool } or nil,
+    }))
+  end
+  child.fn.chdir(top)
+  return top, id
+end
+
+-- The name, size and time of every file under `dir`, of the folder itself,
+-- and of .git/index.
+local function snapshot(top)
+  local list = {}
+  for _, path in ipairs({ top .. '/.git/index', top .. '/.agent-review' }) do
+    local st = vim.uv.fs_stat(path)
+    table.insert(list, { path, st.size, st.mtime.sec, st.mtime.nsec })
+  end
+  for name, kind in vim.fs.dir(top .. '/.agent-review', { depth = 10 }) do
+    local st = vim.uv.fs_stat(top .. '/.agent-review/' .. name)
+    table.insert(list, { name, kind, st.size, st.mtime.sec, st.mtime.nsec })
+  end
+  table.sort(list, function(a, b) return a[1] < b[1] end)
+  return list
+end
+
+T['the repository']['outside a git repository'] = function()
+  child.fn.chdir(H.tmpdir())
+  local rows = repository_rows()
+  eq({ #rows, (rows[1] or ''):match('^no repository to check: .*not a git repository') ~= nil }, { 1, true })
+end
+
+T['the repository']['with no reviews, and .agent-review/ still not there after'] = function()
+  local top = reviews(0)
+  eq(repository_rows(), { 'no reviews yet' })
+  eq(vim.uv.fs_stat(top .. '/.agent-review'), nil)
+end
+
+T['the repository']['one review, open, started by this version'] = function()
+  local own = require('agent_review.version').version
+  local _, id = reviews(1, own)
+  eq(repository_rows(), { ('OK 1 review; the newest, %s, is open'):format(id),
+    'OK the newest review was started by this version' })
+end
+
+T['the repository']['two reviews, the newest finished'] = function()
+  local own = require('agent_review.version').version
+  local top, id = reviews(2, own)
+  assert(require('agent_review.events').append(top .. '/.agent-review/' .. id, { type = 'finish' }))
+  eq(repository_rows()[1], ('OK 2 reviews; the newest, %s, is finished'):format(id))
+end
+
+T['the repository']['the newest started by another version'] = function()
+  reviews(1, '0.0.1')
+  local own = child.lua('return require("agent_review.version").version')
+  eq(repository_rows()[2], ("WARNING the newest review: the agent runs 0.0.1, this Neovim %s: update the "
+    .. "agent's plugin (README, Updating)"):format(own))
+end
+
+T['the repository']['the newest does not say which version started it'] = function()
+  reviews(1)
+  eq(repository_rows()[2], 'the newest review does not say which version started it')
+end
+
+T['the repository']['the newest cannot be read: a warning, and no OK row'] = function()
+  local top, id = reviews(2, require('agent_review.version').version)
+  H.write(top .. '/.agent-review/' .. id .. '/session.json', '{')
+  local rows = repository_rows()
+  eq({ #rows, (rows[1] or ''):match('^WARNING the newest review, ' .. vim.pesc(id) .. ', cannot be read: .*session%.json') ~= nil },
+    { 1, true })
+end
+
+T['the repository']['git older than 2.17: one line, and no other row'] = function()
+  reviews(1)
+  fake_git('git version 2.16.6')
+  eq(repository_rows(), { 'git is needed to check this repository' })
+end
+
+T['the repository']['.agent-review that is no folder: a warning'] = function()
+  local top = reviews(0)
+  H.write(top .. '/.agent-review', 'x')
+  eq(repository_rows(), { ('WARNING %s/.agent-review is not a folder'):format(top) })
+end
+
+-- An error from reading the review's state, not from its session.json.
+T['the repository']['the newest with a damaged event log cannot be read'] = function()
+  local top, id = reviews(1, require('agent_review.version').version)
+  H.write(top .. '/.agent-review/' .. id .. '/events.jsonl', 'x\n')
+  local rows = repository_rows()
+  eq({ #rows, (rows[1] or ''):match('^WARNING the newest review, ' .. vim.pesc(id) .. ', cannot be read: .*events%.jsonl') ~= nil },
+    { 1, true })
+end
+
+T['the repository']['git not on PATH: one line, and no other row'] = function()
+  reviews(1)
+  child.lua('vim.env.PATH = ...', { H.tmpdir() })
+  eq(repository_rows(), { 'git is needed to check this repository' })
+end
+
+T['the repository']['guard: the page writes nothing and shows no message'] = function()
+  local top, id = reviews(2, require('agent_review.version').version)
+  assert(require('agent_review.events').append(top .. '/.agent-review/' .. id, { type = 'finish' }))
+  local before = snapshot(top)
+  vim.uv.sleep(20)
+  child.lua('_G.notes = {}')
+  page()
+  eq({ snapshot(top), child.lua_get('_G.notes') }, { before, {} })
 end
 
 return T

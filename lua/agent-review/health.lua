@@ -1,6 +1,7 @@
--- :checkhealth agent-review: what this Neovim has that a review needs. It
--- only reads: it writes nothing and shows no message. The one thing it may
--- load is nvim-web-devicons, as the file panel does.
+-- :checkhealth agent-review: what this Neovim has that a review needs, and
+-- the reviews of the repository its folder is in. It only reads: it writes
+-- nothing and shows no message. The one thing it may load is
+-- nvim-web-devicons, as the file panel does.
 local M = {}
 
 -- Before Neovim 0.10 these are named report_start, report_ok and so on.
@@ -54,6 +55,56 @@ local function icons_row()
   end
 end
 
+-- The part about the repository Neovim's folder is in: how many reviews,
+-- the newest one's state, and which version started it. `git_ok` is whether
+-- the git row found a git to use.
+local function repository_part(git_ok)
+  local printable = require('agent_review.ui.sides').printable
+  if not git_ok then
+    report('start')('This repository')
+    report('info')('git is needed to check this repository')
+    return
+  end
+  local top, err = require('agent_review.git').toplevel(vim.fn.getcwd())
+  if not top then
+    report('start')('This repository')
+    report('info')('no repository to check: ' .. printable(tostring(err):match('^[^\n]*')))
+    return
+  end
+  report('start')('This repository: ' .. printable(top))
+  local session = require('agent_review.session')
+  local list
+  list, err = session.states(top)
+  if not list then
+    report('warn')(printable(err))
+    return
+  end
+  local newest = list[1]
+  if not newest then
+    report('info')('no reviews yet')
+    return
+  end
+  local data, why = nil, newest.error
+  if not why then data, why = session.load(newest.dir) end
+  if not data then
+    report('warn')(('the newest review, %s, cannot be read: %s'):format(newest.id, printable(why)))
+    return
+  end
+  report('ok')(('%d %s; the newest, %s, is %s'):format(#list, #list == 1 and 'review' or 'reviews', newest.id,
+    newest.state))
+  local tool = type(data.tool) == 'table' and data.tool or {}
+  if type(tool.version) ~= 'string' then
+    report('info')('the newest review does not say which version started it')
+    return
+  end
+  local notice = require('agent_review.version').notice(data)
+  if notice then
+    report('warn')('the newest review: ' .. notice)
+  else
+    report('ok')('the newest review was started by this version')
+  end
+end
+
 function M.check()
   report('start')('agent-review')
   local version = require('agent_review.version')
@@ -66,11 +117,12 @@ function M.check()
   local v = vim.version()
   report('ok')(('Neovim %d.%d.%d (0.10 or later needed)'):format(v.major, v.minor, v.patch))
   report('ok')('agent-review ' .. version.version)
-  git_row()
+  local git_ok = git_row()
   icons_row()
   local problems = require('agent_review.config').problems()
   if #problems == 0 then report('ok')('settings: no warnings') end
   for _, problem in ipairs(problems) do report('warn')(problem) end
+  repository_part(git_ok)
 end
 
 return M

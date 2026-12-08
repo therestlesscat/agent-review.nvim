@@ -44,7 +44,10 @@ the settings (|agent-review-settings|), and the defaults work without it.
                                                          *agent-review-health*
 `:checkhealth agent-review` shows what this Neovim has that a review needs:
 the versions of Neovim, of agent-review and of git, whether the file panel
-can show icons, and what the settings were warned of. It only reads. The
+can show icons, and what the settings were warned of. Then, for the
+repository Neovim's folder is in, how many reviews it holds, the newest
+one's state, and whether a copy at another version started it. It only
+reads. The
 page is found once the plugin is loaded: a plugin manager that loads it only
 on |:AgentReview| shows no page until then.
 
