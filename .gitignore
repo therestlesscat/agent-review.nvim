@@ -3,3 +3,4 @@ work/agent-reports/
 work/trees/
 deps/
 doc/tags
+.reverse-ponytail/settings.local.json

@@ -1,0 +1,6 @@
+{
+  "adapters": {
+    "testrun": { "name": "command", "command": "tests/run", "timeout": 60 },
+    "plandoc": { "claude": { "name": "claude-docs" }, "codex": { "name": "chatgpt-pages" } }
+  }
+}
