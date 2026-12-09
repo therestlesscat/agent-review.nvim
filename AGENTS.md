@@ -313,10 +313,11 @@ A proposed item says how it passed each.
   `child.get_screenshot()`. A Lua pattern on its box characters matches
   bytes, so `'─+'` repeats only the last byte of `─`: use `find(s, 1,
   true)` and `vim.endswith`.
-- **Claude Code's copy of the plugin, the skill with it, comes from the `rc`
-  branch on GitHub, not from the working copy.** A change to the skill
-  reaches an agent only once it is pushed and the plugin updated, and a
-  session follows the installed skill
+- **Claude Code's copy of the plugin, the skill with it, comes from GitHub,
+  not from the working copy:** from `main` for an install that follows
+  releases, from `rc` for one added with `#rc`. A change to the skill
+  reaches an agent only once it is pushed to the branch its install follows
+  and the plugin updated, and a session follows the installed skill
   (`~/.claude/plugins/cache/agent-review/agent-review/<version>`). A skill
   commit's ask says so: on 2026-12-05 an update after #20's two commits, both
   unpushed, installed 0.1.0-dev.25, and the agent gave the old message.
