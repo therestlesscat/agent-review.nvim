@@ -101,8 +101,12 @@ update.
 
 `main`, the default branch, holds releases; `rc` holds development builds,
 each change as it is made. The commands above follow `main`. To follow tags
-instead with lazy.nvim, set `version = "*"`. To follow `rc`:
+instead:
+- lazy.nvim: `version = "*"`.
+- vim.pack: `version = vim.version.range('*')` in the plugin's spec.
+To follow `rc`:
 - lazy.nvim: `branch = "rc"`.
+- vim.pack: `version = 'rc'` in the plugin's spec.
 - Claude Code: >
     claude plugin marketplace add 'therestlesscat/agent-review.nvim#rc'
 <

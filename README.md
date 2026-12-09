@@ -99,10 +99,19 @@ is in, and whether a copy at another version started the newest.
 
 **Releases and development builds.** `main`, the default branch, holds
 releases; `rc` holds development builds, each change as it is made. The
-commands above follow `main`. To follow tags instead with lazy.nvim, set
-`version = "*"`. To follow `rc`: in lazy.nvim `branch = "rc"`; in Claude
-Code `claude plugin marketplace add 'therestlesscat/agent-review.nvim#rc'`;
-in Codex `codex plugin marketplace add therestlesscat/agent-review.nvim@rc`.
+commands above follow `main`.
+
+To follow tags instead:
+
+- lazy.nvim: `version = "*"`.
+- `vim.pack`: `version = vim.version.range('*')` in the plugin's spec.
+
+To follow `rc`:
+
+- lazy.nvim: `branch = "rc"`.
+- `vim.pack`: `version = 'rc'` in the plugin's spec.
+- Claude Code: `claude plugin marketplace add 'therestlesscat/agent-review.nvim#rc'`.
+- Codex: `codex plugin marketplace add therestlesscat/agent-review.nvim@rc`.
 
 ### Configuration
 
