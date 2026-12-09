@@ -1,13 +1,14 @@
 # Changelog
 
-Every version of agent-review, newest first. A release is tagged on `main`, the default branch (`v0.1.42`). Between releases, `rc` holds development builds: each change to the Neovim plugin, the `agent-review` tool or the skill raises the last number of the version there (`0.1.43`, `0.1.44`, ...), so that the copies in Neovim, Claude Code and Codex, each updated on its own, can be told apart, and a release takes the version `rc` has then. The last number counts builds: before 0.1.42, development builds were 0.1.0-dev.1 to 0.1.0-dev.41. A change that only touches tests or documentation keeps its version and is not listed here.
+Every version of agent-review, newest first. A release is tagged on `main`, the default branch (`v0.1.42`). Between releases, `rc` holds development builds: each change to the Neovim plugin, the `agent-review` tool or the skill raises the last number of the version there (`0.1.43`, `0.1.44`, ...), so that the copies in Neovim, Claude Code, Codex and OpenCode, each updated on its own, can be told apart, and a release takes the version `rc` has then. The last number counts builds: before 0.1.42, development builds were 0.1.0-dev.1 to 0.1.0-dev.41. A change that only touches tests or documentation keeps its version and is not listed here.
 
 ## 0.1 - The first version
 
-*27 November - 8 December 2026*
+*27 November - 9 December 2026*
 
 Review what Claude Code or Codex changed, side by side in Neovim, and have the agent answer each comment: change the code, or reply. 0.1.42 is the first release; the lines below it are the development builds that led to it.
 
+- **0.1.43** - OpenCode: `opencode plugin add` installs the skill, the command `/agent-review:review` and the `agent-review` tool, and the skill and the text after each batch tell OpenCode to wait in the background (#48).
 - **0.1.42** - The first release, on the `main` branch and tagged `v0.1.42`, after 0.1.0-dev.41: its last number counts builds. Installs that follow the default branch get releases; development builds stay on `rc` (README, Install) (#41).
 - **0.1.0-dev.41** - A review whose `comments.json` is gone after a Send says so when it opens, and takes no new comment until the file is back; Finish and `agent-review status` say so too, so the review cannot be finished, and `start` no longer closes it without asking. Before, its next comment took the id `C1` again: the old reply showed under it, and the agent was never asked to answer it. The commands a batch gives the agent name the tool from `session.json` only when its path ends in `/bin/agent-review`; otherwise they name `agent-review` (#42).
 - **0.1.0-dev.40** - `:checkhealth agent-review` also tells of the repository Neovim's folder is in: how many reviews it holds, the newest one's state, and whether a copy at another version started it, with the version notice's words; a newest review that cannot be read is named with the reason. Outside a repository, or with no git, it says so in one line (#40).

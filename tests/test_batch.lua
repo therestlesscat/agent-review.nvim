@@ -110,8 +110,8 @@ run:
     agent-review status --session 20261124-101530 --repo '/home/me/project'
 
 Then wait for the next batch, with one `wait` running at a time. In Claude
-Code, run this as a background command and do not check on it: you are told
-when it ends.
+Code and OpenCode, run this as a background command and do not check on it:
+you are told when it ends.
 
     agent-review wait --session 20261124-101530 --repo '/home/me/project' --timeout 3600
 
@@ -213,8 +213,8 @@ run:
     agent-review status --session 20261124-101530 --repo '/home/me/project'
 
 Then wait for the next batch, with one `wait` running at a time. In Claude
-Code, run this as a background command and do not check on it: you are told
-when it ends.
+Code and OpenCode, run this as a background command and do not check on it:
+you are told when it ends.
 
     agent-review wait --session 20261124-101530 --repo '/home/me/project' --timeout 3600
 

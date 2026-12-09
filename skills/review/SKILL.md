@@ -8,8 +8,8 @@ disable-model-invocation: true
 
 The user reads your changes in Neovim, comments on lines, and sends the
 comments to you in batches. You change the code or answer each comment, until
-the user finishes the review. This skill is written for Claude Code and for
-Codex; where they differ, a step names each.
+the user finishes the review. This skill is written for Claude Code, for
+Codex and for OpenCode; where they differ, a step names each.
 
 ## 1. Start the review
 
@@ -22,6 +22,8 @@ for one, and nothing else from their words. Quote a ref for the shell.
   `bin/agent-review` two folders above the folder of this file, run by its
   full path. If you do not know that folder, it is the one file matching
   `${CODEX_HOME:-$HOME/.codex}/plugins/cache/agent-review/agent-review/*/bin/agent-review`.
+- OpenCode: the user's options are in the message that asked you to load
+  this skill, and the tool is `agent-review`, on your PATH.
 
 Every later command comes from what the tool prints: the `NEXT` line and the
 batch file name the tool by its path. If that path no longer exists, because
@@ -76,8 +78,8 @@ takes the review, and the user's own Neovim then opens it read-only.
 
 Run the command of the `NEXT` line with a time limit added:
 
-- Claude Code: add `--timeout 3600`, and run it as a background command. Do
-  not check on it: you are told when it ends.
+- Claude Code and OpenCode: add `--timeout 3600`, and run it as a background
+  command. Do not check on it: you are told when it ends.
 - Codex: add `--timeout 600`, run it as a normal command, and check on it until
   it ends. If the user interrupts you, the wait ends and nothing is lost: run
   it again when the user asks.

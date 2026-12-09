@@ -206,8 +206,8 @@ run:
     <tool> status <session> <repo>
 
 Then wait for the next batch, with one `wait` running at a time. In Claude
-Code, run this as a background command and do not check on it: you are told
-when it ends.
+Code and OpenCode, run this as a background command and do not check on it:
+you are told when it ends.
 
     <tool> wait <session> <repo> --timeout 3600
 

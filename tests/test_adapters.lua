@@ -10,6 +10,7 @@ local SKILL = H.root .. '/skills/review/SKILL.md'
 local POLICY = H.root .. '/skills/review/agents/openai.yaml'
 local PLUGIN = H.root .. '/.claude-plugin/plugin.json'
 local MARKETPLACE = H.root .. '/.claude-plugin/marketplace.json'
+local PACKAGE = H.root .. '/package.json'
 
 local function read_json(path) return vim.json.decode(H.read(path)) end
 
@@ -125,6 +126,24 @@ T['the manifests carry the version, the author, the license and the owner'] = fu
   eq({ marketplace.name, marketplace.owner }, { 'agent-review', { name = 'agent-review.nvim' } })
   eq(#marketplace.plugins, 1)
   eq({ marketplace.plugins[1].name, marketplace.plugins[1].source }, { 'agent-review', './' })
+end
+
+-- OpenCode installs the plugin as an npm package from git: package.json names
+-- its entry, and its files are what an install copies. The tool needs bin/
+-- and lua/ (bin/agent-review runs lua/agent_review/cli.lua); the plugin, its
+-- own folder and the skill's.
+T["OpenCode's package.json carries the version, the entry and the files the plugin needs"] = function()
+  local package = read_json(PACKAGE)
+  eq({ package.name, package.license, package.type }, { 'agent-review', 'MIT', 'module' })
+  eq(package.version, dofile(H.root .. '/lua/agent_review/version.lua').version)
+  eq(package.exports, { ['.'] = './opencode/plugin.js' })
+  eq(vim.uv.fs_stat(H.root .. '/opencode/plugin.js') ~= nil, true)
+  -- These and no more: an install copies only them (tests, docs and plugin/
+  -- stay out), and each is there.
+  eq(package.files, { 'bin/', 'lua/', 'skills/', 'opencode/', 'LICENSE' })
+  for _, path in ipairs(package.files) do
+    eq({ path, vim.uv.fs_stat(H.root .. '/' .. path) ~= nil }, { path, true })
+  end
 end
 
 -- The options each command of the tool takes, read from its usage text.
@@ -266,6 +285,13 @@ T['the skill gives :AgentReview open as the other way to open a review'] = funct
   -- With several reviews open, the newest may be another than the one the
   -- user continues.
   eq(step(skill, 2):find('when several reviews are open, give only that `OPEN` line', 1, true) ~= nil, true)
+end
+
+T['the skill tells OpenCode where the options and the tool are, and to wait in the background'] = function()
+  local skill = H.read(SKILL)
+  eq(skill:gsub('%s+', ' '):find('This skill is written for Claude Code, for Codex and for OpenCode;', 1, true) ~= nil, true)
+  eq(step(skill, 1):find("- OpenCode: the user's options are in the message that asked you to load this skill, and the tool is `agent-review`, on your PATH.", 1, true) ~= nil, true)
+  eq(step(skill, 4):find('- Claude Code and OpenCode: add `--timeout 3600`, and run it as a background command. Do not check on it: you are told when it ends.', 1, true) ~= nil, true)
 end
 
 return T
