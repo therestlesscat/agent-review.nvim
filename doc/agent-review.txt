@@ -25,9 +25,9 @@ agent a question or to ask it to change the code; the agent answers each
 comment, and its replies show next to the comments while you go on
 reviewing.
 
-The plugin has three parts: the Neovim plugin, which shows the review; a
-command-line tool, `agent-review`, which the agent runs (|agent-review-tool|);
-and a skill for each agent, which tells it how to run the tool.
+It has two parts: the Neovim plugin, which shows the review, and a plugin
+for each agent, which carries the command-line tool `agent-review` that the
+agent runs (|agent-review-tool|) and the skill that tells it how to run it.
 
 Requirements:
 - Neovim 0.10 or later.
@@ -36,20 +36,27 @@ Requirements:
 ==============================================================================
 2. INSTALLING                                         *agent-review-install*
 
+agent-review has two parts, and a review needs both:
+- the Neovim plugin, which shows the review and takes your comments;
+- a plugin for your agent, Claude Code or Codex, which gives the agent the
+  review skill and the `agent-review` tool it runs.
+Install the Neovim plugin once, and the agent's plugin for each agent you
+use. Each keeps its own copy and is updated on its own (Updating, below).
+
 Neovim ~
-Install the repository with your plugin manager, as any plugin. Calling
+With lazy.nvim: >lua
+    {
+      'therestlesscat/agent-review.nvim',
+      -- Optional: icons in the file panel.
+      dependencies = { 'nvim-tree/nvim-web-devicons' },
+    }
+<
+With Neovim 0.12's own plugin manager: >lua
+    vim.pack.add({ 'https://github.com/therestlesscat/agent-review.nvim' })
+<
+or with any other plugin manager, as any plugin. Calling
 `require('agent-review').setup({...})` is optional: it changes the keys and
 the settings (|agent-review-settings|), and the defaults work without it.
-
-                                                         *agent-review-health*
-`:checkhealth agent-review` shows what this Neovim has that a review needs:
-the versions of Neovim, of agent-review and of git, whether the file panel
-can show icons, and what the settings were warned of. Then, for the
-repository Neovim's folder is in, how many reviews it holds, the newest
-one's state, and whether a copy at another version started it. It only
-reads. The
-page is found once the plugin is loaded: a plugin manager that loads it only
-on |:AgentReview| shows no page until then.
 
 Claude Code ~
 In Claude Code: >
@@ -69,6 +76,16 @@ From a shell, then start a new session: >
 <
 The skill is `$agent-review:review`. Codex does not start it on its own; it
 starts when you name it.
+
+Checking ~
+                                                         *agent-review-health*
+`:checkhealth agent-review` shows what this Neovim has that a review needs:
+the versions of Neovim, of agent-review and of git, whether the file panel
+can show icons, and what the settings were warned of. Then, for the
+repository Neovim's folder is in, how many reviews it holds, the newest
+one's state, and whether a copy at another version started it. It only
+reads. The page is found once the plugin is loaded: a plugin manager that
+loads it only on |:AgentReview| shows no page until then.
 
 Updating ~
 The Neovim plugin, Claude Code and Codex each keep their own copy of the

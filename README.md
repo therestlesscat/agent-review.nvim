@@ -22,17 +22,54 @@ Status: 0.1.42, the first release. What changed in each version is in
 
 ## Usage
 
-The same, in full, is in `:help agent-review`.
+Once the Neovim plugin and your agent's plugin are installed (Install,
+below):
+
+1. Ask the agent for a review: `/agent-review:review` in Claude Code, or
+   `$agent-review:review` in Codex. Add `--staged` for the staged changes
+   only, or `--base main` for a whole branch.
+2. Open it in Neovim: `:AgentReview open` in a Neovim open in the
+   repository, or the `nvim -c '…'` line the agent gives you.
+3. Comment on a line or a selection: `<localleader>c` asks for a change,
+   `<localleader>q` asks a question, and `<C-s>` saves it as a draft.
+4. Send the drafts with `<localleader>s`. The agent changes the code or
+   answers, and its reply shows with each comment.
+5. Finish the review with `<localleader>f`.
+
+Each step in full is in "A review, step by step" below, and all of it is
+in `:help agent-review`.
 
 ### Install
 
-**Neovim.** Install this repository with your plugin manager, as any
-plugin. `require('agent-review').setup({...})` is optional: it changes the
-keys and the settings (see Configuration below), and the defaults work
-without it. `:checkhealth agent-review` shows what Neovim has that a review
-needs: the versions of Neovim, agent-review and git, the icons and the
-settings; then the reviews of the repository Neovim's folder is in, and
-whether a copy at another version started the newest.
+agent-review has two parts, and a review needs both:
+
+- **the Neovim plugin**, which shows the review and takes your comments;
+- **a plugin for your agent**, Claude Code or Codex, which gives the agent
+  the review skill and the `agent-review` tool it runs.
+
+Install the Neovim plugin once, and the agent's plugin for each agent you
+use. Each keeps its own copy and is updated on its own (Updating, below).
+
+**1. The Neovim plugin.** With lazy.nvim:
+
+```lua
+{
+  'therestlesscat/agent-review.nvim',
+  -- Optional: icons in the file panel (Configuration, Icons).
+  dependencies = { 'nvim-tree/nvim-web-devicons' },
+}
+```
+
+With Neovim 0.12's own plugin manager:
+
+```lua
+vim.pack.add({ 'https://github.com/therestlesscat/agent-review.nvim' })
+```
+
+or with any other plugin manager, as any plugin. The defaults work without
+`setup()`; Configuration, below, changes the keys and the settings.
+
+**2. Your agent's plugin**, for each agent you use.
 
 **Claude Code** (the plugin passes the plugin validator of Claude Code
 2.1.339, with three warnings that do not apply to it; they are listed in
@@ -55,6 +92,11 @@ then start a new session. The skill is `$agent-review:review`. Codex is kept
 from starting it on its own (`skills/review/agents/openai.yaml`); it starts
 when you name it.
 
+**3. Check it.** In Neovim, `:checkhealth agent-review` shows what Neovim
+has that a review needs: the versions of Neovim, agent-review and git, the
+icons and the settings; then the reviews of the repository Neovim's folder
+is in, and whether a copy at another version started the newest.
+
 **Releases and development builds.** `main`, the default branch, holds
 releases; `rc` holds development builds, each change as it is made. The
 commands above follow `main`. To follow tags instead with lazy.nvim, set
@@ -64,7 +106,7 @@ in Codex `codex plugin marketplace add therestlesscat/agent-review.nvim@rc`.
 
 ### Configuration
 
-With lazy.nvim:
+With lazy.nvim, settings go in `opts`:
 
 ```lua
 {
@@ -75,7 +117,7 @@ With lazy.nvim:
 }
 ```
 
-With any other plugin manager:
+With any other plugin manager, call `setup()`:
 
 ```lua
 require('agent-review').setup({ panel_width = 40 })
