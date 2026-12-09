@@ -510,6 +510,11 @@ independently.
   And from its source of `vim.health` (`runtime/lua/vim/health.lua`): a
   page is found as `lua/**/<name>/health.lua` and named by its folder,
   which `lua/agent-review/health.lua` goes by.
+  And from its documentation of `vim.pack.Spec` (0.12.7): with no `version`
+  it follows the default branch, a string names a branch, tag or commit,
+  and `vim.version.range()` takes the highest tag inside the range; the
+  forms the README's Install gives, each run against a copy with `main`,
+  `rc` and two tags.
 - **noice.nvim** - <https://github.com/folke/noice.nvim> (Apache-2.0). A
   Neovim plugin that replaces the message area. Learned from running it:
   it shows a message in a narrow box and cuts its end, the reason the
@@ -531,6 +536,11 @@ independently.
   And from its source under `lua/lazy`: it does nothing of its own for
   health pages, so a plugin loaded only on its command has no page until
   it loads, as `agent-review-health` in the help page says.
+  And from its source of version ranges (`lua/lazy/manage/semver.lua`):
+  `Range:matches` refuses a version whose pre-release label differs from
+  the range's, so `version = "*"` never matches a tag such as
+  `v0.1.0-rel.41`, and labels are compared as text; the reason a release's
+  build count is the third number (`0.1.42`).
 - **mini.test** - <https://github.com/nvim-mini/mini.test> (MIT), part of
   mini.nvim. The test framework of this project; it is fetched by
   `tests/run` and is not part of the plugin. Learned from its documentation:

@@ -321,11 +321,22 @@ A proposed item says how it passed each.
   (`~/.claude/plugins/cache/agent-review/agent-review/<version>`). A skill
   commit's ask says so: on 2026-12-05 an update after #20's two commits, both
   unpushed, installed 0.1.0-dev.25, and the agent gave the old message.
-- **"A review, step by step" is written twice: in the README and in the help
-  page (`agent-review-usage`).** A change to one step is made in both. Tests
-  check only that step 2 names `:AgentReview open` in each, not that the two
-  agree (#20's plan missed the help page's copy until its plan review,
-  2026-12-05).
+- **"A review, step by step" is written three times: in full in the README
+  and in the help page (`agent-review-usage`), and in short at the top of the
+  README's Usage (#47).** A change to a step, a key or a command is made in
+  all three. Tests check only that step 2 names `:AgentReview open` in the
+  two full copies, not that the three agree (#20's plan missed the help
+  page's copy until its plan review, 2026-12-05).
+- **An install check runs each agent in an empty folder of its own:**
+  `CLAUDE_CONFIG_DIR=<folder> claude plugin marketplace add ...` and
+  `claude plugin install`, `CODEX_HOME=<folder> codex plugin marketplace add
+  ...` and `codex plugin add`. Neither needs a login for the plugin
+  commands, and the owner's own setup is untouched (Claude Code 2.1.339,
+  Codex 0.174.0, 2026-12-09). An agent started from inside a Claude Code
+  session inherits that session's PATH, which holds the session's own
+  plugin `bin/`, an older `agent-review`, before the new one: a live run
+  strips the `/plugins/cache/` entries from PATH first (a live run used
+  0.1.0-dev.37 until it did, 2026-12-08).
 - **The final comment window and the comment window open in Insert mode**
   (`startinsert` in `ui/comments.lua`): keys a live check sends go in as
   text until `<Esc>`. #19's first live check typed `:w` into Neovim B's
