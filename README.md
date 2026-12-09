@@ -1,8 +1,9 @@
 # agent-review.nvim
 
-Review what a CLI coding agent (Claude Code, Codex) changed - the working
-tree, the staged changes, or a branch - side by side in Neovim. Comment on a
-line or a range to ask the agent a question or to ask it to change the code.
+Review what a CLI coding agent (Claude Code, Codex, OpenCode) changed - the
+working tree, the staged changes, or a branch - side by side in Neovim.
+Comment on a line or a range to ask the agent a question or to ask it to
+change the code.
 
 Status: 0.1.42, the first release. What changed in each version is in
 [CHANGELOG.md](CHANGELOG.md).
@@ -25,9 +26,9 @@ Status: 0.1.42, the first release. What changed in each version is in
 Once the Neovim plugin and your agent's plugin are installed (Install,
 below):
 
-1. Ask the agent for a review: `/agent-review:review` in Claude Code, or
-   `$agent-review:review` in Codex. Add `--staged` for the staged changes
-   only, or `--base main` for a whole branch.
+1. Ask the agent for a review: `/agent-review:review` in Claude Code or
+   OpenCode, or `$agent-review:review` in Codex. Add `--staged` for the
+   staged changes only, or `--base main` for a whole branch.
 2. Open it in Neovim: `:AgentReview open` in a Neovim open in the
    repository, or the `nvim -c '…'` line the agent gives you.
 3. Comment on a line or a selection: `<localleader>c` asks for a change,
@@ -44,8 +45,8 @@ in `:help agent-review`.
 agent-review has two parts, and a review needs both:
 
 - **the Neovim plugin**, which shows the review and takes your comments;
-- **a plugin for your agent**, Claude Code or Codex, which gives the agent
-  the review skill and the `agent-review` tool it runs.
+- **a plugin for your agent**, Claude Code, Codex or OpenCode, which gives
+  the agent the review skill and the `agent-review` tool it runs.
 
 Install the Neovim plugin once, and the agent's plugin for each agent you
 use. Each keeps its own copy and is updated on its own (Updating, below).
@@ -92,6 +93,19 @@ then start a new session. The skill is `$agent-review:review`. Codex is kept
 from starting it on its own (`skills/review/agents/openai.yaml`); it starts
 when you name it.
 
+**OpenCode** (installed with these commands, from `#rc`, in OpenCode
+2.5.0). From a shell:
+
+    opencode plugin add 'github:therestlesscat/agent-review.nvim#main'
+    opencode service restart
+
+The restart loads the plugin into OpenCode's background service; a TUI
+started with `--standalone` loads it by itself. The plugin adds the command
+`/agent-review:review`, which has the agent load the review skill, and puts
+the `agent-review` command on the PATH of the commands the agent runs.
+OpenCode does not start the skill on its own; it starts when you type the
+command.
+
 **3. Check it.** In Neovim, `:checkhealth agent-review` shows what Neovim
 has that a review needs: the versions of Neovim, agent-review and git, the
 icons and the settings; then the reviews of the repository Neovim's folder
@@ -105,6 +119,8 @@ To follow tags instead:
 
 - lazy.nvim: `version = "*"`.
 - `vim.pack`: `version = vim.version.range('*')` in the plugin's spec.
+- OpenCode: `#v<version>` in place of `#main` installs that release;
+  `opencode plugin update` leaves it there.
 
 To follow `rc`:
 
@@ -112,6 +128,7 @@ To follow `rc`:
 - `vim.pack`: `version = 'rc'` in the plugin's spec.
 - Claude Code: `claude plugin marketplace add 'therestlesscat/agent-review.nvim#rc'`.
 - Codex: `codex plugin marketplace add therestlesscat/agent-review.nvim@rc`.
+- OpenCode: `opencode plugin add 'github:therestlesscat/agent-review.nvim#rc'`.
 
 ### Configuration
 
@@ -347,8 +364,9 @@ opens, unless it is set already: set your own with `:highlight` or
 ### A review, step by step
 
 1. Ask your agent for a review: `/agent-review:review` in Claude Code or
-   `$agent-review:review` in Codex, for the working tree; add `--staged` for
-   the staged changes only, or `--base main` for a whole branch.
+   OpenCode, or `$agent-review:review` in Codex, for the working tree; add
+   `--staged` for the staged changes only, or `--base main` for a whole
+   branch.
 2. The agent gives you a line to run, such as
    `nvim -c 'AgentReview open 20261127-101530 /path/to/project'`, or, in a
    Neovim already open in a folder of the repository, `:AgentReview open`.
@@ -387,13 +405,18 @@ the two sides.
 
 ### Updating
 
-The Neovim plugin, Claude Code and Codex each keep their own copy of this
-repository, and each is updated on its own: the Neovim plugin through your
-plugin manager; in Claude Code with
+The Neovim plugin, Claude Code, Codex and OpenCode each keep their own copy
+of this repository, and each is updated on its own: the Neovim plugin
+through your plugin manager; in Claude Code with
 `claude plugin marketplace update agent-review` and then
 `claude plugin update agent-review@agent-review`, then a restart; in Codex
 with `codex plugin marketplace upgrade agent-review` and then
-`codex plugin add agent-review@agent-review`, then a new session. When a
+`codex plugin add agent-review@agent-review`, then a new session; in
+OpenCode with `opencode plugin update`, which the running service loads at
+once. OpenCode's service also fetches new commits when it starts and, by
+its documentation, every 24 hours. Each update leaves the previous
+version's folder in OpenCode's cache, which keeps a review in progress
+working. When a
 review was started by a copy at another version than your Neovim's, Neovim
 says so when the review opens, and which side to update. A release is
 tagged on `main` (`v0.1.42`). On `rc`, each change to the Neovim plugin,
@@ -425,9 +448,10 @@ takes the version `rc` has then. What changed in each version is in [CHANGELOG.m
   Neovim opens it. Setting `sandbox_workspace_write.network_access = true`
   in Codex's configuration lets the connection through, and also lets every
   command Codex runs reach the network.
-- Claude Code puts the plugin's `agent-review` on the PATH after the folders
-  already there. Another `agent-review` earlier on your PATH, such as one
-  linked from a clone of this repository, is the one the agent runs.
+- Claude Code and OpenCode put the plugin's `agent-review` on the PATH after
+  the folders already there. Another `agent-review` earlier on your PATH,
+  such as one linked from a clone of this repository, is the one the agent
+  runs.
 
 ## Development
 
@@ -561,6 +585,14 @@ independently.
   marketplace commands, and Codex's `agents/openai.yaml`, which keeps a
   skill from being started on Codex's own initiative. The part on Codex was
   read in a summary.
+- **OpenCode** - <https://opencode.ai/docs> and
+  <https://github.com/anomalyco/opencode> (MIT; no license stated on the
+  documentation pages read). Learned from its documentation and from the
+  code bundled with OpenCode 2.5.0: how a plugin is installed from a git
+  repository (`opencode plugin add`) and updated, the plugin API that adds a
+  skill, a command and a hook on the environment of the agent's commands, a
+  skill kept from the agent's own initiative (`autoinvoke`), and that a
+  command run in the background wakes the agent when it ends.
 - **ponytail** - <https://github.com/DietrichGebert/ponytail> (MIT). A
   plugin for several coding agents. Learned from its README: how a
   repository installs into Codex as a plugin (`codex plugin marketplace add`

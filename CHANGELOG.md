@@ -6,7 +6,7 @@ Every version of agent-review, newest first. A release is tagged on `main`, the 
 
 *27 November - 9 December 2026*
 
-Review what Claude Code or Codex changed, side by side in Neovim, and have the agent answer each comment: change the code, or reply. 0.1.42 is the first release; the lines below it are the development builds that led to it.
+Review what Claude Code, Codex or OpenCode changed, side by side in Neovim, and have the agent answer each comment: change the code, or reply. 0.1.42 is the first release; the lines below it are the development builds that led to it.
 
 - **0.1.43** - OpenCode: `opencode plugin add` installs the skill, the command `/agent-review:review` and the `agent-review` tool, and the skill and the text after each batch tell OpenCode to wait in the background (#48).
 - **0.1.42** - The first release, on the `main` branch and tagged `v0.1.42`, after 0.1.0-dev.41: its last number counts builds. Installs that follow the default branch get releases; development builds stay on `rc` (README, Install) (#41).

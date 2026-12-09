@@ -1,9 +1,9 @@
 -- The README's configuration and the changelog: that the README shows every
 -- setting at its default, every key with its default and what it does, and
--- every highlight group with its link, as the code has them; that step 2 of
--- a review, step by step, gives both ways to open the review; and that the
--- changelog's newest line is the version. All are read from the code, so one
--- added later cannot be left out.
+-- every highlight group with its link, as the code has them; that step 1 of
+-- a review, step by step, names each agent's way to ask for it, and step 2
+-- both ways to open it; and that the changelog's newest line is the version.
+-- All are read from the code, so one added later cannot be left out.
 local H = dofile('tests/helpers.lua')
 local eq = MiniTest.expect.equality
 
@@ -193,6 +193,19 @@ T['the changelog\'s newest line is the version'] = function()
     if first then break end
   end
   eq(first, require('agent_review.version').version)
+end
+
+T['step 1 of a review, step by step, names the command of each agent'] = function()
+  local text = H.read(README)
+  local from = assert(text:find('### A review, step by step', 1, true))
+  local one = assert(text:find('\n1%. ', from))
+  local step = text:sub(one, assert(text:find('\n2%. ', one))):gsub('%s+', ' ')
+  for _, part in ipairs({
+    '`/agent-review:review` in Claude Code or OpenCode',
+    '`$agent-review:review` in Codex',
+  }) do
+    eq({ part, step:find(part, 1, true) ~= nil }, { part, true })
+  end
 end
 
 T['step 2 of a review, step by step, gives :AgentReview open as the other way'] = function()

@@ -1,8 +1,8 @@
 -- The help page, doc/agent-review.txt: that :help reads it, and that it names
 -- every command, key, setting, highlight group and command of the tool that
 -- the code has. The names are read from the code, so one added later cannot
--- be left out of the page. And that its step 2 of a review gives both ways
--- to open the review.
+-- be left out of the page. And that its step 1 of a review names each
+-- agent's way to ask for it, and its step 2 both ways to open it.
 local H = dofile('tests/helpers.lua')
 local eq = MiniTest.expect.equality
 
@@ -172,6 +172,19 @@ T['the page names every command, key, setting and highlight group, and the tool'
 
   table.sort(missing)
   eq(missing, {})
+end
+
+T['step 1 of a review, step by step, names the command of each agent'] = function()
+  local text = H.read(PAGE)
+  local from = assert(text:find('*agent-review-usage*', 1, true))
+  local one = assert(text:find('\n1%. ', from))
+  local step = text:sub(one, assert(text:find('\n2%. ', one))):gsub('%s+', ' ')
+  for _, part in ipairs({
+    '`/agent-review:review` in Claude Code or OpenCode',
+    '`$agent-review:review` in Codex',
+  }) do
+    eq({ part, step:find(part, 1, true) ~= nil }, { part, true })
+  end
 end
 
 T['step 2 of a review, step by step, gives :AgentReview open as the other way'] = function()

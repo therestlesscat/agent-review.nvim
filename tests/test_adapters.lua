@@ -1,6 +1,8 @@
--- The agent's side: the Claude Code plugin files, the skill both agents
--- read, and Codex's policy file. Each is checked against the tool it drives,
--- and the skill for the two ways it gives the user to open a review.
+-- The agent's side: the Claude Code plugin files, OpenCode's package.json,
+-- the skill the three agents read, and Codex's policy file. Each is checked
+-- against the tool it drives, and the skill for the two ways it gives the
+-- user to open a review. OpenCode's plugin itself is run in
+-- tests/test_opencode.lua.
 local H = dofile('tests/helpers.lua')
 local eq = MiniTest.expect.equality
 
@@ -106,12 +108,13 @@ T["Claude Code's validator passes the plugin and its marketplace"] = function()
   end
 end
 
-T['the skill is started by the user only, in both agents'] = function()
+T['the skill is started by the user only, in the three agents'] = function()
   local fields = frontmatter(H.read(SKILL))
   eq(fields.description ~= nil and #fields.description > 0, true)
   eq(fields['argument-hint'], '"[--staged | --base <ref>]"')
   eq(fields['disable-model-invocation'], 'true')
-  -- Codex reads its own file for this.
+  -- Codex reads its own file for this; OpenCode's plugin sets the skill's
+  -- autoinvoke off (tests/test_opencode.lua).
   eq(H.read(POLICY):match('\npolicy:\n%s+allow_implicit_invocation: false\n') ~= nil
     or H.read(POLICY):match('^policy:\n%s+allow_implicit_invocation: false\n') ~= nil, true)
 end
