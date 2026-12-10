@@ -18,26 +18,28 @@ side in Neovim.
 The reviewer comments on a line or a range of lines, and the agent answers
 the question or changes the code.
 
-**Every change goes through the loop in `WORKFLOW.md`: read it before any
-task.** It holds the steps from taking an issue to committing, each with its
-rules and where they come from. This file holds the rest: what spans the
-whole repository, and the facts about the code and its tests that were
-learned the hard way.
+**Every change goes through reverse-ponytail's loop, as the block above
+names it: its core in `.reverse-ponytail/core/` and this repository's local
+workflow, `.reverse-ponytail/WORKFLOW.md`. Read them before any task.** They
+hold the steps from taking an issue to committing, each with its rules and
+where they come from. This file holds the rest: what spans the whole
+repository, and the facts about the code and its tests that were learned
+the hard way.
 
-Codex reads this file directly. `CLAUDE.md` only imports `WORKFLOW.md` and
-this file (`@WORKFLOW.md`, `@AGENTS.md`) and holds nothing of its own, so
-they can never drift apart.
+Codex reads this file directly. `CLAUDE.md` only imports this file and the
+loop's files (`@AGENTS.md`, then its reverse-ponytail block) and holds
+nothing of its own, so they can never drift apart.
 
-**Every item added to this file or `WORKFLOW.md` is checked first, on four
-counts.**
+**Every item added to this file or the local workflow is checked first, on
+four counts.**
 
 - **Verified:** its facts and numbers are read from the source (the diff, a
   run, a file), not remembered.
 - **Required:** an agent working here would get something wrong without it.
 - **Adding value:** the code, its comments and git history do not already
   say it.
-- **Not a duplicate:** searched for in every AGENTS.md, `WORKFLOW.md` and
-  the README. An entry that covers it is updated instead.
+- **Not a duplicate:** searched for in every AGENTS.md, the local workflow,
+  the core and the README. An entry that covers it is updated instead.
 
 A proposed item says how it passed each.
 

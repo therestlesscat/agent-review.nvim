@@ -79,7 +79,8 @@ local function shipped()
   local copy = H.tmpdir()
   for path in list.stdout:gmatch('[^%z]+') do
     -- Files only: a tracked file deleted from the working copy is still
-    -- listed, and a reviewer's copy may link deps/ (WORKFLOW 7.9).
+    -- listed, and a reviewer's copy may link deps/ (localrule.8.offlinedeps
+    -- in .reverse-ponytail/WORKFLOW.md).
     local stat = vim.uv.fs_stat(H.root .. '/' .. path)
     if stat and stat.type == 'file' then
       vim.fn.mkdir(vim.fs.dirname(copy .. '/' .. path), 'p')

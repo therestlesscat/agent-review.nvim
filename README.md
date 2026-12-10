@@ -485,11 +485,19 @@ independently.
 - **sd-webui-forge-model-manager** -
   <https://github.com/therestlesscat/sd-webui-forge-model-manager> (MIT). The
   same owner's model manager for SD WebUI Forge. Its `WORKFLOW.md`, the loop
-  its changes go through from an issue to a commit, is the source of this
-  repository's `WORKFLOW.md`: its steps, numbered rules and most of their
-  wording, adapted to a Neovim plugin. Its `CHANGELOG.md` is the source of
-  this repository's changelog format: a heading per minor version with its
-  dates and a paragraph, and a line per version under it.
+  its changes go through from an issue to a commit, was the source of this
+  repository's own `WORKFLOW.md`: its steps, numbered rules and most of
+  their wording, adapted to a Neovim plugin. That loop is now kept in
+  `.reverse-ponytail/` (reverse-ponytail, below). The model manager's
+  `CHANGELOG.md` is the source of this repository's changelog format: a
+  heading per minor version with its dates and a paragraph, and a line per
+  version under it.
+- **reverse-ponytail** - <https://github.com/therestlesscat/reverse-ponytail>
+  (no license file). The same owner's development loop for Claude Code and
+  Codex, combined from model-manager's loop and this repository's own. Its
+  core, copied into `.reverse-ponytail/core/`, holds the loop this
+  repository follows from an issue to a commit; `.reverse-ponytail/WORKFLOW.md`
+  holds this repository's own rules and settings on top of it.
 - **diffview.nvim** - <https://github.com/sindrets/diffview.nvim>
   (GPL-3.0-or-later). A Neovim plugin that shows a git diff in a tab of its
   own, with a file panel. Learned from its documentation: the file panel as
