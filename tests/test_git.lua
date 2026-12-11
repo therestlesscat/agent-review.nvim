@@ -752,7 +752,17 @@ T['a link to a repository that has moved gives git\'s reason'] = function()
   H.write(dir .. '/.git', 'gitdir: ' .. dir .. '/moved-away\n')
   local found, err = G().toplevel(dir)
   eq(found, nil)
-  eq(err:find(dir .. '/moved-away', 1, true) ~= nil, true)
+  -- git's wording changed over versions: 2.43 names the link's target,
+  -- 2.56 the .git file. So no wording is checked: our prefix, then git's
+  -- message, which names a path inside the folder.
+  local prefix = 'git cannot use ' .. dir .. ': '
+  eq(vim.startswith(err, prefix), true)
+  local message = err:sub(#prefix + 1)
+  eq(message ~= '' and message ~= 'no top folder', true)
+  eq(message:find(dir .. '/', 1, true) ~= nil, true)
+  -- And the message is git's own: what this git says in that folder.
+  local said = vim.system({ 'git', '-C', dir, 'rev-parse', '--show-toplevel' }):wait()
+  eq(err, prefix .. vim.trim(said.stderr))
 end
 
 T['a HEAD naming a commit that does not exist is an error, not "no commits"'] = function()
