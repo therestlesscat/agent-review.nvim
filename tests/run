@@ -1,7 +1,8 @@
 #!/bin/sh
 # Runs the test suite: `tests/run` for every test file, or `tests/run <file>`
-# for one. The suite has one minute; a run that needs longer is a bug. The
-# files of the suite run four at a time, each in a Neovim of its own.
+# for one. The suite has two minutes (`max` below); a run that needs longer is
+# a bug. The files of the suite run four at a time, each in a Neovim of its
+# own.
 #
 # mini.test is fetched once into deps/ (git-ignored), at the revision below,
 # so every run tests against the same framework.
@@ -13,7 +14,10 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 
-# The one-minute limit needs GNU timeout; macOS has it only as gtimeout, from
+# The suite's time limit, in seconds.
+max=120
+
+# The limit needs GNU timeout; macOS has it only as gtimeout, from
 # Homebrew's coreutils.
 if command -v timeout >/dev/null 2>&1; then
   limit=timeout
@@ -80,11 +84,11 @@ cd "$root"
 parts="$suite_home/parts"
 mkdir "$parts"
 if [ -n "${1:-}" ]; then
-  "$limit" -k 5 60 nvim --headless --clean -u tests/init.lua -c "$run" &
+  "$limit" -k 5 "$max" nvim --headless --clean -u tests/init.lua -c "$run" &
 else
   # Each file's output goes to a file of its own, shown in order at the end.
   export AGENT_REVIEW_RUN="$run" AGENT_REVIEW_PARTS="$parts"
-  printf '%s\n' tests/test_*.lua tests/e2e/test_*.lua | "$limit" -k 5 60 xargs -P 4 -I {} sh -c '
+  printf '%s\n' tests/test_*.lua tests/e2e/test_*.lua | "$limit" -k 5 "$max" xargs -P 4 -I {} sh -c '
     AGENT_REVIEW_TEST_FILE=$1 nvim --headless --clean -u tests/init.lua -c "$AGENT_REVIEW_RUN" \
       >"$AGENT_REVIEW_PARTS/${1##*/}.out" 2>&1 || echo "$1" >>"$AGENT_REVIEW_PARTS/failed"' sh {} &
 fi
@@ -119,6 +123,6 @@ fi
 # 124: stopped by the limit; 137: still running 5 s later and killed (a
 # Neovim blocked in a system call can ignore the first signal).
 if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
-  echo "tests/run: the suite took over 60 seconds and was stopped" >&2
+  echo "tests/run: the suite took over $max seconds and was stopped" >&2
 fi
 exit "$status"

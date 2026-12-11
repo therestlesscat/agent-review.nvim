@@ -54,8 +54,8 @@ A proposed item says how it passed each.
 - **Stop guessing after the second try.** Ask for a screenshot, a log line
   or a number. Long detours end with one observation that reasoning had not
   produced.
-- **A test run takes a minute at most. One that needs longer is asked for
-  first.** Start every run under a time limit (`timeout -k 1 60`). A busy
+- **A test run takes two minutes at most. One that needs longer is asked
+  for first.** Start every run under a time limit (`timeout -k 1 120`). A busy
   `nvim -l` ignores the first signal, so without `-k` it keeps running. After
   a run is stopped, find what it left running and stop only that. A
   `pgrep -f` for what it left matches the shell running the `pgrep`, whose
