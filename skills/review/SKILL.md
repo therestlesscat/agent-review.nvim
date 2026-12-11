@@ -16,6 +16,10 @@ Codex and for OpenCode; where they differ, a step names each.
 Run `agent-review start`, with `--staged` or `--base <ref>` if the user asked
 for one, and nothing else from their words. Quote a ref for the shell.
 
+Run it as it is, with nothing else on its command line: what it prints says
+what happened, and a rule the user set to allow the tool matches only the
+command alone.
+
 - Claude Code: the user's options are `$ARGUMENTS`, and the tool is
   `agent-review`, on your PATH.
 - Codex: take the options from the user's message. The tool is
@@ -32,24 +36,28 @@ of this step.
 
 ## 2. Read what it printed
 
-- Exit 0, `SESSION`: a new review. Go to step 3. A `CLOSED` line after
-  `NEXT` names, by its id, an earlier review that held nothing to send or
-  answer and that no Neovim had open; this start closed it. Tell the user in
-  one line.
-- Exit 2, `NO CHANGES`: tell the user there is nothing to review, and stop.
-- Exit 3, `OPEN SESSION`: a review is still open. Tell the user its `MODE`,
-  its `DRAFTS` (comments not sent yet) and its `UNANSWERED` comments, and ask:
-  continue it, or replace it. Replacing closes it and every other open or
-  unreadable review, and their drafts can no longer be sent. A review that
-  cannot be read is named on standard error: say so in the question. When
-  several reviews are open, each has a block of its own: name each, and ask
-  which to continue. Never choose for the user. To continue, give them its
-  `OPEN` line as in step 3; when several reviews are open, give only that
-  `OPEN` line, as `:AgentReview open` opens the newest review, which may be
-  another. Then wait with its `NEXT` line. To replace, run
-  `agent-review start --replace` with the tool of step 1 and the same options.
-- Exit 1: show the user the error. If it names a review that cannot be read,
-  ask the user whether to replace it, as the message says. Delete nothing.
+Act on the lines it printed; its exit code says nothing more.
+
+- A line that starts with `SESSION`: a new review. Go to step 3. A `CLOSED`
+  line after `NEXT` names, by its id, an earlier review that held nothing to
+  send or answer and that no Neovim had open; this start closed it. Tell the
+  user in one line.
+- `NO CHANGES`: tell the user there is nothing to review, and stop.
+- A line that starts with `OPEN SESSION`: a review is still open. Tell the
+  user its `MODE`, its `DRAFTS` (comments not sent yet) and its `UNANSWERED`
+  comments, and ask: continue it, or replace it. Replacing closes it and
+  every other open or unreadable review, and their drafts can no longer be
+  sent. A review that cannot be read is named on standard error: say so in
+  the question. When several reviews are open, each has a block of its own:
+  name each, and ask which to continue. Never choose for the user. To
+  continue, give them its `OPEN` line as in step 3; when several reviews are
+  open, give only that `OPEN` line, as `:AgentReview open` opens the newest
+  review, which may be another. Then wait with its `NEXT` line. To replace,
+  run `agent-review start --replace` with the tool of step 1 and the same
+  options.
+- None of these: it failed. Show the user the error. If it names a review
+  that cannot be read, ask the user whether to replace it, as the message
+  says. Delete nothing.
 
 ## 3. Give the user the review
 

@@ -298,4 +298,21 @@ T['the skill tells OpenCode where the options and the tool are, and to wait in t
   eq(step(skill, 4):find('- Claude Code and OpenCode: add `--timeout 3600`, and run it as a background command. Do not check on it: you are told when it ends.', 1, true) ~= nil, true)
 end
 
+T['the skill acts on what start prints, not on its exit code (#45)'] = function()
+  local skill = H.read(SKILL)
+  -- Claude Code shows no exit code for a command that exits 0, so an agent
+  -- told to read one appended an echo of $?, and an allow rule for the tool
+  -- no longer matched its command line.
+  eq({ step(skill, 2):match('[Ee]xit %d'), step(skill, 2):match('[Ee]xit code %d') }, {})
+  -- Nor does the skill bring the echo back.
+  eq(skill:find('$?', 1, true), nil)
+  eq(step(skill, 2):find('Act on the lines it printed; its exit code says nothing more.', 1, true) ~= nil, true)
+  for _, case in ipairs({ '- A line that starts with `SESSION`:', '- `NO CHANGES`:',
+    '- A line that starts with `OPEN SESSION`:', '- None of these: it failed.' }) do
+    eq({ case, step(skill, 2):find(case, 1, true) ~= nil }, { case, true })
+  end
+  eq(step(skill, 1):find('Run it as it is, with nothing else on its command line: what it prints says what happened, '
+    .. 'and a rule the user set to allow the tool matches only the command alone.', 1, true) ~= nil, true)
+end
+
 return T
