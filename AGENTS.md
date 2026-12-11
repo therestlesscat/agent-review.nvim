@@ -334,7 +334,17 @@ A proposed item says how it passed each.
   and the plugin updated, and a session follows the installed skill
   (`~/.claude/plugins/cache/agent-review/agent-review/<version>`). A skill
   commit's ask says so: on 2026-12-05 an update after #20's two commits, both
-  unpushed, installed 0.1.0-dev.25, and the agent gave the old message.
+  unpushed, installed 0.1.0-dev.25, and the agent gave the old message. A
+  session can load the working copy instead, for a live check before a push:
+  `claude -p '/agent-review:review' --plugin-dir <copy>`, with the installed
+  plugin turned off for that session
+  (`--settings '{"enabledPlugins":{"agent-review@agent-review":false}}'`) and
+  the `/plugins/cache/` entries taken off PATH. The session's init message
+  (`--output-format stream-json --verbose`) lists each plugin with its path,
+  which shows the copy is the one used. With `--permission-mode dontAsk`, a
+  command that would ask is denied instead and listed in the result's
+  `permission_denials` (Claude Code 2.1.341; #45's six runs, about $0.20 each,
+  2026-12-10).
   OpenCode's copy comes from GitHub too, into its cache
   (`~/.cache/opencode/npm/<folder>/<time>/node_modules/agent-review`), a new
   `<time>` folder at each `opencode plugin update`, the old ones kept; only
