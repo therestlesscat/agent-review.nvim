@@ -192,6 +192,19 @@ A proposed item says how it passed each.
   `child.api.nvim_get_mode` still works, so the server name is read before
   the keys are typed. With a screen, `confirm()` is mode `r?`, blocking only
   on 0.10, and mode `c` on 0.11.2 (#18, 2026-12-06).
+- **A key that starts a longer key in the same mode waits for `timeoutlen`,
+  and a mini.test child is blocked until it runs.** The diff keys are
+  buffer-local mappings without `nowait` (`M.attach` in `ui/keys.lua`). Once
+  `<localleader>fc` existed, a test that typed `,f` and then called
+  `child.lua` failed with "Can not use `child.lua` because child process is
+  blocked" (7 cases in `tests/test_loop.lua`, #52). `,f` followed by more
+  keys in the same `type_keys` passes, as the next key ends the wait. Such a
+  test presses a key that runs at once, or sets `timeoutlen` low and waits in
+  the test's own process (`vim.uv.sleep`). `child.api.nvim_get_mode()` is
+  answered while the child is blocked: a test that asserts
+  `{ mode = 'n', blocking = false }` right after the keys tells a key that
+  ran as two. On the code before #52, `,f` then `c` left mode `no`, and `,f`
+  then `f` left `blocking` true (0.12.5, 2026-12-13).
 - **To run keys with nothing scheduled running between them, a test uses a
   macro (`@q`).** `nvim_input` hands the keys over in turn, and callbacks put
   off with `vim.schedule` run between them, so a bug that needs them to wait
