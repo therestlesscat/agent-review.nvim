@@ -646,6 +646,14 @@ local DIFF_ACTIONS = {
     local review = M.current()
     if review then M.finish(review) end
   end,
+  finish_commit = function()
+    local review = M.current()
+    if review then M.finish(review, nil, nil, { text = 'commit' }) end
+  end,
+  finish_now = function()
+    local review = M.current()
+    if review then M.finish(review, nil, nil, {}) end
+  end,
   -- What the side under the cursor shows decides: both sides wrap, or both
   -- stop. The choice holds for the files shown after it. A side out of diff
   -- mode, which shows another file or will be joined again, is left to join:
@@ -1515,8 +1523,10 @@ end
 -- each write, and asks what to do with the drafts left: sent, after the
 -- questions of Send, or dropped. Returns true and 'drop' when they are to be
 -- dropped, true alone when there are none left; nil after saying why not, or
--- when the reviewer cancelled.
-local function prepare(review, check)
+-- when the reviewer cancelled. With `now`, a Finish at once, it asks nothing:
+-- drafts left are refused, so that a final comment such as commit never
+-- follows comments the reviewer has not sent.
+local function prepare(review, check, now)
   -- First, so the drafts asked about are those a repair leaves.
   local repaired, err = send.repair(review.dir, check)
   if repaired and next(repaired) then
@@ -1534,6 +1544,10 @@ local function prepare(review, check)
     if c.state == 'draft' then table.insert(ids, c.id) end
   end
   local what
+  if #ids > 0 and now then
+    return say(('%d %s not sent: %s; not finished'):format(#ids, #ids == 1 and 'draft is' or 'drafts are',
+      table.concat(ids, ' ')))
+  end
   if #ids > 0 then
     local choice = question.confirm(('%d %s not sent: %s.'):format(#ids, #ids == 1 and 'draft is' or 'drafts are',
       table.concat(ids, ' ')), '&Send them\n&Drop them\n&Cancel', 3)
@@ -1617,8 +1631,10 @@ end
 -- before the window opens, when the window closes, or, with no window, once
 -- it has finished or failed, with whether the review was finished, and
 -- whether the text typed there went to the unnamed register. With `quiet`,
--- leaving the window says nothing: `done` says it.
-function M.finish(review, done, quiet)
+-- leaving the window says nothing: `done` says it. With `now`, it finishes at
+-- once, with `now.text` as the final comment, if any: no question, no window,
+-- whatever final_comment says, and nothing finished while drafts are left.
+function M.finish(review, done, quiet, now)
   local told = false
   local function stop(finished, kept)
     if done and not told then
@@ -1648,17 +1664,17 @@ function M.finish(review, done, quiet)
   end
   -- An error in it, as from a question, is raised again once done() is
   -- told; Ctrl-C at its questions answers Cancel.
-  local called, ready, what = pcall(prepare, review, check)
+  local called, ready, what = pcall(prepare, review, check, now)
   if not called then
     stop(false)
     error(ready, 0)
   end
   if not ready then return stop(false) end
-  if not config.get('final_comment') then
-    -- As the window's save does with nothing written. An error in it is
+  if now or not config.get('final_comment') then
+    -- As the window's save does with what is written. An error in it is
     -- raised again once done() is told, so that finish_after() still forgets
     -- a review whose tab is closed, and gives its lock up.
-    local done_ok, finished = pcall(complete, review, what, check, nil)
+    local done_ok, finished = pcall(complete, review, what, check, now and now.text)
     stop(done_ok and finished == true, false)
     if not done_ok then error(finished, 0) end
     return nil

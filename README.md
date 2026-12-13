@@ -35,7 +35,9 @@ below):
    `<localleader>q` asks a question, and `<C-s>` saves it as a draft.
 4. Send the drafts with `<localleader>s`. The agent changes the code or
    answers, and its reply shows with each comment.
-5. Finish the review with `<localleader>f`.
+5. Finish the review with `<localleader>f`, or at once with
+   `<localleader>fc` (the final comment `commit`) or `<localleader>ff`
+   (no final comment).
 
 Each step in full is in "A review, step by step" below, and all of it is
 in `:help agent-review`.
@@ -204,7 +206,9 @@ next or previous file.
 | `keys.diff.next_file` | `<localleader>]`, `<Tab>` | Next file |
 | `keys.diff.prev_file` | `<localleader>[`, `<S-Tab>` | Previous file |
 | `keys.diff.send` | `<localleader>s` | Send all drafts |
-| `keys.diff.finish` | `<localleader>f` | Finish the review |
+| `keys.diff.finish` | `<localleader>f`, `<localleader>fd` | Finish the review |
+| `keys.diff.finish_commit` | `<localleader>fc` | Finish at once, with the final comment "commit" |
+| `keys.diff.finish_now` | `<localleader>ff` | Finish at once, with no final comment |
 | `keys.diff.wrap` | `<localleader>w` | Turn line wrapping on or off in both sides |
 | `keys.diff.help` | `?` | Show these keys (Normal and Visual mode) |
 
@@ -311,7 +315,9 @@ require('agent-review').setup({
       next_file = { '<localleader>]', '<Tab>' }, -- Next file
       prev_file = { '<localleader>[', '<S-Tab>' }, -- Previous file
       send = '<localleader>s', -- Send all drafts
-      finish = '<localleader>f', -- Finish the review
+      finish = { '<localleader>f', '<localleader>fd' }, -- Finish the review
+      finish_commit = '<localleader>fc', -- Finish at once, with the final comment "commit"
+      finish_now = '<localleader>ff', -- Finish at once, with no final comment
       wrap = '<localleader>w', -- Turn line wrapping on or off in both sides
       help = '?', -- Show these keys (Normal and Visual mode)
     },
@@ -394,11 +400,22 @@ opens, unless it is set already: set your own with `:highlight` or
    finishes, with the comment if one is written, and `q` cancels. With
    `final_comment = false`, it finishes at once instead. The review turns
    read-only, and the agent stops waiting.
+   `<localleader>fd` does the same as `<localleader>f` with no wait. After
+   `<localleader>f`, with `'timeout'` on (Neovim's default), Neovim waits
+   `'timeoutlen'` (1 second by default) for a longer key, and a `c`, `f` or
+   `d` typed in that time runs `<localleader>fc`, `<localleader>ff` or
+   `<localleader>fd` instead.
+   `<localleader>fc` finishes at once with the final comment `commit`, and
+   `<localleader>ff` with none: no question, no window. With drafts left,
+   both finish nothing and name the drafts: send them first, or finish with
+   `<localleader>fd`.
    Closing the review's tab or quitting Neovim before that asks whether to
    finish it, leave it open, or cancel.
-   After the finish, the agent does what the final comment asks. The final
-   comment overrides none of the agent's permission settings: the agent
-   handles it as any request of yours, within them.
+   After the finish, the agent decides whether to do what the final comment
+   asks. The final comment overrides none of the agent's permission
+   settings: the agent handles it as any request of yours, within them. In
+   Claude Code, a `commit` there is not your go-ahead for a commit its
+   settings ask about, so it may ask for it in its terminal.
 
 `?` in the file list or in a side shows the keys of the file list and of
 the two sides.

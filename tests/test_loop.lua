@@ -591,11 +591,11 @@ end
 
 T['the final comment window'] = MiniTest.new_set()
 
-T['the final comment window']['opens at once on <localleader>f, in insert mode, and writes nothing'] = function()
+T['the final comment window']['opens at once on <localleader>fd, in insert mode, and writes nothing'] = function()
   local top, dir = repo()
   open(top)
   go('new')
-  child.type_keys(',f')
+  child.type_keys(',fd')
   local columns = child.o.columns
   local width = math.min(math.max(40, math.floor(columns * 2 / 3)), 100)
   eq(final_window(), {
@@ -744,7 +744,7 @@ T['the final comment window']['left with text, then Finish again: it opens empty
   go('new')
   child.type_keys(',f', 'Half a thought', '<Esc>', '<C-w>w')
   go('new')
-  child.type_keys(',f')
+  child.type_keys(',fd')
   eq({ final_window() ~= vim.NIL, child.api.nvim_buf_get_lines(0, 0, -1, false) }, { true, { '' } })
   eq(exists(dir .. '/events.jsonl'), false)
 end
@@ -775,7 +775,7 @@ T['the final comment window']['in a wide Neovim it is 100 columns wide'] = funct
   open(top)
   child.o.columns = 200
   go('new')
-  child.type_keys(',f')
+  child.type_keys(',fd')
   local win = final_window()
   eq({ win.width, win.col }, { 100, 50 })
 end
@@ -1011,7 +1011,9 @@ local function finish_elsewhere(dir)
 end
 
 T['Finish again on a finished review'] = MiniTest.new_set({
-  parametrize = { { 'panel', 'F' }, { 'new', ',f' }, { 'new', ':AgentReview finish<CR>' } },
+  parametrize = {
+    { 'panel', 'F' }, { 'new', ',fd' }, { 'new', ',fc' }, { 'new', ',ff' }, { 'new', ':AgentReview finish<CR>' },
+  },
 })
 
 T['Finish again on a finished review']['says it is already finished, as news, and does nothing'] = function(win, keys)
@@ -1023,6 +1025,9 @@ T['Finish again on a finished review']['says it is already finished, as news, an
   eq(notes(), { 'agent-review: the review is finished' })
   go(win)
   child.type_keys(keys)
+  -- Nothing typed is left over: a key that ran as two would leave Neovim
+  -- waiting for a motion or a character. Answered even while it waits.
+  eq(child.api.nvim_get_mode(), { mode = 'n', blocking = false })
   eq(heard(), { { 'agent-review: this review is already finished', INFO } })
   eq({ asked(), final_window(), log(dir) }, { {}, vim.NIL, { 'finish' } })
 end
@@ -1067,7 +1072,7 @@ T['the final comment window']['finished by another Neovim while it is open']['th
   local top, dir = repo()
   open(top)
   go('new')
-  child.type_keys(',f')
+  child.type_keys(',fd')
   if text ~= '' then child.type_keys(text) end
   notes()
   finish_elsewhere(dir)
@@ -1178,12 +1183,12 @@ local function no_final()
   child.lua('require("agent-review").setup({ final_comment = false }) _G.notes = {}')
 end
 
-T['final_comment off: <localleader>f finishes at once, with no window and no final comment'] = function()
+T['final_comment off: <localleader>fd finishes at once, with no window and no final comment'] = function()
   local top, dir = repo()
   open(top)
   no_final()
   go('new')
-  child.type_keys(',f')
+  child.type_keys(',fd')
   eq({ final_window(), notes(), log(dir), exists(dir .. '/final.md') },
     { vim.NIL, { 'agent-review: the review is finished' }, { 'finish' }, false })
 end
@@ -1231,14 +1236,94 @@ T['final_comment is read at each Finish'] = function()
   local top, dir = repo()
   open(top)
   go('new')
-  child.type_keys(',f')
+  child.type_keys(',fd')
   eq(final_window() ~= vim.NIL, true)
   child.type_keys('<Esc>', 'q')
   eq(final_window(), vim.NIL)
   no_final()
   go('new')
-  child.type_keys(',f')
+  child.type_keys(',fd')
   eq({ final_window(), notes(), log(dir) }, { vim.NIL, { 'agent-review: the review is finished' }, { 'finish' } })
+end
+
+T['<localleader>fc and <localleader>ff'] = MiniTest.new_set()
+
+T['<localleader>fc and <localleader>ff']['<localleader>fc finishes at once with the final comment commit'] = MiniTest.new_set({
+  parametrize = { { true }, { false } },
+})
+
+T['<localleader>fc and <localleader>ff']['<localleader>fc finishes at once with the final comment commit']['final_comment'] = function(on)
+  local top, dir = repo()
+  open(top)
+  child.lua('require("agent-review").setup({ final_comment = ... }) _G.notes = {}', { on })
+  go('new')
+  child.type_keys(',fc')
+  eq({ asked(), final_window(), notes() },
+    { {}, vim.NIL, { 'agent-review: the review is finished; your final comment was sent' } })
+  eq(H.read(dir .. '/final.md'):find('\n> commit\n\n</final-', 1, true) ~= nil, true)
+  eq({ log(dir), assert(events.read(dir))[1].final }, { { 'finish' }, true })
+end
+
+T['<localleader>fc and <localleader>ff']['<localleader>ff finishes at once with no final comment'] = function()
+  local top, dir = repo()
+  open(top)
+  go('new')
+  child.type_keys(',ff')
+  eq({ asked(), final_window(), notes() }, { {}, vim.NIL, { 'agent-review: the review is finished' } })
+  local line = assert(events.read(dir))[1]
+  eq({ exists(dir .. '/final.md'), log(dir), line.final }, { false, { 'finish' }, nil })
+end
+
+T['<localleader>fc and <localleader>ff']['with drafts left finish nothing, and ask nothing'] = MiniTest.new_set({
+  parametrize = {
+    { ',fc', 2, '2 drafts are not sent: C1 C2' }, { ',ff', 2, '2 drafts are not sent: C1 C2' },
+    { ',fc', 1, '1 draft is not sent: C1' },
+  },
+})
+
+T['<localleader>fc and <localleader>ff']['with drafts left finish nothing, and ask nothing']['with'] = function(keys, n, said)
+  local top, dir = repo()
+  local want = {}
+  for line = 2, n + 1 do
+    comment(dir, 'a.lua', A, line)
+    want['C' .. (line - 1)] = { 'draft', nil }
+  end
+  open(top)
+  notes()
+  go('new')
+  child.type_keys(keys)
+  eq(child.api.nvim_get_mode(), { mode = 'n', blocking = false })
+  eq({ asked(), heard() }, { {}, { { 'agent-review: ' .. said .. '; not finished', ERROR } } })
+  eq({ exists(dir .. '/events.jsonl'), exists(dir .. '/final.md'), final_window() }, { false, false, vim.NIL })
+  eq(states(dir), want)
+end
+
+T['<localleader>fc and <localleader>ff']['after a Send cut short, refuses with the drafts the repair gave back'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  comment(dir, 'a.lua', A, 3)
+  open(top)
+  notes()
+  -- Marked after the review opened, with no batch files: only by hand.
+  assert(store.mark_sent(dir, { 'C1', 'C2' }, 1))
+  go('new')
+  child.type_keys(',fc')
+  eq({ asked(), heard() }, { {}, {
+    { 'agent-review: C1 C2 were marked sent in a batch that was never handed over; they are drafts again', INFO },
+    { 'agent-review: 2 drafts are not sent: C1 C2; not finished', ERROR },
+  } })
+  eq({ exists(dir .. '/events.jsonl'), exists(dir .. '/final.md') }, { false, false })
+end
+
+T['<localleader>fc and <localleader>ff']['guard: <localleader>f alone still opens the window, after timeoutlen'] = function()
+  local top = repo()
+  open(top)
+  child.o.timeoutlen = 100
+  go('new')
+  child.type_keys(',f')
+  -- Neovim waits for a longer key; the test's own wait lets the time run out.
+  vim.uv.sleep(300)
+  eq({ asked(), final_window() ~= vim.NIL }, { {}, true })
 end
 
 return T

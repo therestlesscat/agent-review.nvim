@@ -43,7 +43,8 @@ local function get(name) return child.lua('return require("agent_review.config")
 local DIFF = {
   change = { ',c nx' }, question = { ',q nx' }, thread = { ',t n' }, next_comment = { ',n n' },
   prev_comment = { ',p n' }, next_file = { ',] n', '<Tab> n' }, prev_file = { ',[ n', '<S-Tab> n' }, send = { ',s n' },
-  finish = { ',f n' }, wrap = { ',w n' }, help = { '? nx' },
+  finish = { ',f n', ',fd n' }, finish_commit = { ',fc n' }, finish_now = { ',ff n' }, wrap = { ',w n' },
+  help = { '? nx' },
 }
 local INPUT = { save = { '<C-S> ni' }, toggle_kind = { '<Tab> n' }, cancel = { 'q n' } }
 
@@ -130,9 +131,10 @@ T['a name with a line break stays on its line'] = function()
 end
 
 T['of two actions on one key, the one that was set keeps it'] = function()
-  -- send is before finish in the list, which is at its default.
+  -- send is before finish in the list, which is at its default and keeps
+  -- its other key.
   eq(setup('{ keys = { diff = { send = "<localleader>f" } } }'), {})
-  eq(keys('diff'), but(DIFF, { send = { ',f n' }, finish = vim.NIL }))
+  eq(keys('diff'), but(DIFF, { send = { ',f n' }, finish = { ',fd n' } }))
   eq(notes(), { 'agent-review: keys.diff.send and keys.diff.finish are both ,f; keys.diff.send keeps it' })
   -- And after it.
   setup('{ keys = { diff = { finish = "<localleader>s" } } }')

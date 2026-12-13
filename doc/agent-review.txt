@@ -237,9 +237,20 @@ Neovim plugin, the tool or the skill raises the last number of its version
    the window as below. Leaving the window finishes nothing, and puts what
    was typed in the unnamed register; so do `:x` and `ZZ`, which save
    nothing there. The agent answers what was sent, then reads the final
-   comment and does what it asks, and the review turns read-only. The final
-   comment overrides none of the agent's permission settings: the agent
-   handles it as any request of yours, within them.
+   comment and decides whether to do what it asks, and the review turns
+   read-only. The final comment overrides none of the agent's permission
+   settings: the agent handles it as any request of yours, within them. In
+   Claude Code, a `commit` there is not your go-ahead for a commit its
+   settings ask about, so it may ask for it in its terminal.
+
+   `<localleader>fd` does the same as `<localleader>f` with no wait. After
+   `<localleader>f`, with 'timeout' on (Neovim's default), Neovim waits
+   'timeoutlen' (1 second by default) for a longer key, and a `c`, `f` or `d`
+   typed in that time runs `<localleader>fc`, `<localleader>ff` or
+   `<localleader>fd` instead. `<localleader>fc` finishes at once with the
+   final comment `commit`, and `<localleader>ff` with none: no question, no
+   window. With drafts left, both finish nothing and name the drafts: send
+   them first, or finish with `<localleader>fd`.
 
 `?` in the file panel or in a side shows the keys of the file panel and of
 the two sides. |:AgentReview-comments| lists every
@@ -269,7 +280,8 @@ comment of the review in the quickfix list.
 :AgentReview finish                                   *:AgentReview-finish*
     Finishes the review in this tab: after the final comment window, with
     a final comment if one is written there, or at once when
-    |agent-review.final_comment| is off. The same as `<localleader>f`.
+    |agent-review.final_comment| is off. The same as `<localleader>f` and
+    `<localleader>fd`.
 
 :AgentReview refresh                                 *:AgentReview-refresh*
     Reads the list of changed files again, and the sides of the file shown.
@@ -277,12 +289,12 @@ comment of the review in the quickfix list.
 
 :AgentReview close                                     *:AgentReview-close*
     Closes the review's tab. A review that this Neovim can write, one not
-    finished, asks first: Finish finishes it as `<localleader>f` does, and
-    closes the tab once it is finished; Leave open closes the tab, and the
-    agent keeps waiting; Cancel, Enter, Esc and Ctrl-C keep the tab. A
-    review that is finished, replaced, or open in another Neovim closes
-    without asking. The review stays as it is on disk, and opens again with
-    |:AgentReview-open|. The same as `q` in the file panel. With
+    finished, asks first: Finish finishes it as `<localleader>f` and
+    `<localleader>fd` do, and closes the tab once it is finished; Leave open
+    closes the tab, and the agent keeps waiting; Cancel, Enter, Esc and Ctrl-C
+    keep the tab. A review that is finished, replaced, or open in another
+    Neovim closes without asking. The review stays as it is on disk, and opens
+    again with |:AgentReview-open|. The same as `q` in the file panel. With
     |agent-review.ask_on_close| set to `false`, nothing is asked: the tab
     closes as with Leave open, and a message says the review was left open.
 
@@ -340,6 +352,11 @@ shows it.
                              <S-Tab>
     keys.diff.send           <localleader>s  Send all drafts
     keys.diff.finish         <localleader>f  Finish the review
+                             <localleader>fd
+    keys.diff.finish_commit  <localleader>fc Finish at once, with the final
+                                             comment "commit"
+    keys.diff.finish_now     <localleader>ff Finish at once, with no final
+                                             comment
     keys.diff.wrap           <localleader>w  Turn line wrapping on or off
                                              in both sides
     keys.diff.help           ?               Show these keys (and Visual)
