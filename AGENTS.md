@@ -338,8 +338,10 @@ A proposed item says how it passed each.
   session can load the working copy instead, for a live check before a push:
   `claude -p '/agent-review:review' --plugin-dir <copy>`, with the installed
   plugin turned off for that session
-  (`--settings '{"enabledPlugins":{"agent-review@agent-review":false}}'`) and
-  the `/plugins/cache/` entries taken off PATH. The session's init message
+  (`--settings '{"enabledPlugins":{"agent-review@agent-review":false}}'`), the
+  `/plugins/cache/` entries taken off PATH, and `NVIM` unset: `start` opens
+  its review in the Neovim that variable names, the owner's own when the
+  session runs in a Neovim terminal. The session's init message
   (`--output-format stream-json --verbose`) lists each plugin with its path,
   which shows the copy is the one used. With `--permission-mode dontAsk`, a
   command that would ask is denied instead and listed in the result's
