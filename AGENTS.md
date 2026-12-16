@@ -137,6 +137,9 @@ A proposed item says how it passed each.
   failed to load. Its output keeps its ANSI colour codes, also in a file: a
   grep for `FAIL` runs after `sed 's/\x1b\[[0-9;]*m//g'` (#4's first break
   run counted no failing case for any of its 11 breaks, 2026-12-02).
+- **The suite is run with the session's `PATH` as it is.** In #51 the
+  installed plugin's `bin/` was taken off it by hand, and that hid two new
+  cases that failed with the plugin there (2026-12-16).
 - **`tests/test_adapters.lua` runs the installed `claude plugin validate`,**
   so a Claude Code update can fail it with no change here, as 2.1.336 did
   with a new warning about the plugin's `bin/` folder (#30). The validator's
