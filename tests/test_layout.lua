@@ -1107,6 +1107,92 @@ T['a file with a swap file says so'] = function()
   })
 end
 
+-- What the review says of it.
+local SWAP = 'agent-review: a.lua has a swap file: another Neovim has it open, or left unsaved text'
+
+-- From now on, each file read in the child runs an autocommand that fails.
+local function failing()
+  child.lua([[vim.api.nvim_create_autocmd('BufReadPre', { callback = function() error('oops') end })]])
+end
+
+T['a file with a swap file shows its text with a BufReadPre autocommand too'] = function()
+  swapped()
+  child.cmd('autocmd BufReadPre * let g:hooked = 1')
+  local shortmess = child.o.shortmess
+  child.cmd('AgentReview open')
+  go('new')
+  eq({ child.g.hooked, notes(), look('new').lines, child.bo.readonly, child.o.shortmess },
+    { 1, { SWAP }, { 'one', 'TWO', 'three' }, false, shortmess })
+end
+
+T['a file with a swap file is reloaded when a BufReadPre autocommand fails, and Neovim asks nothing'] = function()
+  local top = swapped()
+  child.cmd('AgentReview open')
+  eq(notes(), { SWAP })
+  failing()
+  H.write(top .. '/a.lua', 'zero\none\nTWO\nthree\n')
+  child.cmd('AgentReview refresh')
+  eq({ notes(), look('new').lines }, { {}, { 'zero', 'one', 'TWO', 'three' } })
+end
+
+T['guard: a file with a swap file says so when a BufReadPre autocommand throws'] = function()
+  swapped()
+  child.cmd('autocmd BufReadPre * throw "oops"')
+  child.cmd('AgentReview open')
+  -- On Neovim 0.10.0 the review then stops at the autocommand's own error.
+  eq(notes()[1], SWAP)
+end
+
+T['a file shows its text when a BufReadPre autocommand throws'] = function()
+  local top = repo(TWO, TWO_AFTER)
+  session(top)
+  child.fn.chdir(top)
+  child.cmd('autocmd BufReadPre * throw "oops"')
+  child.cmd('AgentReview open')
+  go('new')
+  eq({ notes(), look('new').lines, child.bo.readonly }, { {}, { 'one', 'TWO', 'three' }, false })
+end
+
+T['a file shows its text when a BufReadPre autocommand fails, as another decodes it, whose message stays'] = function()
+  local top = repo(TWO, TWO_AFTER)
+  session(top)
+  child.fn.chdir(top)
+  failing()
+  child.cmd('autocmd BufReadPost * call setline(1, "decoded") | setlocal nomodified | echomsg "from another"')
+  child.cmd('AgentReview open')
+  go('new')
+  eq({ notes(), look('new').lines, child.bo.readonly }, { {}, { 'decoded', 'TWO', 'three' }, false })
+  eq(child.fn.execute('messages'):find('from another', 1, true) ~= nil, true)
+end
+
+T['guard: an autocommand that fails once the file is read runs once'] = function()
+  local top = repo(TWO, TWO_AFTER)
+  session(top)
+  child.fn.chdir(top)
+  child.lua([[
+    _G.runs = 0
+    vim.api.nvim_create_autocmd('BufReadPost', { callback = function() _G.runs = _G.runs + 1 error('oops') end })
+  ]])
+  child.cmd('AgentReview open')
+  eq({ child.lua_get('_G.runs'), look('new').lines }, { 1, { 'one', 'TWO', 'three' } })
+end
+
+T['guard: an autocommand that runs as a file is opened can tell that its own command failed'] = MiniTest.new_set({
+  parametrize = { { 'BufReadPre' }, { 'BufReadPost' }, { 'FileType' } },
+})
+T['guard: an autocommand that runs as a file is opened can tell that its own command failed']['on'] = function(event)
+  local top = repo(TWO, TWO_AFTER)
+  session(top)
+  child.fn.chdir(top)
+  child.lua([[
+    vim.api.nvim_create_autocmd(..., { pattern = { '*.lua', 'lua' }, callback = function()
+      _G.ok = pcall(vim.cmd, 'nosuchcommand')
+    end })
+  ]], { event })
+  child.cmd('AgentReview open')
+  eq({ child.lua_get('_G.ok'), look('new').lines }, { false, { 'one', 'TWO', 'three' } })
+end
+
 T['a file with a swap file that Neovim unloaded shows its text again after a refresh'] = function()
   local top = swapped()
   child.cmd('AgentReview open')

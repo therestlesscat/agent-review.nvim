@@ -319,6 +319,39 @@ local function from_marks(review)
   review.counts = threads.counts(review.threads, review.places)
 end
 
+-- Whether `buf` holds more than the one empty line of a file that was not read.
+local function has_text(buf) return not vim.deep_equal(vim.api.nvim_buf_get_lines(buf, 0, -1, false), { '' }) end
+
+-- Reads the file of `buf`, the user's own buffer, again, after an error that an
+-- autocommand raised kept Neovim from reading it: under pcall, Neovim treats an
+-- error as one that ends the command (#54). `silent!` keeps it from that, and
+-- `unsilent` keeps the messages that the autocommands show. Only after such an
+-- error: under `silent!`, an autocommand that catches the error of a command of
+-- its own does not see it.
+local function read_again(buf)
+  if vim.fn.filereadable(vim.api.nvim_buf_get_name(buf)) == 0 then return end
+  local shortmess = vim.o.shortmess
+  -- Neovim told of a swap file at the first read: it does not ask about it now.
+  vim.o.shortmess = shortmess .. 'A'
+  pcall(vim.api.nvim_buf_call, buf, function() vim.cmd('silent! unsilent edit!') end)
+  -- Vimscript's :throw ends the read all the same: then with no autocommands.
+  if not has_text(buf) then pcall(vim.api.nvim_buf_call, buf, function() vim.cmd('noautocmd edit!') end) end
+  vim.o.shortmess = shortmess
+end
+
+-- Has Neovim check whether the file of `buf` changed on disk, and reload it
+-- as the user's options and autocommands say.
+local function checktime(buf)
+  local readonly, count, tick = vim.bo[buf].readonly, vim.api.nvim_buf_line_count(buf), vim.api.nvim_buf_get_changedtick(buf)
+  if pcall(vim.cmd, 'checktime ' .. buf) or not vim.api.nvim_buf_is_valid(buf) then return end
+  -- A reload that an error ended puts the old text back with empty lines after
+  -- it, and counts no change. Without that, Neovim kept the text, as with
+  -- unsaved text or 'noautoread', or the reload was whole: nothing is read.
+  if vim.api.nvim_buf_line_count(buf) <= count or vim.api.nvim_buf_get_changedtick(buf) ~= tick then return end
+  read_again(buf)
+  if readonly then vim.bo[buf].readonly = true end
+end
+
 -- Reloads `buf`, the user's buffer of a file with no unsaved text, when the
 -- file on disk changed, as Neovim does with 'autoread'. A user who set
 -- 'noautoread' is not asked from a timer: nothing is run, and 'noautoread'
@@ -328,7 +361,7 @@ local function reload(buf)
   if not vim.uv.fs_stat(vim.api.nvim_buf_get_name(buf)) then return nil end
   -- Not vim.bo: it reads nil when the buffer has no value of its own.
   if vim.fn.getbufvar(buf, '&autoread') ~= 1 then return 'noautoread' end
-  pcall(vim.cmd, 'checktime ' .. buf)
+  checktime(buf)
 end
 
 -- Puts each thread of `list` that `places` has as lost on the lines that took
@@ -372,7 +405,7 @@ local function place(review, from_look)
       checked[path] = true
       local buf = loaded_buf(review.top .. '/' .. path)
       if buf and not vim.bo[buf].modified then
-        if from_look then reload(buf) else pcall(vim.cmd, 'checktime ' .. buf) end
+        if from_look then reload(buf) else checktime(buf) end
       end
     end
   end
@@ -467,6 +500,8 @@ local function file_buf(path)
   if not ok and tostring(err):find('E325:', 1, true) then
     say(sides.printable(vim.fs.basename(path)) .. ' has a swap file: another Neovim has it open, or left unsaved text')
   end
+  -- An error that comes after the read leaves the text there.
+  if not ok and not has_text(buf) then read_again(buf) end
   vim.bo[buf].buflisted = true
   return buf
 end
@@ -1384,9 +1419,8 @@ local function release(review)
 end
 
 -- Keeps the options of the new side over every later reload of its file, when
--- it is the user's own. Only for that buffer, and not while the review reads it:
--- with any BufReadPre autocommand, file_buf leaves a file with a swap file
--- empty (#54).
+-- it is the user's own. Only for that buffer, and not while the review opens it:
+-- that is no reload.
 local function hold_reloads(review)
   release(review)
   if not review.new_own then return end
@@ -1489,7 +1523,7 @@ function M.refresh(review)
   if review.row and review.row.path ~= before then follow(review) end
   if not ok then return nil, err end
   -- A hidden new side has no file to check.
-  if review.hidden ~= 'new' then vim.cmd('checktime ' .. vim.api.nvim_win_get_buf(review.new_win)) end
+  if review.hidden ~= 'new' then checktime(vim.api.nvim_win_get_buf(review.new_win)) end
   return true
 end
 

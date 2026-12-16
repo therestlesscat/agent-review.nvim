@@ -4,10 +4,11 @@ Every version of agent-review, newest first. A release is tagged on `main`, the 
 
 ## 0.1 - The first version
 
-*27 November - 15 December 2026*
+*27 November - 16 December 2026*
 
 Review what Claude Code, Codex or OpenCode changed, side by side in Neovim, and have the agent answer each comment: change the code, or reply. 0.1.42 is the first release; the lines below it are the development builds that led to it.
 
+- **0.1.48** - A file under review shows its text when it has a swap file and the configuration has a `BufReadPre` autocommand, and when such an autocommand fails. Before, its new side was empty and read-only. And when a `BufReadPre`, `BufReadPost` or `FileType` autocommand fails as a file that the agent changed is read again, the file shows its new text; before, it kept the old text, with empty lines at its end (#54).
 - **0.1.47** - A comment that was sent stays on its line while the agent changes that line, or adds lines beside a blank one. Before, its mark went, and the panel counted it as lost, until the reply came (#53).
 - **0.1.46** - When a file under review is read again, as after the agent changed it, the new side keeps its folds, those the user opened by hand included, and its wrapping. Before, a configuration that sets them for a file type, such as one that turns on treesitter folds, replaced the folds of unchanged lines with folds of the code, which could hide a changed line (#53).
 - **0.1.45** - In the old and new sides, `<localleader>fc` finishes the review at once with the final comment `commit`, and `<localleader>ff` with none: no question, no window. Both finish nothing while drafts are left, and name them. `<localleader>fd` finishes as `<localleader>f` does, with no wait; `<localleader>f` now waits Neovim's `'timeoutlen'` for the longer keys (#52).

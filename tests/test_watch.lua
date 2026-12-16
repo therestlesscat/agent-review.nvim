@@ -207,6 +207,150 @@ T['the file a reply names is reloaded, and its thread moves with the code'] = fu
   eq(notes(), {})
 end
 
+-- From now on, each `event` (BufReadPre when nil) in the child runs an
+-- autocommand that fails.
+local function failing(event)
+  child.lua([[vim.api.nvim_create_autocmd(..., { callback = function() error('oops') end })]], { event or 'BufReadPre' })
+end
+
+-- The lines of `path` of `top` in its buffer, and whether it is read-only.
+local function state(top, path) return { buf_lines(top, path), child.fn.getbufvar(top .. '/' .. path, '&readonly') } end
+
+-- The same, when the buffer holds the file as the agent left it.
+local RELOADED = { vim.split(MOVED, '\n', { trimempty = true }), 0 }
+
+T['a BufReadPre autocommand that fails: a reply still reloads its file'] = function()
+  local top, dir = setup()
+  open(top)
+  failing()
+  H.write(top .. '/a.lua', MOVED)
+  answer(dir, 'C1', 'fixed', 'Done.', { 'a.lua' })
+  wait_for('review().threads[1].state == "fixed"')
+  eq(state(top, 'a.lua'), RELOADED)
+end
+
+T['an autocommand that fails: a refresh still reloads the file shown'] = MiniTest.new_set({
+  parametrize = { { 'BufReadPre' }, { 'BufReadPost' }, { 'FileType' } },
+})
+T['an autocommand that fails: a refresh still reloads the file shown']['on'] = function(event)
+  local top, dir = setup()
+  vim.uv.fs_unlink(dir .. '/comments.json')
+  open(top)
+  failing(event)
+  child.cmd('autocmd BufReadPost * echomsg "from another"')
+  H.write(top .. '/a.lua', MOVED)
+  child.cmd('AgentReview refresh')
+  eq(state(top, 'a.lua'), RELOADED)
+  eq(child.fn.execute('messages'):find('from another', 1, true) ~= nil, true)
+end
+
+T['a BufReadPre autocommand that throws: a file is still reloaded, its comment with it'] = MiniTest.new_set({
+  parametrize = { { 'reply' }, { 'refresh' } },
+})
+T['a BufReadPre autocommand that throws: a file is still reloaded, its comment with it']['by a'] = function(by)
+  local top, dir = setup()
+  open(top)
+  child.cmd('autocmd BufReadPre * throw "oops"')
+  H.write(top .. '/a.lua', MOVED)
+  if by == 'reply' then answer(dir, 'C1', 'fixed', 'Done.', { 'a.lua' }) else child.cmd('AgentReview refresh') end
+  wait_for('review().places.C1.line == 4')
+  child.lua('vim.wait(50)')
+  eq({ state(top, 'a.lua'), notes_drawn()[1][1] }, { RELOADED, 4 })
+end
+
+T['a BufReadPre autocommand that fails: a file the user made read-only is reloaded, and stays so'] = function()
+  local top = setup()
+  open(top)
+  child.fn.setbufvar(top .. '/a.lua', '&readonly', 1)
+  failing()
+  H.write(top .. '/a.lua', MOVED)
+  child.cmd('AgentReview refresh')
+  eq(state(top, 'a.lua'), { RELOADED[1], 1 })
+end
+
+T['a BufReadPre autocommand that fails: a refresh still reloads a commented file not shown'] = function()
+  local top = setup()
+  H.write(top .. '/b.lua', 'b = 2\n')
+  open(top)
+  child.lua('vim.api.nvim_set_current_win(wins().new)')
+  child.type_keys(',]')
+  eq(child.lua_get('review().row.path'), 'b.lua')
+  failing()
+  H.write(top .. '/a.lua', MOVED)
+  child.cmd('AgentReview refresh')
+  eq({ child.lua_get('review().row.path'), state(top, 'a.lua') }, { 'b.lua', RELOADED })
+end
+
+-- The retry of a reload that failed must not take the text that Neovim kept.
+for _, event in ipairs({ 'FileChangedShell', 'FileChangedShellPost' }) do
+  for _, why in ipairs({ 'unsaved text', 'noautoread', 'its file deleted' }) do
+    T['guard: a ' .. event .. ' autocommand that fails: a buffer keeps its text with ' .. why] = function()
+      local top = setup()
+      H.write(top .. '/b.lua', 'b = 2\n')
+      child.o.autoread = why ~= 'noautoread'
+      open(top)
+      if why == 'unsaved text' then
+        child.fn.setbufline(top .. '/a.lua', 1, 'unsaved')
+      elseif why == 'its file deleted' then
+        child.lua('vim.api.nvim_set_current_win(wins().new)')
+        child.type_keys(',]')
+      end
+      failing(event)
+      if why == 'its file deleted' then vim.uv.fs_unlink(top .. '/a.lua') else H.write(top .. '/a.lua', MOVED) end
+      local before = buf_lines(top, 'a.lua')
+      child.lua([[pcall(vim.cmd, 'AgentReview refresh')]])
+      eq(buf_lines(top, 'a.lua'), before)
+    end
+  end
+end
+
+T['guard: a file that can no longer be read keeps its text'] = function()
+  local top, dir = setup()
+  H.write(top .. '/b.lua', 'b = 2\n')
+  MiniTest.finally(function() vim.uv.fs_chmod(top .. '/a.lua', 420) end)
+  open(top)
+  H.write(top .. '/a.lua', MOVED)
+  vim.uv.fs_chmod(top .. '/a.lua', 0)
+  answer(dir, 'C1', 'fixed', 'Done.', { 'a.lua' })
+  wait_for('review().threads[1].state == "fixed" or #_G.notes > 0')
+  child.lua('vim.wait(300)')
+  eq(vim.list_slice(buf_lines(top, 'a.lua'), 1, 5), vim.split(FILE .. '-- end\n', '\n', { trimempty = true }))
+end
+
+T['guard: an autocommand that closes the file\'s buffer, then fails: a refresh gives no error'] = function()
+  local top = setup()
+  H.write(top .. '/b.lua', 'b = 2\n')
+  open(top)
+  child.lua('vim.api.nvim_set_current_win(wins().new)')
+  child.type_keys(',]')
+  child.lua([[vim.api.nvim_create_autocmd('FileChangedShellPost', { callback = function(event)
+    vim.cmd('bwipeout! ' .. event.buf)
+    error('oops')
+  end })]])
+  H.write(top .. '/a.lua', MOVED)
+  child.cmd('AgentReview refresh')
+  eq({ notes(), child.fn.bufexists(top .. '/a.lua'), child.lua_get('review().row.path') }, { {}, 0, 'b.lua' })
+end
+
+T['guard: an autocommand that fails once the file is reloaded: the file is read once'] = function()
+  local top = setup()
+  open(top)
+  child.cmd('let g:reads = 0 | autocmd BufReadPost * let g:reads += 1')
+  failing('FileChangedShellPost')
+  H.write(top .. '/a.lua', MOVED)
+  child.lua([[pcall(vim.cmd, 'AgentReview refresh')]])
+  eq({ child.g.reads, state(top, 'a.lua') }, { 1, RELOADED })
+end
+
+T['guard: an autocommand that runs as a file is reloaded can tell that its own command failed'] = function()
+  local top = setup()
+  open(top)
+  child.lua([[vim.api.nvim_create_autocmd('BufReadPost', { callback = function() _G.ok = pcall(vim.cmd, 'nosuchcommand') end })]])
+  H.write(top .. '/a.lua', MOVED)
+  child.cmd('AgentReview refresh')
+  eq({ child.lua_get('_G.ok'), state(top, 'a.lua') }, { false, RELOADED })
+end
+
 T['with noautoread, the file is not reloaded, nothing asks, and a warning names it'] = function()
   local top, dir = setup()
   child.o.autoread = false
