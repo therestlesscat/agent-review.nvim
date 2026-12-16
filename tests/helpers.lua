@@ -26,12 +26,15 @@ end
 
 -- The environment of a command run by a test, defined exactly: a home,
 -- config and runtime folder of its own, no system git config, and no NVIM
--- (which would point the tool at the Neovim running the tests). `extra`
--- adds or replaces variables.
+-- (which would point the tool at the Neovim running the tests). An
+-- `agent-review` that is not the tool is first on PATH, so the tool names
+-- itself by its path whatever the user has on theirs. `extra` adds or
+-- replaces variables.
 function H.env(extra)
-  local home = H.tmpdir()
+  local home, other = H.tmpdir(), H.tmpdir()
+  H.write(other .. '/agent-review', '#!/bin/sh\necho another agent-review\nexit 1\n', true)
   local env = {
-    PATH = vim.env.PATH,
+    PATH = other .. ':' .. vim.env.PATH,
     HOME = home,
     XDG_CONFIG_HOME = home .. '/.config',
     XDG_DATA_HOME = home .. '/.local/share',

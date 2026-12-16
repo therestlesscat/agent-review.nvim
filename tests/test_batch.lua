@@ -251,6 +251,18 @@ T['render']['the commands name the tool the review was started with'] = function
   end
 end
 
+T['render']['the commands name agent-review when the agent has it on PATH'] = function()
+  local path = '/opt/x/bin/agent-review'
+  local function by_name(on_path)
+    local text = render({ comment() }, { tool = { version = '0.1.0', path = path, on_path = on_path } })
+    return { select(2, text:gsub('\nagent%-review reply <id> ', '')), select(2, text:gsub('\n    agent%-review ', '')),
+      has(text, path) }
+  end
+  eq(by_name(true), { 1, 3, false })
+  -- Any other value, which only a file written by hand has, is not a yes.
+  for _, value in ipairs({ false, 'true', 1, {} }) do eq({ value, by_name(value) }, { value, { 0, 0, true } }) end
+end
+
 T['render']['the repository is quoted for the shell'] = function()
   local shell = vim.o.shell
   MiniTest.finally(function() vim.o.shell = shell end)

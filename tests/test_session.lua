@@ -135,6 +135,72 @@ T['start creates the session and says how to open it'] = function()
   })
 end
 
+-- H.env() with this copy's bin/, or `folder`, first on PATH.
+local function env_with_tool(folder)
+  local env = H.env()
+  env.PATH = (folder or H.root .. '/bin') .. ':' .. env.PATH
+  return env
+end
+
+-- Runs `start` in `top` as `command`, a shell's word, in `env`; returns how
+-- its NEXT line names the tool, and the new session's folder.
+local function started(top, command, env)
+  local res = H.run({ 'sh', '-c', command .. ' start --replace' }, { cwd = top, env = env })
+  eq({ res.code, res.stderr }, { 0, '' })
+  return res.stdout:match('\nNEXT (.-) wait '), dir_of(top, res.stdout:match('^SESSION (%S+)\n'))
+end
+
+local BY_PATH = "'" .. H.tool .. "'"
+
+local function draft_in(dir)
+  assert(require('agent_review.store').add(dir, {
+    kind = 'change', side = 'new', path = 'a.txt', line = 1, line_end = 1,
+    anchor = { before = {}, lines = { 'two' }, after = {} }, body = 'Why?',
+  }))
+end
+
+T['a tool that PATH finds is named agent-review in NEXT, the session and a batch'] = function()
+  local top = changed_repo()
+  local links = H.tmpdir()
+  assert(vim.uv.fs_symlink(H.tool, links .. '/agent-review'))
+  local version = require('agent_review.version').version
+  for name, folder in pairs({ ['its bin/'] = H.root .. '/bin', ['a link'] = links }) do
+    local named, dir = started(top, 'agent-review', env_with_tool(folder))
+    eq({ name, named }, { name, 'agent-review' })
+    local session = assert(S().load(dir))
+    eq(session.tool, { version = version, path = H.tool, on_path = true })
+    draft_in(dir)
+    assert(require('agent_review.batch').write(dir, 1, require('agent_review.store').load(dir).comments, session))
+    local text = H.read(dir .. '/batches/1.md')
+    eq({ name, select(2, text:gsub('\n *agent%-review %l+ ', '')), text:find(H.tool, 1, true) }, { name, 4, nil })
+  end
+end
+
+T['guard: a tool that PATH does not find first is named by its path'] = function()
+  local top = changed_repo()
+  -- A PATH with git, and no agent-review at all.
+  local git = H.tmpdir()
+  assert(vim.uv.fs_symlink(vim.fn.exepath('git'), git .. '/git'))
+  local none = H.env({ PATH = git .. ':/usr/bin:/bin', AGENT_REVIEW_NVIM = vim.v.progpath })
+  eq(H.run({ 'sh', '-c', 'command -v agent-review' }, { env = none }).stdout, '')
+  for name, env in pairs({ ['another copy first'] = H.env(), ['not on PATH'] = none }) do
+    local named, dir = started(top, BY_PATH, env)
+    eq({ name, named, read_json(dir .. '/session.json').tool },
+      { name, BY_PATH, { version = require('agent_review.version').version, path = H.tool } })
+  end
+end
+
+T['NEXT of an open review names the tool as this start finds it'] = function()
+  local top = changed_repo()
+  for _, first in ipairs({ H.env(), env_with_tool() }) do
+    draft_in(select(2, started(top, BY_PATH, first)))
+    for expected, env in pairs({ [BY_PATH] = H.env(), ['agent-review'] = env_with_tool() }) do
+      local res = H.run({ H.tool, 'start' }, { cwd = top, env = env })
+      eq({ res.code, res.stdout:match('\nNEXT (.-) wait ') }, { 3, expected })
+    end
+  end
+end
+
 T['git status stays clean, and the session is not a change'] = function()
   local top = changed_repo()
   local before = H.git(top, 'status', '--porcelain')

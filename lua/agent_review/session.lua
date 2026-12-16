@@ -108,8 +108,8 @@ end
 -- Creates a session in the repository `top` and returns its id, or nil and
 -- the reason. `opts`: `mode`, `base_ref`, `base_commit`, `head_commit`,
 -- `files` (the rows of git.changed_files), `tool` (the `version` and `path`
--- of the copy of the tool that starts it, when the tool does) and
--- `replaces`, the folders of
+-- of the copy of the tool that starts it, when the tool does, and `on_path`,
+-- true when its PATH finds that copy) and `replaces`, the folders of
 -- the sessions it closes. They are closed last, and on a failure the new
 -- session and those marks are removed again, so they stay open. Removing
 -- needs no space on the disk.

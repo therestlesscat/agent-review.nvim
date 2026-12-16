@@ -67,7 +67,12 @@ or from a shell: >
     claude plugin marketplace add therestlesscat/agent-review.nvim
     claude plugin install agent-review@agent-review
 <
-The plugin adds the skill `/agent-review:review`.
+The plugin adds the skill `/agent-review:review`. The rule
+`Bash(agent-review:*)` in Claude Code's permission settings lets Claude run
+the `agent-review` command without asking you. It allows all of the tool, also
+`agent-review start --replace`, which closes every open review, whose drafts
+can then no longer be sent: the skill has the agent ask you before that, but
+Claude Code no longer does.
 
 Codex ~
 From a shell, then start a new session: >

@@ -84,7 +84,11 @@ or with any other plugin manager, as any plugin. The defaults work without
 or from a shell, `claude plugin marketplace add therestlesscat/agent-review.nvim`
 and `claude plugin install agent-review@agent-review`. The plugin adds the
 skill `/agent-review:review`, and puts the `agent-review` command on the
-PATH of the commands Claude runs.
+PATH of the commands Claude runs. The rule `Bash(agent-review:*)` in Claude
+Code's permission settings lets Claude run that command without asking you.
+It allows all of the tool, also `agent-review start --replace`, which closes
+every open review, whose drafts can then no longer be sent: the skill has
+the agent ask you before that, but Claude Code no longer does.
 
 **Codex** (these commands installed it in Codex 0.174.0). From a shell:
 

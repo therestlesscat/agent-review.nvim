@@ -30,9 +30,10 @@ command alone.
   this skill, and the tool is `agent-review`, on your PATH.
 
 Every later command comes from what the tool prints: the `NEXT` line and the
-batch file name the tool by its path. If that path no longer exists, because
-the plugin was updated during the review, run the same command with the tool
-of this step.
+batch file name the tool as `agent-review`, or by its path when your PATH did
+not find it. Keep the name they use. If that name is not found, because another
+agent started the review, or that path no longer exists, because the plugin was
+updated during the review, run the same command with the tool of this step.
 
 ## 2. Read what it printed
 

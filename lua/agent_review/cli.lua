@@ -88,11 +88,16 @@ local commands = {}
 -- its bin/agent-review, which this file is <plugin>/lua/agent_review/cli.lua
 -- of. The agent's plugin and the user's Neovim plugin can be two copies at
 -- two versions, and in Codex the plugin's bin/ is not on PATH: the commands
--- printed for the agent name this copy by its path.
+-- printed for the agent name this copy by its path, unless PATH finds it.
 local function this_tool()
   local here = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h:h')
   local path = here .. '/bin/agent-review'
-  return { version = require('agent_review.version').version, path = vim.uv.fs_realpath(path) or path }
+  path = vim.uv.fs_realpath(path) or path
+  -- By name then, as its user's permission rule for `agent-review` does not
+  -- match the path. Left out otherwise, also when PATH finds another copy.
+  local named = vim.fn.exepath('agent-review')
+  local on_path = named ~= '' and vim.uv.fs_realpath(named) == path
+  return { version = require('agent_review.version').version, path = path, on_path = on_path or nil }
 end
 
 -- The command that opens the review `id` of the repository `top` in Neovim,
