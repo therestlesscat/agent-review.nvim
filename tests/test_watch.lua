@@ -503,4 +503,297 @@ T['a closed folder stays closed when a reply comes in'] = function()
   eq(vim.list_slice(panel(), 4, 6)[1], '▸ d/')
 end
 
+-- A user's autocommand that folds code by treesitter, as many configurations
+-- have, and one that sets the other window options of diff mode.
+local CODE_FOLDS = [[vim.api.nvim_create_autocmd('FileType', { pattern = 'lua', callback = function()
+  vim.treesitter.start()
+  vim.wo[0][0].foldmethod = 'expr'
+  vim.wo[0][0].foldexpr = 'v:lua.vim.treesitter.foldexpr()'
+end })]]
+local OPTIONS = [[vim.api.nvim_create_autocmd('FileType', { pattern = 'lua', callback = function()
+  vim.cmd('setlocal wrap nofoldenable foldlevel=3 foldcolumn=4')
+end })]]
+
+-- 300 lines, a function in each ten, with the lines of `changed` by number.
+local function functions(changed)
+  local lines = {}
+  for n = 1, 300 do
+    local at = n % 10
+    lines[n] = changed[n] or at == 1 and 'function f' .. n .. '()' or at == 9 and 'end' or '  v' .. n .. ' = ' .. n
+  end
+  return table.concat(lines, '\n') .. '\n'
+end
+
+-- f.lua with line 100 changed, and as the agent leaves it: line 200 too.
+local BEFORE, AFTER = functions({ [100] = 'x = 1' }), functions({ [100] = 'x = 1', [200] = 'y = 1' })
+
+-- Opens a review of f.lua, the first file shown, in a Neovim that ran
+-- `config`; returns its top folder and the session's folder. `opts`: `added`
+-- for a file not in git, `staged` for a staged review.
+local function folded(config, opts)
+  opts = opts or {}
+  local top = H.repo()
+  if not opts.added then H.write(top .. '/f.lua', functions({})) end
+  H.write(top .. '/z.lua', 'z = 1\n')
+  H.write(top .. '/zz.lua', 'gone\n')
+  H.commit_all(top)
+  vim.fn.delete(top .. '/zz.lua')
+  H.write(top .. '/f.lua', BEFORE)
+  H.write(top .. '/z.lua', 'z = 2\n')
+  local mode = opts.staged and 'staged' or 'worktree'
+  if opts.staged then H.git(top, 'add', 'f.lua') end
+  local id = assert(require('agent_review.session').create(top, {
+    mode = mode, base_commit = require('agent_review.git').base_commit(top, mode), files = {},
+  }))
+  local dir = top .. '/.agent-review/' .. id
+  local at = anchor.capture(vim.split(BEFORE, '\n', { trimempty = true }), 100, 100)
+  assert(store.add(dir, {
+    kind = 'change', body = 'Why?', side = 'new', path = 'f.lua',
+    line = at.line, line_end = at.line_end, anchor = at.anchor, fingerprint = at.fingerprint,
+  }))
+  H.send(dir, { 'C1' })
+  if config then child.lua(config) end
+  open(top)
+  return top, dir
+end
+
+-- Each side shown: its 'foldmethod' and its closed folds, as first-last.
+local function folds()
+  return child.lua([[
+    local out = {}
+    for side, win in pairs({ old = wins().old, new = wins().new }) do
+      vim.api.nvim_win_call(win, function()
+        local closed, line = {}, 1
+        while line <= vim.fn.line('$') do
+          local last = vim.fn.foldclosedend(line)
+          if last ~= -1 then table.insert(closed, line .. '-' .. last) end
+          line = math.max(line, last) + 1
+        end
+        out[side] = vim.wo.foldmethod .. ' ' .. table.concat(closed, ' ')
+      end)
+    end
+    return out
+  ]])
+end
+
+-- Writes `text` as the agent's change of f.lua, and its reply; waits until the
+-- file was read again and what that put off has run.
+local function change(top, dir, text)
+  H.write(top .. '/f.lua', text)
+  answer(dir, 'C1', 'fixed', 'Done.', { 'f.lua' })
+  wait_for('review().threads[1].state == "fixed"')
+  child.lua('vim.wait(50)')
+  eq(buf_lines(top, 'f.lua'), vim.split(text, '\n', { trimempty = true }))
+end
+
+local function go(side) child.lua('vim.api.nvim_set_current_win(wins()[...])', { side }) end
+
+-- The folds of AFTER: all but the changed lines and six around each.
+local KEPT = { old = 'diff 1-93 107-193 207-300', new = 'diff 1-93 107-193 207-300' }
+
+for _, side in ipairs({ 'new', 'panel' }) do
+  T['folds of code for the file type: the agent\'s change leaves the diff\'s folds, from the ' .. side] = function()
+    local top, dir = folded(CODE_FOLDS)
+    go(side)
+    eq(folds(), { old = 'diff 1-93 107-300', new = 'diff 1-93 107-300' })
+    change(top, dir, AFTER)
+    eq(folds(), KEPT)
+    -- And at each change after it.
+    H.write(top .. '/f.lua', functions({ [100] = 'x = 1', [250] = 'z = 1' }))
+    child.cmd('checktime')
+    child.lua('vim.wait(50)')
+    eq(folds(), { old = 'diff 1-93 107-243 257-300', new = 'diff 1-93 107-243 257-300' })
+  end
+end
+
+T['folds of code for the file type: lines added above move the diff\'s folds'] = function()
+  local top, dir = folded(CODE_FOLDS)
+  change(top, dir, '-- one\n-- two\n' .. AFTER)
+  eq(folds(), { old = 'diff 7-93 107-193 207-300', new = 'diff 9-95 109-195 209-302' })
+end
+
+for _, command in ipairs({ 'checktime', 'edit', 'edit | edit' }) do
+  T['folds of code for the file type: :' .. command .. ', with no reply, leaves the diff\'s folds'] = function()
+    local top = folded(CODE_FOLDS)
+    H.write(top .. '/f.lua', AFTER)
+    go('new')
+    child.cmd(command)
+    child.lua('vim.wait(50)')
+    eq({ buf_lines(top, 'f.lua')[200], folds() }, { 'y = 1', KEPT })
+  end
+end
+
+T['folds of code for the file type: a fold opened by hand stays open in both sides'] = function()
+  local top, dir = folded(CODE_FOLDS)
+  go('new')
+  child.cmd('1foldopen')
+  go('old')
+  child.cmd('1foldopen')
+  go('panel')
+  eq(folds(), { old = 'diff 107-300', new = 'diff 107-300' })
+  change(top, dir, '-- one\n-- two\n' .. AFTER)
+  eq(folds(), { old = 'diff 107-193 207-300', new = 'diff 109-195 209-302' })
+end
+
+T['the window options a file type sets are put back after the agent\'s change'] = function()
+  local top, dir = folded(OPTIONS)
+  local function options()
+    return child.lua([[local o = vim.wo[wins().new] return { o.wrap, o.foldenable, o.foldlevel, o.foldcolumn }]])
+  end
+  local before = options()
+  eq(before, { false, true, 0, '2' })
+  change(top, dir, AFTER)
+  eq(options(), before)
+  -- Only the side's own: not what later windows start with.
+  eq({ child.go.wrap, child.go.foldmethod }, { true, 'manual' })
+end
+
+-- Configurations that open all folds of a file type, as 'foldlevel' 99 does.
+-- Neovim gives that level to the other side in diff mode as well.
+for name, config in pairs({
+  ['foldlevel, then folds of code'] = 'setlocal foldlevel=99 foldmethod=expr foldexpr=v:lua.vim.treesitter.foldexpr()',
+  ['folds of code, then foldlevel'] = 'setlocal foldmethod=expr foldexpr=v:lua.vim.treesitter.foldexpr() foldlevel=99',
+  ['foldlevel alone'] = 'setlocal foldlevel=99',
+}) do
+  T['a file type that sets ' .. name .. ': closed folds stay closed, and one opened by hand open'] = function()
+    local top, dir = folded(([[vim.api.nvim_create_autocmd('FileType', { pattern = 'lua', command = '%s' })]]):format(config))
+    change(top, dir, AFTER)
+    eq(folds(), KEPT)
+    go('new')
+    child.cmd('normal! ggzo')
+    H.write(top .. '/f.lua', '-- one\n' .. AFTER)
+    child.cmd('checktime')
+    child.lua('vim.wait(50)')
+    eq(folds(), { old = 'diff 107-193 207-300', new = 'diff 108-194 208-301' })
+  end
+end
+
+T['with no folds for the file type, :edit leaves a fold opened by hand open in both sides'] = function()
+  local top = folded()
+  go('new')
+  child.cmd('normal! ggzo')
+  H.write(top .. '/f.lua', AFTER)
+  child.cmd('edit')
+  child.lua('vim.wait(50)')
+  eq(folds(), { old = 'diff 107-193 207-300', new = 'diff 107-193 207-300' })
+end
+
+T['folds of code for the file type: with folding off in the old side, no fold is opened'] = function()
+  local top, dir = folded(CODE_FOLDS)
+  go('old')
+  child.cmd('setlocal nofoldenable')
+  change(top, dir, AFTER)
+  eq(folds(), { old = 'diff ', new = KEPT.new })
+  child.cmd('setlocal foldenable')
+  eq(folds(), KEPT)
+end
+
+T['a side closed at the moment its file is read again gives no error'] = function()
+  child.o.diffopt = 'internal,filler'
+  local top = folded(CODE_FOLDS)
+  H.write(top .. '/f.lua', AFTER)
+  go('new')
+  child.lua('vim.v.errmsg = "" local old = wins().old vim.cmd("edit") vim.api.nvim_win_close(old, true) vim.wait(50)')
+  eq(child.v.errmsg, '')
+end
+
+T['folds of code for the file type: an added file, shown alone, stays without them'] = function()
+  local top, dir = folded(CODE_FOLDS, { added = true })
+  eq(folds(), { new = 'diff ' })
+  change(top, dir, AFTER)
+  eq(folds(), { new = 'diff ' })
+end
+
+T['folds of code for the file type: the diff\'s folds stay in a file shown again after another'] = function()
+  local top, dir = folded(CODE_FOLDS)
+  go('new')
+  child.type_keys(',]')
+  eq(child.lua_get('review().row.path'), 'z.lua')
+  child.type_keys(',[')
+  eq(child.lua_get('review().row.path'), 'f.lua')
+  change(top, dir, AFTER)
+  eq(folds(), KEPT)
+  -- One hold, on the file shown, and none once a deleted one is shown.
+  local function holds()
+    return child.lua([[return vim.tbl_map(function(name)
+      return #vim.api.nvim_get_autocmds({ event = 'BufReadPre', buffer = vim.fn.bufnr(name) })
+    end, { 'f.lua', 'z.lua' })]])
+  end
+  eq(holds(), { 1, 0 })
+  child.type_keys(',]')
+  eq(holds(), { 0, 1 })
+  child.type_keys(',]')
+  eq({ child.lua_get('review().row.path'), holds() }, { 'zz.lua', { 0, 0 } })
+end
+
+T['folds of code for the file type: the diff\'s folds stay after another file could not be shown'] = function()
+  local top, dir = folded(CODE_FOLDS)
+  go('old')
+  child.cmd('edit other.txt')
+  child.api.nvim_buf_set_lines(0, 0, -1, false, { 'unsaved' })
+  child.o.hidden = false
+  child.lua('require("agent_review.ui.layout").show(review(), vim.iter(review().rows):find(function(r) return r.path == "z.lua" end))')
+  eq(child.lua_get('review().row.path'), 'f.lua')
+  child.cmd('buffer! ' .. child.lua_get('review().old_buf'))
+  eq(folds(), { old = 'diff 1-93 107-300', new = 'diff 1-93 107-300' })
+  change(top, dir, AFTER)
+  eq(folds(), KEPT)
+end
+
+T['folds of code for the file type: a side that goes to another file during the reload takes nothing along'] = function()
+  local top = folded(CODE_FOLDS)
+  H.write(top .. '/plain.txt', 'plain\n')
+  go('new')
+  child.cmd('edit | edit plain.txt')
+  child.lua('vim.wait(50)')
+  eq({ child.fn.expand('%:t'), child.wo.diff, child.wo.foldmethod }, { 'plain.txt', false, 'manual' })
+end
+
+T['folds of code for the file type: with a fold of the user\'s own in the old side, the new side\'s stay closed'] = function()
+  local top, dir = folded(CODE_FOLDS)
+  go('old')
+  child.cmd('setlocal foldmethod=manual')
+  child.cmd('normal! zE')
+  child.cmd('10,20fold | 10foldopen')
+  change(top, dir, AFTER)
+  eq(folds(), { old = 'manual ', new = KEPT.new })
+end
+
+T['folds of code for the file type: a fold opened by hand stays the one open when another above it splits'] = function()
+  local top, dir = folded(CODE_FOLDS)
+  go('new')
+  child.cmd('normal! Gzo')
+  eq(folds(), { old = 'diff 1-93', new = 'diff 1-93' })
+  change(top, dir, functions({ [50] = 'w = 1', [100] = 'x = 1' }))
+  eq(folds(), { old = 'diff 1-43 57-93', new = 'diff 1-43 57-93' })
+end
+
+T['guard: with no folds for the file type, a fold opened by hand stays open'] = function()
+  local top, dir = folded()
+  go('new')
+  child.cmd('1foldopen')
+  go('old')
+  child.cmd('1foldopen')
+  change(top, dir, AFTER)
+  eq(folds(), { old = 'diff 107-193 207-300', new = 'diff 107-193 207-300' })
+end
+
+T['guard: folds of code for the file type: the diff\'s folds stay when another tab is current'] = function()
+  local top, dir = folded(CODE_FOLDS)
+  child.lua('_G.kept = review() vim.cmd("tabnew")')
+  H.write(top .. '/f.lua', AFTER)
+  answer(dir, 'C1', 'fixed', 'Done.', { 'f.lua' })
+  wait_for('_G.kept.threads[1].state == "fixed"')
+  child.lua('vim.wait(50) vim.cmd("tabclose")')
+  eq({ buf_lines(top, 'f.lua')[200], folds() }, { 'y = 1', KEPT })
+end
+
+T['guard: folds of code for the file type: a staged review keeps the diff\'s folds'] = function()
+  local top = folded(CODE_FOLDS, { staged = true })
+  H.write(top .. '/f.lua', AFTER)
+  H.git(top, 'add', 'f.lua')
+  wait_for('vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(wins().new), 199, 200, false)[1] == "y = 1"')
+  eq(folds(), KEPT)
+end
+
 return T

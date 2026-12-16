@@ -54,6 +54,8 @@ local ICONS = vim.api.nvim_create_namespace('agent_review_panel_icons')
 --   marks              by buffer, the marks drawn there: the `side` and `path`
 --                      it shows, and the marks of each thread by its id (`ids`)
 --   new_own            whether the new side is the user's own file
+--   holding, held      the autocommand that keeps that side's options over a
+--                      reload of its file, and the options while it runs
 --   empty              by side, the label of the side shown when it has nothing
 --                      in it, which takes no comments
 --   poll               the timer that looks for new replies (watch.start)
@@ -1277,6 +1279,88 @@ local function to_first_change(review)
   end
 end
 
+-- The window options diff mode sets that a FileType autocommand of the user may
+-- set too.
+local HELD = { 'foldmethod', 'foldlevel', 'foldenable', 'foldcolumn', 'wrap' }
+
+-- The folds of diff mode in `win`, in order: the first and last line of each,
+-- and whether it is closed.
+local function diff_folds(win)
+  return vim.api.nvim_win_call(win, function()
+    local folds, inside = {}, false
+    for line = 1, vim.fn.line('$') do
+      local now = vim.fn.foldlevel(line) > 0
+      if now and not inside then table.insert(folds, { first = line, closed = vim.fn.foldclosed(line) ~= -1 }) end
+      if now then folds[#folds].last = line end
+      inside = now
+    end
+    return folds
+  end)
+end
+
+-- Opens the folds of both sides that were open in `was`, the old side's folds
+-- before the new side's file was read again. The old side's lines are the same
+-- ones still, so a fold there was open when it holds a line of an open one; the
+-- new side has the same folds in the same order, unless the user folds one side
+-- another way: then they are left closed.
+local function reopen_folds(review, was)
+  local old, new = diff_folds(review.old_win), diff_folds(review.new_win)
+  if #old ~= #new then return end
+  for n, fold in ipairs(old) do
+    local open = vim.iter(was):any(function(w) return not w.closed and w.first <= fold.last and fold.first <= w.last end)
+    for win, now in pairs({ [review.old_win] = fold, [review.new_win] = new[n] }) do
+      if open and now.closed then vim.api.nvim_win_call(win, function() vim.cmd(now.first .. 'foldopen') end) end
+    end
+  end
+end
+
+-- Keeps the options of the new side while its file, `buf`, is read again, and
+-- the folds that are open; puts back what changed. Neovim runs the FileType
+-- autocommands after BufReadPost, so that waits until the reload is over.
+local function hold(review, buf)
+  local win = review.new_win
+  local function shows() return vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == buf and vim.wo[win].diff end
+  -- Whether the old side is there, in the current tab: in another one, Neovim
+  -- reads the file in a window of its own, and the sides' folds stay.
+  local function both()
+    return vim.api.nvim_get_current_tabpage() == review.tab and vim.api.nvim_win_is_valid(review.old_win)
+  end
+  -- Held already: a second reload before the first was put right.
+  if review.held or not shows() then return end
+  review.held = {}
+  for _, name in ipairs(HELD) do review.held[name] = vim.wo[win][name] end
+  -- Read now: Neovim gives a 'foldlevel' set in one side to the other too, and
+  -- 'foldmethod' set to diff closes the folds of both.
+  local was = both() and diff_folds(review.old_win)
+  vim.schedule(function()
+    local held = review.held
+    review.held = nil
+    if not shows() then return end
+    for _, name in ipairs(HELD) do
+      if vim.wo[win][name] ~= held[name] then vim.wo[win][0][name] = held[name] end
+    end
+    if was and both() then reopen_folds(review, was) end
+  end)
+end
+
+-- Lets go of the file held by hold_reloads.
+local function release(review)
+  if review.holding then pcall(vim.api.nvim_del_autocmd, review.holding) end
+  review.holding = nil
+end
+
+-- Keeps the options of the new side over every later reload of its file, when
+-- it is the user's own. Only for that buffer, and not while the review reads it:
+-- with any BufReadPre autocommand, file_buf leaves a file with a swap file
+-- empty (#54).
+local function hold_reloads(review)
+  release(review)
+  if not review.new_own then return end
+  review.holding = vim.api.nvim_create_autocmd('BufReadPre', {
+    group = review.group, buffer = review.new_buf, callback = function(event) hold(review, event.buf) end,
+  })
+end
+
 -- Shows `row`. The first time it shows a file, the cursor goes to its first
 -- change; after that, it is where Neovim left it. Returns true, or nil and
 -- the reason; the file that was open then stays.
@@ -1299,6 +1383,7 @@ function M.show(review, row)
   old_buf, err = text_buf(review, 'old', row.old_path or row.path, old)
   if not old_buf then return nil, err end
   if new.kind == 'file' then
+    release(review)
     new_buf = file_buf(new.path)
   else
     new_buf, err = text_buf(review, review.session.mode == 'staged' and 'staged' or 'new', row.path, new)
@@ -1314,7 +1399,11 @@ function M.show(review, row)
   end
   local ok
   ok, err = put(review, old_buf, old_label, new_buf, new_label, alone)
-  if not ok then return nil, err end
+  if not ok then
+    -- The file shown before stays.
+    hold_reloads(review)
+    return nil, err
+  end
   local moved = not review.row or review.row.path ~= row.path
   review.row = row
   -- The folders that hold it open.
@@ -1328,6 +1417,7 @@ function M.show(review, row)
     to_first_change(review)
   end
   review.new_own = new.kind == 'file'
+  hold_reloads(review)
   -- A side with nothing in it takes no comments: what it says instead.
   review.empty = { old = old.kind == 'empty' and old.label or nil, new = new.kind == 'empty' and new.label or nil }
   draw(review)

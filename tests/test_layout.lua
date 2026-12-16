@@ -1079,7 +1079,9 @@ T['an old side that cannot change leaves both sides as they were'] = function()
     { { 'agent-review: other.txt has unsaved text; save it first' }, top .. '/a.lua', { 'unsaved' } })
 end
 
-T['a file with a swap file says so'] = function()
+-- A repository with a review of a.lua, which has the swap file of a Neovim that
+-- was killed; the child is ready to open it. Returns its top folder.
+local function swapped()
   local top = repo(TWO, TWO_AFTER)
   session(top)
   local swaps = H.tmpdir()
@@ -1094,10 +1096,24 @@ T['a file with a swap file says so'] = function()
   child.o.directory = swaps
   child.o.swapfile = true
   child.o.updatecount = 200
+  return top
+end
+
+T['a file with a swap file says so'] = function()
+  swapped()
   child.cmd('AgentReview open')
   eq({ notes(), look('new').lines }, {
     { 'agent-review: a.lua has a swap file: another Neovim has it open, or left unsaved text' }, { 'one', 'TWO', 'three' },
   })
+end
+
+T['a file with a swap file that Neovim unloaded shows its text again after a refresh'] = function()
+  local top = swapped()
+  child.cmd('AgentReview open')
+  go('new')
+  child.cmd('edit ' .. top .. '/b.lua | bunload a.lua')
+  child.cmd('AgentReview refresh')
+  eq(look('new').lines, { 'one', 'TWO', 'three' })
 end
 
 T['no row is marked when the only file turned binary'] = function()
