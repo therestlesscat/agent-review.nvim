@@ -267,6 +267,20 @@ A proposed item says how it passed each.
   `WinClosed`, so the quit's answer was lost, and closing the comment window
   fired no `WinLeave`, so its draft went unsaved; the `ExitPre` autocommand is
   made `nested = true` (#12 commit 3, 2026-12-02).
+- **Under `pcall`, an error ends the read of a file; under `silent!` it does
+  not, but an autocommand's own `pcall` no longer sees errors.** Neovim runs
+  `pcall(vim.cmd, …)` and `pcall(vim.fn.bufload, …)` as inside a `:try`. When
+  a `BufReadPre` autocommand fails, or a swap file's `E325` meets any
+  `BufReadPre` autocommand, the file opens empty. A failed reload keeps the
+  old text with lines added and `changedtick` unchanged, which is how
+  `checktime` in `ui/layout.lua` tells it (384 combinations on each of the
+  six Neovims, none missed). Under `silent!` the file is read, but
+  `pcall(vim.cmd, 'nosuchcommand')` in an autocommand returns true (0.10.0
+  and 0.12.5). So a command that runs the user's autocommands is first run
+  without `silent!`, and so is the command in a test or probe of one that
+  fails: #54's first probe for lost text ran `silent! AgentReview refresh`,
+  and missed that the prototype threw away unsaved text (0.12.5,
+  2026-12-16).
 - **A message at error level from inside an autocommand shows Neovim's
   `Error in <event> Autocommands for ...` line above it;** one at warning or
   info level shows alone. The final comment window's save runs in
