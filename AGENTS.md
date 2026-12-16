@@ -81,6 +81,14 @@ A proposed item says how it passed each.
   `noautoread` shows nothing:** no W11 question, no message, no reload, and
   `child.is_blocked()` stays false. It does fire `FileChangedShell`, so a
   test that must tell whether Neovim checked a file counts that event.
+- **`:checktime` misses a change whose file time is the same, or exactly one
+  second apart, and a bare one skips a file shown in no window.** Two writes
+  a test makes back to back mostly share one time (1,961 of 2,000 pairs), so
+  a case that writes a file twice passes or fails by the clock. Such a test
+  sets each write's time two seconds after the last (`vim.uv.fs_utime`), as
+  `commented` in `tests/test_watch.lua` does. A hidden file is checked only
+  by `:checktime <buffer>` (0.10.0, 0.11.3, 0.12.5 and 0.12.7, #53,
+  2026-12-15).
 - **A `vim.system` call that may wait on another process is ended with
   `SystemObj:wait(ms)`, not the `timeout` option.** The option sends TERM,
   which a Neovim that never answers ignores; `wait(ms)` sends KILL
