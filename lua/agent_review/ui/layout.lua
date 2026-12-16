@@ -47,7 +47,9 @@ local ICONS = vim.api.nvim_create_namespace('agent_review_panel_icons')
 --   bufs, olds         its other buffers by name, and the old sides read
 --   threads            its comments as threads (threads.build), read again
 --                      after each write of comments.json
---   places             where each thread is now, by its id (threads.place)
+--   places             where each thread is now, by its id (threads.place);
+--                      `followed` when only a diff tells it (follow_lost)
+--   texts              by path, the lines of the new side `places` was found in
 --   counts             the threads counted, for the panel (threads.counts)
 --   known              whether comments.json held comments when last read
 --   ns                 the namespace of its marks
@@ -304,10 +306,14 @@ local function from_marks(review)
     if record.side == 'new' and vim.api.nvim_buf_is_valid(buf) and vim.bo[buf].modified then
       for id, mark in pairs(record.ids) do
         local first, last = marks.lines(buf, review.ns, mark)
-        if first and stays(review.places[id], record.path) then
-          review.places[id] = { side = 'new', path = record.path, line = first, line_end = last }
+        local at = review.places[id]
+        if first and stays(at, record.path) then
+          review.places[id] = {
+            side = 'new', path = record.path, line = first, line_end = last, followed = at and at.followed or nil,
+          }
         end
       end
+      review.texts[record.path] = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
     end
   end
   review.counts = threads.counts(review.threads, review.places)
@@ -323,6 +329,31 @@ local function reload(buf)
   -- Not vim.bo: it reads nil when the buffer has no value of its own.
   if vim.fn.getbufvar(buf, '&autoread') ~= 1 then return 'noautoread' end
   pcall(vim.cmd, 'checktime ' .. buf)
+end
+
+-- Puts each thread of `list` that `places` has as lost on the lines that took
+-- the place of its own, in the file as `read` gives it: the agent changes the
+-- lines a comment is on, and their text finds them no more. Such a place is
+-- `followed`, and is never written, so a change undone finds the comment's own
+-- lines again. Not a comment that was never sent: it is sent with its own
+-- lines, and Send says they are lost. Then keeps the files `places` is for, to
+-- follow the next change from.
+local function follow_lost(review, list, places, read)
+  local follow = {}
+  for _, thread in ipairs(list) do
+    local at = review.places[thread.id]
+    local was = at and at.side == 'new' and review.texts[at.path]
+    if was and places[thread.id] == false and thread.first.state ~= 'draft' then
+      follow[at.path] = follow[at.path] or anchor.follow(was, read(at.path) or {})
+      local first, last = follow[at.path](at.line, at.line_end)
+      if first then
+        places[thread.id] = { side = 'new', path = at.path, line = first, line_end = last, followed = true }
+      end
+    end
+  end
+  for _, at in pairs(places) do
+    if at and at.side == 'new' then review.texts[at.path] = read(at.path) end
+  end
 end
 
 -- Places each thread of `review` in its file as it is now, and writes where
@@ -351,11 +382,14 @@ local function place(review, from_look)
       for id in pairs(record.ids) do held[id] = review.places[id] end
     end
   end
-  local unsaved, moves = {}, nil
-  review.places, moves = threads.place(review.threads, reader(review, unsaved))
+  local unsaved = {}
+  local read = reader(review, unsaved)
+  local places, moves = threads.place(review.threads, read)
   for id, at in pairs(held) do
-    if review.places[id] == false then review.places[id] = at end
+    if places[id] == false then places[id] = at end
   end
+  follow_lost(review, review.threads, places, read)
+  review.places = places
   -- Only a thread placed in the user's unsaved text waits for the save; one
   -- placed in the staged copy, or where a link leads, does not.
   for id, fields in pairs(moves) do
@@ -1576,9 +1610,13 @@ function M.send(review)
   if review.read_only then return say(('this review is %s; nothing was sent'):format(review.read_only)) end
   if writing() then return say('save or close the comment window first') end
   if not save_first(review) then return nil end
-  local lost = {}
-  for _, entry in ipairs(drafts_of(review)) do
-    if entry.place == false then vim.list_extend(lost, entry.ids) end
+  -- By each draft's own text: a follow-up is sent with that, also while its
+  -- thread is followed.
+  local lost, read = {}, reader(review)
+  for _, thread in ipairs(review.threads) do
+    for _, c in ipairs(thread.comments) do
+      if c.state == 'draft' and not anchor.place(c, thread.reply, read) then table.insert(lost, c.id) end
+    end
   end
   local result, err, repaired = send.send(review.dir, review.session, function()
     local ok, why = may_write(review)
@@ -2061,7 +2099,8 @@ end
 -- Writes where the threads with marks in `buf` are now, after the file was
 -- saved as `written`. A mark that looks whole gives the lines; one that does
 -- not, after an undo or a line typed again, is placed by its text instead,
--- and is lost when that finds nothing. Only the file of the buffer, saved
+-- and is lost when that finds nothing. Where a thread was followed to is kept,
+-- not written. Only the file of the buffer, saved
 -- whole, counts: `:w other.txt` leaves unsaved text, and `:saveas` makes the
 -- buffer another file.
 local function saved(review, buf, written)
@@ -2069,6 +2108,7 @@ local function saved(review, buf, written)
   if not path or vim.bo[buf].modified then return end
   if vim.fn.fnamemodify(written, ':p') ~= vim.api.nvim_buf_get_name(buf) then return end
   local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  review.texts[path] = lines
   local by_id = {}
   for _, thread in ipairs(review.threads) do by_id[thread.id] = thread end
   local moves = {}
@@ -2076,8 +2116,11 @@ local function saved(review, buf, written)
     local thread = by_id[id]
     if thread then
       local first, last = marks.lines(buf, review.ns, mark)
+      local followed = review.places[id] and review.places[id].followed
       local fields
-      if first then
+      if first and followed then
+        fields = { side = 'new', path = path, line = first, line_end = last }
+      elseif first then
         fields = anchor.capture(lines, first, last)
         fields.path, fields.side = path, 'new'
       else
@@ -2087,7 +2130,10 @@ local function saved(review, buf, written)
         end
       end
       if fields then
-        review.places[id] = { side = fields.side, path = fields.path, line = fields.line, line_end = fields.line_end }
+        review.places[id] = {
+          side = fields.side, path = fields.path, line = fields.line, line_end = fields.line_end,
+          followed = first and followed or nil,
+        }
         if fields.anchor then
           for _, c in ipairs(thread.comments) do moves[c.id] = fields end
         end
@@ -2113,7 +2159,9 @@ local function reloaded(review, buf)
     return (place and place.side == 'new' and place.path == path)
       or (thread.first.side == 'new' and thread.first.path == path)
   end, review.threads)
-  local places, moves = threads.place(list, reader(review))
+  local read = reader(review)
+  local places, moves = threads.place(list, read)
+  follow_lost(review, list, places, read)
   for id, place in pairs(places) do review.places[id] = place end
   if next(moves) and not review.read_only then
     store_write(review, function() return store.move(review.dir, moves) end)
@@ -2409,7 +2457,7 @@ function M.open(top, dir, force, quiet, wait, at)
   if not rows then return nil, err end
   local review = {
     top = top, dir = dir, id = vim.fs.basename(dir), session = data, rows = rows,
-    keys = {}, items = {}, closed = {}, bufs = {}, olds = {}, opened = {}, threads = {}, places = {}, marks = {}, empty = {},
+    keys = {}, items = {}, closed = {}, bufs = {}, olds = {}, opened = {}, threads = {}, places = {}, texts = {}, marks = {}, empty = {},
     ns = marks.namespace(dir),
     -- Whether both sides wrap long lines: nil until the key or the setting
     -- says, so that nothing sets 'wrap' otherwise.

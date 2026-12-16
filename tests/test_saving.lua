@@ -76,14 +76,15 @@ local function setup(file)
   return top, top .. '/.agent-review/' .. id, id
 end
 
--- Adds a sent comment on lines `first` to `last` of `lines`; returns its id.
-local function comment(dir, first, last, lines)
+-- Adds a comment on lines `first` to `last` of `lines`, sent unless `draft`;
+-- returns its id.
+local function comment(dir, first, last, lines, draft)
   local place = anchor.capture(lines or LINES, first, last)
   local id = assert(store.add(dir, {
     kind = 'change', body = 'Why?', side = 'new', path = 'a.lua',
     line = place.line, line_end = place.line_end, anchor = place.anchor, fingerprint = place.fingerprint,
   }))
-  H.send(dir, { id })
+  if not draft then H.send(dir, { id }) end
   return id
 end
 
@@ -334,9 +335,9 @@ T['a save after another Neovim took the review over writes nothing, and turns it
   eq(notes(), { 'agent-review: this review is ' .. why .. '; nothing was written' })
 end
 
-T['a thread lost before a reload is found again when its text comes back'] = function()
+T['a draft lost before a reload is found again when its text comes back'] = function()
   local top, dir = setup()
-  comment(dir, 3, 3)
+  comment(dir, 3, 3, LINES, true)
   open(top)
   H.write(top .. '/a.lua', 'all\nnew\n')
   child.cmd('AgentReview refresh')

@@ -285,14 +285,17 @@ T['the last line of a thread emptied in unsaved text stays in the thread'] = fun
   eq(child.lua_get('review().places.C1'), { side = 'new', path = 'a.lua', line = 2, line_end = 3 })
 end
 
-T['a commented line deleted in unsaved text, then a refresh: the thread keeps its place and its mark'] = function()
+T['a commented line deleted in unsaved text, then a refresh: the thread keeps its place and its mark'] = MiniTest.new_set({
+  parametrize = { { '1 waiting' }, { '1 draft' } },
+})
+T['a commented line deleted in unsaved text, then a refresh: the thread keeps its place and its mark']['for'] = function(state)
   local top, dir = setup()
-  comment(dir, 3, 3)
+  comment(dir, 3, 3, { draft = state == '1 draft' })
   open(top)
   child.lua('vim.api.nvim_buf_set_lines(vim.api.nvim_win_get_buf(wins().new), 2, 3, false, {})')
   child.cmd('AgentReview refresh')
   eq({ child.lua_get('review().places.C1.line'), #marks_in('new') }, { 3, 1 })
-  eq(child.lua('return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(wins().panel), 1, 2, false)[1]'), '1 waiting')
+  eq(child.lua('return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(wins().panel), 1, 2, false)[1]'), state)
 end
 
 T['a reply that moves a thread to another file wins over its mark in unsaved text, whole or not'] = MiniTest.new_set({
@@ -313,9 +316,9 @@ T['a reply that moves a thread to another file wins over its mark in unsaved tex
   eq({ child.lua_get('review().places.C1'), marks_in('new') }, { { side = 'new', path = 'b.lua', line = 1, line_end = 1 }, {} })
 end
 
-T['a thread lost at a refresh loses its mark'] = function()
+T['a draft lost at a refresh loses its mark'] = function()
   local top, dir = setup()
-  comment(dir, 3, 3)
+  comment(dir, 3, 3, { draft = true })
   open(top)
   eq(#marks_in('new'), 1)
   H.write(top .. '/a.lua', 'all\nnew\n')

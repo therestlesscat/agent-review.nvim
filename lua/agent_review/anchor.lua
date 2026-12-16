@@ -182,4 +182,35 @@ function M.place(comment, reply, read)
   return first and moved(comment, comment.path, lines, first, first + count - 1)
 end
 
+-- What tells where lines of a file are once it changed from the lines `was` to
+-- `now`, by a diff of the two: a function of the first and last line, which
+-- returns both as they are now. An edited line is the one that took its place,
+-- a deleted one the line after it. The function returns nil when the file is
+-- empty now. For comments whose text is gone, which M.place calls lost.
+function M.follow(was, now)
+  if not now[1] then return function() end end
+  -- A NUL byte is written as \1: vim.diff can crash Neovim 0.10.0 on one.
+  local function text(lines)
+    return table.concat(vim.tbl_map(function(line) return (line:gsub('\n', '\1')) end, normalised(lines)), '\n') .. '\n'
+  end
+  -- linematch pairs the lines of a small change by how alike they are.
+  local hunks = vim.diff(text(was), text(now), { result_type = 'indices', linematch = 60 })
+  local function to(line)
+    local by = 0
+    for _, hunk in ipairs(hunks) do
+      local from, count, new_from, new_count = unpack(hunk)
+      -- Lines only added, or only deleted, are given by the line before them.
+      if count == 0 then from = from + 1 end
+      if line < from then break end
+      if line < from + count then
+        return new_count == 0 and new_from + 1 or new_from + math.min(line - from, new_count - 1)
+      end
+      by = by + new_count - count
+    end
+    return line + by
+  end
+  -- The line after the last is not there.
+  return function(first, last) return math.min(to(first), #now), math.min(to(last), #now) end
+end
+
 return M

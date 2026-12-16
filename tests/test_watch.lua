@@ -796,4 +796,204 @@ T['guard: folds of code for the file type: a staged review keeps the diff\'s fol
   eq(folds(), KEPT)
 end
 
+-- A review of `mode` with a comment C1 sent on line `line` of a.lua, open;
+-- returns its top folder, the session's folder, and a function that writes
+-- a.lua as the agent does, and waits until the new side shows it.
+local BLANK = 'local a = 1\nlocal b = 2\n\nlocal c = 3\nlocal d = 4\n'
+local function commented(mode, line, fields)
+  local top = H.repo()
+  H.write(top .. '/a.lua', BLANK)
+  H.commit_all(top)
+  H.write(top .. '/a.lua', BLANK .. '-- end\n')
+  if mode == 'staged' then H.git(top, 'add', 'a.lua') end
+  local id = assert(require('agent_review.session').create(top, {
+    mode = mode, base_commit = require('agent_review.git').base_commit(top, mode), files = {},
+  }))
+  local dir = top .. '/.agent-review/' .. id
+  local at = anchor.capture(vim.split(BLANK .. '-- end', '\n'), line, line)
+  assert(store.add(dir, {
+    kind = 'change', body = 'Why?', side = 'new', path = 'a.lua',
+    line = at.line, line_end = at.line_end, anchor = at.anchor, fingerprint = at.fingerprint,
+  }))
+  H.send(dir, { 'C1' })
+  open(top)
+  local later = os.time()
+  return top, dir, function(text)
+    H.write(top .. '/a.lua', text)
+    -- A time of its own: :checktime does not see a second write in one tick of
+    -- the clock that file times are taken from, nor a time one second apart.
+    later = later + 2
+    assert(vim.uv.fs_utime(top .. '/a.lua', later, later))
+    if mode == 'staged' then H.git(top, 'add', 'a.lua') else child.cmd('checktime') end
+    eq(child.lua([[local text = ...
+      return until_(function()
+        return table.concat(vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(wins().new), 0, -1, false), '\n') .. '\n' == text
+      end)]], { text }), true)
+  end
+end
+local function waiting(line) return { { line, 'C1 change · waiting', 'AgentReviewWaiting' } } end
+
+T['a comment stays on its line while the agent changes it, before the reply'] = MiniTest.new_set({
+  parametrize = { { 'staged' }, { 'worktree' } },
+})
+T['a comment stays on its line while the agent changes it, before the reply']['in'] = function(mode)
+  local _, dir, change = commented(mode, 2)
+  local record = store.load(dir).comments[1]
+  change((BLANK:gsub('b = 2', 'b = 20')))
+  eq({ notes_drawn(), panel()[2] }, { waiting(2), '1 waiting' })
+  -- Followed from there, not from where it was sent.
+  change('-- one\n-- two\n' .. BLANK:gsub('b = 2', 'b = 20'))
+  eq(notes_drawn(), waiting(4))
+  change((BLANK:gsub('local b = 2\n', '')))
+  eq({ notes_drawn(), panel()[2] }, { waiting(2), '1 waiting' })
+  -- Not written: the change undone, it is found by its own text.
+  eq(store.load(dir).comments[1], record)
+  change('-- one\n' .. BLANK)
+  eq(notes_drawn(), waiting(3))
+  -- The reply says where it is.
+  change('-- one\n' .. BLANK:gsub('b = 2', 'b = 20'))
+  assert(reply.write(dir, { comment = 'C1', verdict = 'fixed', body = 'Done.', files = { 'a.lua' },
+    location = { path = 'a.lua', line = 5, line_end = 5,
+      fingerprint = anchor.fingerprint(vim.split('-- one\n' .. BLANK:gsub('b = 2', 'b = 20'), '\n', { trimempty = true })) } }))
+  wait_for('review().threads[1].state == "fixed"')
+  eq(notes_drawn(), { { 5, 'C1 change · fixed', 'AgentReviewDone' } })
+end
+
+T['a comment on a blank line stays on it when a line is added above'] = MiniTest.new_set({
+  parametrize = { { 'staged' }, { 'worktree' } },
+})
+T['a comment on a blank line stays on it when a line is added above']['in'] = function(mode)
+  local _, _, change = commented(mode, 3)
+  change((BLANK:gsub('b = 2\n', 'b = 2\n-- new\n')))
+  eq({ notes_drawn(), panel()[2] }, { waiting(4), '1 waiting' })
+end
+
+T['a comment whose line was changed keeps its place with a reply that names none'] = function()
+  local _, dir, change = commented('staged', 2)
+  change((BLANK:gsub('b = 2', 'b = 20')))
+  answer(dir, 'C1')
+  wait_for('review().threads[1].state == "fixed"')
+  eq({ notes_drawn(), panel()[2] }, { { { 2, 'C1 change · fixed', 'AgentReviewDone' } }, '1 replied' })
+end
+
+T['a follow-up written on a line the agent changed leaves the thread there'] = function()
+  local _, dir, change = commented('staged', 2)
+  change((BLANK:gsub('b = 2', 'b = 20')))
+  local at = anchor.capture(vim.split(BLANK:gsub('b = 2', 'b = 20'), '\n', { trimempty = true }), 2, 2)
+  assert(store.add(dir, {
+    kind = 'change', body = 'And this?', side = 'new', path = 'a.lua', in_reply_to = 'C1',
+    line = at.line, line_end = at.line_end, anchor = at.anchor, fingerprint = at.fingerprint,
+  }))
+  child.cmd('AgentReview refresh')
+  eq(notes_drawn(), { { 2, 'C1 change · draft', 'AgentReviewDraft' } })
+end
+
+-- Shows the file `path` of the review.
+local function show(path)
+  child.lua([[local layout, r = require('agent_review.ui.layout'), review()
+    for _, row in ipairs(r.rows) do if row.path == ... then assert(layout.show(r, row)) end end]], { path })
+end
+
+T['a comment is followed in a file that is not shown'] = function()
+  local top, _, change = commented('worktree', 2)
+  change((BLANK:gsub('b = 2', 'b = 20')))
+  H.write(top .. '/b.lua', 'b = 1\n')
+  child.cmd('AgentReview refresh')
+  show('b.lua')
+  eq({ notes_drawn(), panel()[2] }, { {}, '1 waiting' })
+  H.write(top .. '/a.lua', '-- one\n' .. BLANK:gsub('b = 2', 'b = 200'))
+  child.cmd('AgentReview refresh')
+  eq({ child.lua_get('review().places.C1.line'), panel()[2] }, { 3, '1 waiting' })
+end
+
+T['a comment is followed from the unsaved text, and from the text saved'] = function()
+  local top, _, change = commented('worktree', 2)
+  local function type_above(lines)
+    child.lua('vim.api.nvim_buf_set_lines(vim.api.nvim_win_get_buf(wins().new), 0, 0, false, ...)', { lines })
+  end
+  -- Saved: a later change is followed from what was written.
+  type_above({ '-- one', '-- two' })
+  child.lua('vim.api.nvim_win_call(wins().new, function() vim.cmd("silent write") end)')
+  change('-- one\n-- two\n' .. BLANK:gsub('b = 2', 'b = 20'))
+  eq(notes_drawn(), waiting(4))
+  -- Unsaved, then dropped for what the agent wrote.
+  H.write(top .. '/b.lua', 'b = 1\n')
+  child.cmd('AgentReview refresh')
+  type_above({ '-- three' })
+  show('b.lua')
+  show('a.lua')
+  eq(notes_drawn(), waiting(5))
+  H.write(top .. '/a.lua', '-- one\n-- two\n' .. BLANK:gsub('b = 2', 'b = 200'))
+  child.lua('vim.api.nvim_win_call(wins().new, function() vim.cmd("silent edit!") end)')
+  wait_for('review().places.C1.line == 4')
+  eq(notes_drawn(), waiting(4))
+end
+
+-- Adds a follow-up to C1, a draft on line 2 of `text`.
+local function follow_up(dir, text)
+  local at = anchor.capture(vim.split(text, '\n', { trimempty = true }), 2, 2)
+  assert(store.add(dir, {
+    kind = 'change', body = 'And this?', side = 'new', path = 'a.lua', in_reply_to = 'C1',
+    line = at.line, line_end = at.line_end, anchor = at.anchor, fingerprint = at.fingerprint,
+  }))
+  child.cmd('AgentReview refresh')
+end
+
+T['Send says that a follow-up lost its lines, also while its thread is followed'] = MiniTest.new_set({
+  parametrize = { { 'before', ' (C2 lost its lines; it is sent with the lines it was written on)' }, { 'after', '' } },
+})
+T['Send says that a follow-up lost its lines, also while its thread is followed']['written'] = function(when, said)
+  local _, dir, change = commented('staged', 2)
+  if when == 'before' then follow_up(dir, BLANK .. '-- end\n') end
+  local edited = BLANK:gsub('b = 2', 'b = 20')
+  change(edited)
+  if when == 'after' then follow_up(dir, edited) end
+  notes()
+  child.lua('vim.api.nvim_set_current_win(wins().new)')
+  child.type_keys(',s')
+  eq(notes(), { 'agent-review: batch 2 sent: C2' .. said })
+end
+
+T['where a comment was followed to is not stored by a save, for it or for its drafts'] = function()
+  local top, dir, change = commented('worktree', 2)
+  follow_up(dir, BLANK .. '-- end\n')
+  local stored = store.load(dir).comments
+  change((BLANK:gsub('local b = 2\n', '')))
+  -- Twice: what is kept of the first save must not be written by the next.
+  for n = 1, 2 do
+    child.lua('vim.api.nvim_buf_set_lines(vim.api.nvim_win_get_buf(wins().new), 0, 0, false, { "-- mine" })')
+    -- The second with its place read from its mark first, as a refresh does.
+    if n == 2 then child.cmd('AgentReview refresh') end
+    child.lua('vim.api.nvim_win_call(wins().new, function() vim.cmd("silent write") end)')
+    eq({ vim.tbl_map(function(note) return note[1] end, notes_drawn()), store.load(dir).comments }, { { n + 2 }, stored })
+  end
+  -- The agent puts the line back.
+  H.write(top .. '/a.lua', '-- one\n-- two\n-- three\n' .. BLANK)
+  child.lua('vim.api.nvim_win_call(wins().new, function() vim.cmd("silent edit!") end)')
+  wait_for('review().places.C1.line == 5')
+  eq(store.load(dir).comments[2].anchor.lines, { 'local b = 2' })
+end
+
+T['the comments of one file are followed through one diff'] = function()
+  local _, dir, change = commented('staged', 2)
+  for _, line in ipairs({ 4, 5 }) do
+    local at = anchor.capture(vim.split(BLANK .. '-- end', '\n'), line, line)
+    H.send(dir, { assert(store.add(dir, {
+      kind = 'change', body = 'Why?', side = 'new', path = 'a.lua',
+      line = at.line, line_end = at.line_end, anchor = at.anchor, fingerprint = at.fingerprint,
+    })) })
+  end
+  child.cmd('AgentReview refresh')
+  child.lua('_G.diffs = 0 local diff = vim.diff vim.diff = function(...) _G.diffs = _G.diffs + 1 return diff(...) end')
+  change((BLANK:gsub('= ', '= 1')))
+  eq({ #notes_drawn(), child.lua_get('_G.diffs') }, { 3, 1 })
+end
+
+T['guard: a comment whose file the agent deleted is lost, with no error'] = function()
+  local top = commented('staged', 2)
+  H.git(top, 'rm', '-q', '-f', 'a.lua')
+  wait_for('review().places.C1 == false')
+  eq({ panel()[2], notes() }, { '1 lost', {} })
+end
+
 return T

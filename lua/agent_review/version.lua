@@ -5,7 +5,7 @@ local M = {}
 
 -- A release is tagged v<version> on main; a version on rc that no tag names
 -- is a development build.
-M.version = '0.1.46'
+M.version = '0.1.47'
 
 -- Returns nil when the running Neovim is 0.10 or later. Otherwise returns
 -- the reason it is not enough, naming it as `name`.

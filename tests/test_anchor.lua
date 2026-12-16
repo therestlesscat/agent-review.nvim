@@ -411,4 +411,53 @@ T['place: a line of many blanks takes no time'] = function()
   eq((vim.uv.hrtime() - start) / 1e6 < 1000, true)
 end
 
+-- Where the lines `first` to `last` of `was` are in `now`.
+local function follow(was, now, first, last) return { A().follow(L(was), L(now))(first, last or first) } end
+
+T['follow: an edited line is the one in its place, a deleted one the line after it'] = function()
+  eq(follow('a|b|c|d', 'a|B|c|d', 2), { 2, 2 })
+  eq(follow('a|b|c|d', 'x|y|a|B|c|d', 2), { 4, 4 })
+  eq(follow('a|b|c|d', 'a|c|d', 2), { 2, 2 })
+  eq(follow('a|b|c|d', 'x|a|c|d', 2), { 3, 3 })
+  -- With no line after it: the last.
+  eq(follow('a|b|c|d', 'a|b', 4), { 2, 2 })
+  eq(follow('a|b|c|d', 'a|b', 3, 4), { 2, 2 })
+  -- What changed below does not count.
+  eq(follow('a|b|c|d', 'a|b|c|D|e', 2), { 2, 2 })
+end
+
+T['follow: lines added beside a blank line leave it on that line'] = function()
+  eq(follow('a||b', 'a|new||b', 2), { 3, 3 })
+  eq(follow('a||b', 'a||new|b', 2), { 2, 2 })
+end
+
+T['follow: lines edited with others added among them keep to those most like them'] = function()
+  eq(follow('a|local one = 1|b', 'a|-- a note|local one = 2|b', 2), { 3, 3 })
+  eq(follow('a|local one = 1|local two = 2|b', 'a|local one = 10|local two = 20|b', 2, 3), { 2, 3 })
+  -- Fewer lines than before: no further than the last new one.
+  eq(follow('a|one|two|three|b', 'a|X|b', 2, 4), { 2, 2 })
+  eq(follow('a|b|c|d|e', 'q|w', 5), { 2, 2 })
+  -- Also in a change too large for its lines to be paired.
+  local function many(n, text) return vim.trim((text .. '|'):rep(n)):sub(1, -2) end
+  eq(follow(many(50, 'old') .. '|e|f|g|h', many(40, 'new') .. '|e|f|g|h', 49), { 40, 40 })
+end
+
+T['follow: an empty file has no place; a NUL byte in a line is not a line of its own'] = function()
+  eq(A().follow({ 'a' }, {})(1, 1), nil)
+  eq({ A().follow({ 'x\ny', 'b', 'c' }, { 'x\ny', 'new', 'b', 'c' })(2, 2) }, { 3, 3 })
+  -- Neovim 0.10.0 crashed on a NUL byte in the text of the diff.
+  eq({ A().follow({ 'c', 'x\ny', 'b', 'e', '', 'x\ny', 'b' }, { '', '' })(5, 5) }, { 1, 1 })
+end
+
+T['follow: a file as it is on disk and as a buffer has it are the same lines'] = function()
+  -- Too many for their lines to be paired by how alike they are.
+  local disk, buffer = { '\239\187\191first\r', 'x\0y\r' }, { 'first', 'new', 'x\ny' }
+  for n = 3, 80 do
+    table.insert(disk, ('line %d\r'):format(n))
+    table.insert(buffer, ('line %d'):format(n))
+  end
+  eq({ A().follow(disk, buffer)(40, 40) }, { 41, 41 })
+  eq({ A().follow(buffer, disk)(41, 41) }, { 40, 40 })
+end
+
 return T
