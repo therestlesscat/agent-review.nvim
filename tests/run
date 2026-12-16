@@ -1,11 +1,16 @@
 #!/bin/sh
 # Runs the test suite: `tests/run` for every test file, or `tests/run <file>`
 # for one. The suite has two minutes (`max` below); a run that needs longer is
-# a bug. The files of the suite run four at a time, each in a Neovim of its
-# own.
+# a bug. Each file's cases are split over eight Neovims (`shares` below), and
+# as many of those run at once as half the machine's processors, at least
+# four: the other half is for a second run or the user's own work, as some
+# cases fail when Neovims wait for a processor.
 #
-# mini.test is fetched once into deps/ (git-ignored), at the revision below,
-# so every run tests against the same framework.
+# Shown: the output of each Neovim with a case that failed or has a note
+# (a skipped case has one), then the number of cases.
+#
+# mini.test is fetched once into deps/ (git-ignored) and used at the revision
+# below, so every run tests against the same framework.
 set -eu
 unset CDPATH
 # Set by git hooks; they would point the git commands below, and the tests'
@@ -37,7 +42,6 @@ fi
 if ! git -C "$mini" cat-file -e "$mini_rev^{commit}" 2>/dev/null; then
   git -C "$mini" fetch --quiet origin
 fi
-git -C "$mini" -c advice.detachedHead=false checkout --quiet "$mini_rev"
 
 # Everything the suite starts, the child Neovims included, gets a home of its
 # own and no system or global git config, so the user's setup cannot change
@@ -56,7 +60,7 @@ export XDG_DATA_HOME="$suite_home/.local/share"
 export XDG_STATE_HOME="$suite_home/.local/state"
 export XDG_CACHE_HOME="$suite_home/.cache"
 # A Neovim that cannot write its usual log writes one in the current folder,
-# here the repository. Two empty ones were found there once after runs of
+# then the repository. Two empty ones were found there once after runs of
 # this script; what caused it was not found.
 export NVIM_LOG_FILE="$suite_home/nvim.log"
 export GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1
@@ -67,12 +71,34 @@ unset NVIM NVIM_APPNAME VIMRUNTIME
 # Neovim would then wait for the timeout. The error is printed and the run
 # ends with 1 instead. The file name goes through the environment, so no
 # character in it can break the Lua.
-export AGENT_REVIEW_TEST_FILE="${1:-}"
 run="lua local f = vim.env.AGENT_REVIEW_TEST_FILE"
 run="$run local ok, err = pcall(function() if f and f ~= '' then MiniTest.run_file(f) else MiniTest.run() end end)"
 run="$run if not ok then io.stderr:write('tests/run: ', tostring(err), '\n') vim.cmd('cquit 1') end"
 
+# The suite runs on a copy of the working tree in the temporary folder: on a
+# slow disk, such as a Windows drive under WSL, every Neovim the tests start
+# would read the plugin from it. mini.test is taken at its revision with no
+# checkout, so two runs can share one deps/.
+tree="$suite_home/tree"
+mkdir -p "$tree/deps/mini.test"
 cd "$root"
+file=${1:-}
+file=${file#"$root"/}
+set --
+for entry in * .[!.]*; do
+  case $entry in
+    .git | .agent-review | .claude | deps | work) ;;
+    *) [ ! -e "$entry" ] || set -- "$@" "./$entry" ;;
+  esac
+done
+# Through files, as sh takes a pipe's result from its last command only: a
+# file that cannot be read would be left out of the suite.
+tar -cf "$suite_home/tree.tar" "$@"
+tar -xf "$suite_home/tree.tar" -C "$tree"
+git -C "$mini" archive -o "$suite_home/mini.tar" "$mini_rev" lua
+tar -xf "$suite_home/mini.tar" -C "$tree/deps/mini.test"
+cd "$tree"
+
 # The limit runs Neovim in a process group of its own, which a terminal's
 # Ctrl-C does not reach, and sh runs a trap only once its foreground command
 # ends. So the suite runs in the background, and an INT, TERM or HUP stops
@@ -83,15 +109,27 @@ cd "$root"
 # whatever is left in that group is killed at the end.
 parts="$suite_home/parts"
 mkdir "$parts"
-if [ -n "${1:-}" ]; then
-  "$limit" -k 5 "$max" nvim --headless --clean -u tests/init.lua -c "$run" &
-else
-  # Each file's output goes to a file of its own, shown in order at the end.
-  export AGENT_REVIEW_RUN="$run" AGENT_REVIEW_PARTS="$parts"
-  printf '%s\n' tests/test_*.lua tests/e2e/test_*.lua | "$limit" -k 5 "$max" xargs -P 4 -I {} sh -c '
-    AGENT_REVIEW_TEST_FILE=$1 nvim --headless --clean -u tests/init.lua -c "$AGENT_REVIEW_RUN" \
-      >"$AGENT_REVIEW_PARTS/${1##*/}.out" 2>&1 || echo "$1" >>"$AGENT_REVIEW_PARTS/failed"' sh {} &
-fi
+jobs=$(($(getconf _NPROCESSORS_ONLN) / 2))
+[ "$jobs" -ge 4 ] || jobs=4
+shares=8
+export AGENT_REVIEW_RUN="$run" AGENT_REVIEW_PARTS="$parts"
+# For tests/test_run.lua, which runs this script in a folder of its own.
+export AGENT_REVIEW_TEST_DEPS="$root/deps"
+k=0
+while [ "$k" -lt "$shares" ]; do
+  k=$((k + 1))
+  n=100
+  for f in ${file:-tests/test_*.lua tests/e2e/test_*.lua}; do
+    n=$((n + 1))
+    echo "$k $shares $n $f"
+  done
+done >"$suite_home/list"
+"$limit" -k 5 "$max" xargs -P "$jobs" -L 1 sh -c '
+  export AGENT_REVIEW_TEST_SHARE=$1 AGENT_REVIEW_TEST_SHARES=$2 AGENT_REVIEW_TEST_FILE=$4
+  export AGENT_REVIEW_TEST_PART=$AGENT_REVIEW_PARTS/$3.$1
+  nvim --headless --clean -u tests/init.lua -c "$AGENT_REVIEW_RUN" >"$AGENT_REVIEW_TEST_PART.out" 2>&1 && exit
+  : >"$AGENT_REVIEW_TEST_PART.show"
+  exit 1' sh <"$suite_home/list" &
 suite=$!
 stop() {
   kill -TERM "$suite" 2>/dev/null
@@ -109,16 +147,31 @@ if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
   sleep 1
   kill -KILL "-$suite" 2>/dev/null || :
 fi
-if [ -z "${1:-}" ]; then
-  for out in "$parts"/*.out; do
-    [ -e "$out" ] && cat "$out"
-  done
-  # xargs ends with 123 when a file failed; the list says which.
-  [ "$status" -eq 123 ] && status=1
-  if [ -e "$parts/failed" ]; then
-    echo "tests/run: failed: $(tr '\n' ' ' <"$parts/failed")" >&2
-    [ "$status" -eq 0 ] && status=1
-  fi
+for show in "$parts"/*.show; do
+  [ -e "$show" ] && cat "${show%.show}.out"
+done
+# xargs ends with 123 when a Neovim ended with an error.
+[ "$status" -eq 123 ] && status=1
+# Each Neovim wrote the names of the cases it ran, and the first share those
+# of all its file's cases. The run fails when a Neovim ended before it wrote
+# them, and when a case did not run or ran twice: totals would not tell, as a
+# case lost and another run twice add up.
+if [ "$status" -le 1 ]; then
+  while read -r k shares n f; do
+    [ -e "$parts/$n.$k.ran" ] || [ -e "$parts/$n.$k.show" ] || {
+      echo "tests/run: $f: share $k of $shares ended early, or the file has no case" >&2
+      status=1
+    }
+  done <"$suite_home/list"
+  export LC_ALL=C
+  cat /dev/null "$parts"/*.has 2>/dev/null | sort >"$suite_home/has" || :
+  cat /dev/null "$parts"/*.ran 2>/dev/null | sort >"$suite_home/ran" || :
+  comm -23 "$suite_home/has" "$suite_home/ran" | sed 's/^/tests\/run: did not run: /' >"$suite_home/wrong"
+  comm -13 "$suite_home/has" "$suite_home/ran" | sed 's/^/tests\/run: ran twice: /' >>"$suite_home/wrong"
+  [ ! -s "$suite_home/wrong" ] || status=1
+  cat "$suite_home/wrong" >&2
+  failed=$(cat /dev/null "$parts"/*.failed 2>/dev/null | wc -l)
+  echo "tests/run: $(($(wc -l <"$suite_home/ran"))) cases, $((failed)) failed" >&2
 fi
 # 124: stopped by the limit; 137: still running 5 s later and killed (a
 # Neovim blocked in a system call can ignore the first signal).

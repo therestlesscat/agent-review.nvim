@@ -62,37 +62,12 @@ local function findings(report, out)
   return out
 end
 
--- The files an install of the plugin gets, copied into a folder of their
--- own: those git tracks and the new ones it does not ignore. The validator
--- reads every folder under the one it is given, git-ignored ones too, and on
--- a slow disk a working copy's own folders (work/, deps/) take it past
--- H.run's 10 seconds. A folder that is not the top of a git repository, such
--- as a reviewer's copy, is given as it is.
-local function shipped()
-  local top = vim.system({ 'git', '-C', H.root, 'rev-parse', '--show-toplevel' }, { text = true }):wait()
-  if top.code ~= 0 or vim.uv.fs_realpath(vim.trim(top.stdout)) ~= vim.uv.fs_realpath(H.root) then
-    return H.root
-  end
-  local list = vim.system({ 'git', '-C', H.root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard' },
-    { text = true }):wait()
-  assert(list.code == 0, list.stderr)
-  local copy = H.tmpdir()
-  for path in list.stdout:gmatch('[^%z]+') do
-    -- Files only: a tracked file deleted from the working copy is still
-    -- listed, and a reviewer's copy may link deps/ (localrule.8.offlinedeps
-    -- in .reverse-ponytail/WORKFLOW.md).
-    local stat = vim.uv.fs_stat(H.root .. '/' .. path)
-    if stat and stat.type == 'file' then
-      vim.fn.mkdir(vim.fs.dirname(copy .. '/' .. path), 'p')
-      assert(vim.uv.fs_copyfile(H.root .. '/' .. path, copy .. '/' .. path))
-    end
-  end
-  return copy
-end
-
+-- The folder validated is tests/run's copy of the working tree. The validator
+-- reads every folder under the one it is given, and on a slow disk a working
+-- copy's own folders (work/, deps/) take it past H.run's 10 seconds.
 T["Claude Code's validator passes the plugin and its marketplace"] = function()
   if vim.fn.executable('claude') == 0 then MiniTest.skip('no claude on PATH') end
-  local home, root = H.tmpdir(), shipped()
+  local home, root = H.tmpdir(), H.root
   -- Each target is named by its place in the repository, not by the copy's
   -- temporary folder.
   for _, target in ipairs({ '.', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json' }) do

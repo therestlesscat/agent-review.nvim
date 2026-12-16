@@ -1,7 +1,7 @@
 -- Helpers shared by the test files.
 local H = {}
 
--- tests/run starts the suite from the repository root.
+-- tests/run starts the suite from the top of its copy of the repository.
 H.root = vim.fn.getcwd()
 H.tool = H.root .. '/bin/agent-review'
 

@@ -794,7 +794,7 @@ end
 
 -- Configurations that open all folds of a file type, as 'foldlevel' 99 does.
 -- Neovim gives that level to the other side in diff mode as well.
-for name, config in pairs({
+for name, config in vim.spairs({
   ['foldlevel, then folds of code'] = 'setlocal foldlevel=99 foldmethod=expr foldexpr=v:lua.vim.treesitter.foldexpr()',
   ['folds of code, then foldlevel'] = 'setlocal foldmethod=expr foldexpr=v:lua.vim.treesitter.foldexpr() foldlevel=99',
   ['foldlevel alone'] = 'setlocal foldlevel=99',
