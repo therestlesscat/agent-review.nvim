@@ -398,6 +398,10 @@ This loop was combined from two projects' workflows: sd-webui-forge-model-manage
 
 - **[rule.breaks](WORKFLOW.md#rule.breaks): how a break script is written (reverse-ponytail#63).** The rule held these until core 0.21.0.120. Two breaks that read alike are never run as one. With one test failing, every break reads as caught: the script that runs them starts with the unbroken code, and stops if that fails. A shared helper's own break is caught by any one caller's test, and hides a caller no test covers. The failed assertion is read from the output with its colour codes taken out, not by the exit code alone: code that no longer loads fails every run too. A break aimed at one assertion of a case that holds several leaves in place what the case's other assertions read, or is judged by the assertion that failed, not by the case's name alone. A script that runs breaks puts each changed file back in a `finally`, prints each result as it comes, runs in the background when its runs add up past ten minutes, and decodes test output with errors replaced: a test tool's output can split a UTF-8 character.
 
+*From reverse-ponytail's own work, 2026-12-15:*
+
+- **[rule.message](WORKFLOW.md#rule.message): claims the owner decided on, wider than their source (reverse-ponytail#61).** Three times the owner was told that something was already covered, or not checked at all, with the source not read for how far it reached. A new check was proposed because nothing checked the version a template names; a test of the full test run did, and the build review found it. A rule's sentence on versions was called safe to drop because a version check catches the fault; that check runs in reverse-ponytail alone, and the project the sentence came from would have needed it as a rule of its own. A rule was retired with the owner told that their own global instructions say the same everywhere; one of the two agents does not read them, which a side agent pointed out after the commit. The rule named only a commit message, a changelog line and a posted comment.
+
 <a id="background.buildreview"></a>
 
 ## 7. Build review
