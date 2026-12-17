@@ -227,10 +227,10 @@ shows the keys instead of searching backward; to keep the search, give
 the help another key (`keys.diff.help = '<localleader>?'`) or none
 (`false`).
 
-When Neovim's width changes, the review's windows are laid out again: the
-file panel at `panel_width`, and the two sides equal. With fewer than 80
-columns for either (`stack_sides_below`), the old side stands above the new
-one; with more, they stand beside each other. The layout key does the same
+When Neovim's width changes, the review's windows are laid out again: the file
+panel at `panel_width`, and the two sides equal. With fewer than 80 columns
+for either (`stack_sides_when_columns_below`), the old side stands above the
+new one; with more, they stand beside each other. The layout key does the same
 after widths were changed by hand, or another window was opened or closed in
 the review's tab.
 
@@ -295,7 +295,7 @@ require('agent-review').setup({
   -- and signs included: with fewer, the old side stands above the new one. A
   -- whole number; 0 never stacks them. With a file panel 32 wide, 80 asks for
   -- a Neovim 194 columns wide. Read each time the windows are laid out.
-  stack_sides_below = 80,
+  stack_sides_when_columns_below = 80,
   -- The file panel in a narrow Neovim.
   hide_files_panel = {
     -- Whether it is hidden while it would leave either side fewer columns

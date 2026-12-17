@@ -1023,7 +1023,7 @@ end
 -- takes one of the columns. Stacked, it takes a row, and each side needs two:
 -- for its bar and for text.
 local function stacks(area, rows)
-  return rows >= 5 and math.floor((area - 1) / 2) < config.get('stack_sides_below')
+  return rows >= 5 and math.floor((area - 1) / 2) < config.get('stack_sides_when_columns_below')
 end
 
 -- How the two sides stand: 'stacked', 'beside', or nil when they were moved

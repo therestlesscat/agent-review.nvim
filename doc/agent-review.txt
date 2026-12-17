@@ -165,7 +165,7 @@ Neovim plugin, the tool or the skill raises the last number of its version
    only, such as an added or a deleted file, shows that side alone, the
    whole width, and its bar says why: `new · working tree · added`.
    In a Neovim too narrow for both sides beside each other, the old one
-   stands above the new one (|agent-review.stack_sides_below|).
+   stands above the new one (|agent-review.stack_sides_when_columns_below|).
    `<localleader>=` makes them equal again, as a change of Neovim's width
    does by itself. `<localleader>e` shows or hides the file panel, which is
    hidden by itself when Neovim is too narrow for it
@@ -391,17 +391,17 @@ deleted line, until the next line is at the top, and while a line is typed
 in Insert mode, until <Esc>. Each file leaves the review with the 'wrap' it
 had, unless 'diffopt' holds `followwrap` (|agent-review.wrap|).
 
-When Neovim's width changes, the review's windows are laid out again: the
-file panel |agent-review.panel_width| columns wide, and the two sides equal,
-beside each other or the old one above the new one, as
-|agent-review.stack_sides_below| says. Widths set by hand last until then; a
-change of height alone keeps them. The layout key does the same at any time,
-such as after widths were changed by hand, or another window was opened or
-closed in the review's tab. The file panel is hidden while the sides have too
-little room beside it (|agent-review.hide_files_panel.enabled|). Only the
-review's own windows are sized. A window
-split off a side can end up beside stacked sides, and they stay stacked then,
-also in a wide Neovim: close it and press the layout key.
+When Neovim's width changes, the review's windows are laid out again: the file
+panel |agent-review.panel_width| columns wide, and the two sides equal, beside
+each other or the old one above the new one, as
+|agent-review.stack_sides_when_columns_below| says. Widths set by hand last
+until then; a change of height alone keeps them. The layout key does the same
+at any time, such as after widths were changed by hand, or another window was
+opened or closed in the review's tab. The file panel is hidden while the sides
+have too little room beside it (|agent-review.hide_files_panel.enabled|). Only
+the review's own windows are sized. A window split off a side can end up
+beside stacked sides, and they stay stacked then, also in a wide Neovim: close
+it and press the layout key.
 
 The panel key shows or hides the file panel at any width, whatever
 |agent-review.hide_files_panel.enabled| is. Shown, the cursor goes into it, on
@@ -473,7 +473,7 @@ panel_side                                           *agent-review.panel_side*
     Read when a review's tab is made, also when it is made again after one
     of its windows closed: a tab already open keeps its layout.
 
-stack_sides_below                             *agent-review.stack_sides_below*
+stack_sides_when_columns_below   *agent-review.stack_sides_when_columns_below*
     The columns each side needs to stand beside the other, its line numbers
     and signs included: when either would have fewer, the old side stands
     above the new one. A whole number; default 80; `0` never stacks them. With
@@ -507,9 +507,9 @@ hide_files_panel.when_sides_columns_below
     `hide_files_panel`. A whole number of 1 or more; default 40. With the
     other defaults the sides are stacked by then, and the panel is hidden in a
     Neovim under 73 columns wide. With a number above
-    |agent-review.stack_sides_below|, the panel can be hidden again as Neovim
-    gets wider: where stacked sides go beside each other, each has fewer
-    columns.
+    |agent-review.stack_sides_when_columns_below|, the panel can be hidden
+    again as Neovim gets wider: where stacked sides go beside each other, each
+    has fewer columns.
 
 panel_icons                                         *agent-review.panel_icons*
     Whether the file panel shows an icon for each file and folder: `true`

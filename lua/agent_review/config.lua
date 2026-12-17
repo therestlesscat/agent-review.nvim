@@ -55,7 +55,7 @@ local OTHERS = {
   },
   -- The sides stand one above the other when either would have fewer columns
   -- than this beside the other. 0 never stacks them.
-  stack_sides_below = {
+  stack_sides_when_columns_below = {
     default = 80,
     ok = function(n) return type(n) == 'number' and n >= 0 and n < math.huge and n == math.floor(n) end,
     must = 'a whole number of 0 or more',

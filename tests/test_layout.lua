@@ -111,7 +111,7 @@ local function dir_of(top, id) return top .. '/.agent-review/' .. id end
 -- for a case that looks at them so; `more` holds other settings.
 local function never_stacked(more)
   child.lua([[require("agent-review").setup(vim.tbl_extend("force",
-    { stack_sides_below = 0, hide_files_panel = { enabled = false } }, ...))]], { more or {} })
+    { stack_sides_when_columns_below = 0, hide_files_panel = { enabled = false } }, ...))]], { more or {} })
 end
 
 -- A repository with a session, opened in the child; returns both.
@@ -2643,7 +2643,7 @@ T['guard: another window in the tab keeps its height over a resize'] = function(
 end
 
 -- The sides one above the other, when either would have fewer columns than
--- stack_sides_below beside the other (#7).
+-- stack_sides_when_columns_below beside the other (#7).
 
 -- Each window of the review: its first row and column, its width and its
 -- height; nil for a hidden side.
@@ -2697,9 +2697,9 @@ T['each side has 80 columns beside the other, or they are stacked'] = function()
   eq(seen, { { 'beside', 80 }, { 'stacked', 160 }, { 'beside', 80 } })
 end
 
-T['stack_sides_below sets the columns each side needs, and 0 never stacks'] = function()
+T['stack_sides_when_columns_below sets the columns each side needs, and 0 never stacks'] = function()
   opened_wide()
-  child.lua('require("agent-review").setup({ stack_sides_below = 104 })')
+  child.lua('require("agent-review").setup({ stack_sides_when_columns_below = 104 })')
   child.type_keys('\\=')
   eq(stand(), 'stacked')
   never_stacked()
@@ -2865,7 +2865,7 @@ T["the user's window"]['keeps its size when the sides are stacked and put back']
   child.o.columns = 300
   local now = users_window(command, what)
   for _, least in ipairs({ 1000, 0 }) do
-    child.lua('require("agent-review").setup({ stack_sides_below = ... })', { least })
+    child.lua('require("agent-review").setup({ stack_sides_when_columns_below = ... })', { least })
     child.type_keys('\\=')
     eq({ boxes().old.col == boxes().new.col, now() }, { least == 1000, { size, false, false } })
   end
@@ -2873,7 +2873,7 @@ end
 
 T["the user's window"]['keeps its size when a side is hidden and shown again'] = function(command, what, size)
   opened_wide(FOUR, FOUR_AFTER)
-  child.lua('require("agent-review").setup({ stack_sides_below = 1000 })')
+  child.lua('require("agent-review").setup({ stack_sides_when_columns_below = 1000 })')
   child.type_keys('\\=')
   local now = users_window(command, what)
   for _, keys in ipairs({ '\\]', '\\]', '\\]', '\\[' }) do
@@ -3050,7 +3050,7 @@ T['hide_files_panel']['puts the cursor back in the side it came from, where the 
 end
 
 T['hide_files_panel']['does not show the panel for a file shown alone'] = MiniTest.new_set({
-  parametrize = { { 60, {} }, { 100, { stack_sides_below = 0 } } },
+  parametrize = { { 60, {} }, { 100, { stack_sides_when_columns_below = 0 } } },
 })
 T['hide_files_panel']['does not show the panel for a file shown alone']['at'] = function(columns, more)
   opened_hiding(columns, FOUR, FOUR_AFTER, more)
@@ -3380,7 +3380,7 @@ end
 T['the panel key']['a panel it showed stays when the sides go beside each other for want of rows'] = function()
   opened_hiding(60)
   eq(panel_key(), { true, 'panel' })
-  child.lua('require("agent-review").setup({ stack_sides_below = 0 })')
+  child.lua('require("agent-review").setup({ stack_sides_when_columns_below = 0 })')
   child.o.lines = 30
   eq({ stand(), panel_there() }, { 'beside', true })
 end

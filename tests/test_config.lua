@@ -237,16 +237,16 @@ T['panel_width is a whole number of 10 or more'] = function()
   end
 end
 
-T['stack_sides_below is a whole number of 0 or more'] = function()
-  eq(setup('{ stack_sides_below = 1 }'), {})
-  eq({ setup('{}'), get('stack_sides_below') }, { {}, 80 })
+T['stack_sides_when_columns_below is a whole number of 0 or more'] = function()
+  eq(setup('{ stack_sides_when_columns_below = 1 }'), {})
+  eq({ setup('{}'), get('stack_sides_when_columns_below') }, { {}, 80 })
   for _, value in ipairs({ 0, 1, 120 }) do
-    eq({ setup('{ stack_sides_below = ' .. value .. ' }'), get('stack_sides_below') }, { {}, value })
+    eq({ setup('{ stack_sides_when_columns_below = ' .. value .. ' }'), get('stack_sides_when_columns_below') }, { {}, value })
   end
   for _, value in ipairs({ '-1', '1.5', '"80"', 'false', '1/0', '0/0' }) do
-    eq({ value, setup('{ stack_sides_below = ' .. value .. ' }') },
-      { value, { 'agent-review: stack_sides_below must be a whole number of 0 or more' } })
-    eq(get('stack_sides_below'), 80)
+    eq({ value, setup('{ stack_sides_when_columns_below = ' .. value .. ' }') },
+      { value, { 'agent-review: stack_sides_when_columns_below must be a whole number of 0 or more' } })
+    eq(get('stack_sides_when_columns_below'), 80)
   end
 end
 
