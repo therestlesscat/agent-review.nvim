@@ -454,12 +454,47 @@ A proposed item says how it passed each.
   the other side, as the panel has it. Without `winfixwidth` on the panel,
   closing the new side with the panel on the right gave the panel both
   (0.10.0 and 0.12.5, #38).
-- **Since #38 a side can be hidden.** `wins()` finds the side windows
-  through the review in `tests/test_layout.lua`, `test_comments.lua` and
-  `test_watch.lua`, but by their place in the tab in `test_closing.lua`,
-  `test_drafts.lua`, `test_keys.lua`, `test_loop.lua`, `test_marks.lua`,
-  `test_saving.lua`, `test_thread.lua` and `tests/e2e/test_e2e.lua`: there,
-  a case that shows an added or a deleted file reads the wrong windows.
+- **In a test Neovim under 194 columns a review's sides are stacked, and
+  under 73 its file panel is hidden** (the defaults, since #7). A case that
+  looks at the sides beside each other sets 200 columns or more, or
+  `stack_sides_when_columns_below = 0`; one that needs the panel in a
+  narrower one sets `hide_files_panel = { enabled = false }`.
+- **Since #38 a side can be hidden, and since #7 the file panel.**
+  `review.panel_win` is then a closed window, and `review.panel_hidden` is
+  set. `wins()` finds the windows through the review in
+  `tests/test_layout.lua`, with nil for a hidden one, and the sides so in
+  `test_comments.lua` and `test_watch.lua`, but by their place in the tab in
+  `test_closing.lua`, `test_drafts.lua`, `test_keys.lua`, `test_loop.lua`,
+  `test_marks.lua`, `test_saving.lua`, `test_thread.lua` and
+  `tests/e2e/test_e2e.lua`: there, a case that shows an added or a deleted
+  file, or hides the panel, reads the wrong windows.
+- **A window is moved with `nvim_win_set_config(win, { split = …, win = … })`,
+  not `win_splitmove()`,** which ends a Visual selection and parts text being
+  typed into two undos (0.10.0 to 0.12.7). Until 0.12, a split or a move that
+  Neovim refuses for want of room leaves an empty row behind, so one that
+  cannot fit is not tried (`move_side` in `ui/layout.lua`), and a float over
+  the window stays where that was until its configuration is set again after
+  the resize (`replace_floats`) (#7, 2026-12-17).
+- **What opens, closes or moves a window in the review's tab runs in
+  `keeping_sizes` (`ui/layout.lua`).** With `'equalalways'` Neovim evens out
+  the tab's other windows otherwise: a user's window 10 rows high had 18
+  after a side was hidden. The side a window is split off must have its
+  columns first, or a window of the user's gives them (0.10.0, #7).
+- **Neovim gives a tab its new size once the tab is entered, and fires no
+  `VimResized` then:** what follows the size also watches `TabEnter`. Within
+  `VimResized`, as in any autocommand that is not nested,
+  `nvim_set_current_win` fires no `WinEnter`, so the code calls `sync_keys`
+  itself, or the side has no review keys (#7).
+- **mini.test's `child.wo[win]` and `child.bo[buf]` read an option named by
+  the number, so `child.wo[win].wrap` is always nil** and a case that
+  compares two of them cannot fail. Use `child.lua`, or
+  `child.api.nvim_get_option_value` (#7).
+- **A probe run with `nvim -l` that sets `'columns'` and redraws several
+  windows ends 0.11.2 and later with a core dump, whatever it tests.** It
+  drives a child started with `--headless --embed` over RPC instead, with
+  `VIMRUNTIME` and `NVIM` taken off the child's environment: the parent's
+  `VIMRUNTIME` gives an older Neovim the newer one's files, and the review
+  does not open (#7, 2026-12-17).
 - **Leave nothing running.** Kill any server, watcher, headless Neovim or
   background job you start, in the turn you use it.
 
