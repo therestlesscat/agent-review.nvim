@@ -44,6 +44,7 @@ local ICONS = vim.api.nvim_create_namespace('agent_review_panel_icons')
 --   closed             the folders of the panel that are closed, by
 --                      panel.folder_key, each as { section, folder }; kept
 --                      while the tab is open
+--   laid               Neovim's columns when its windows were last laid out
 --   bufs, olds         its other buffers by name, and the old sides read
 --   threads            its comments as threads (threads.build), read again
 --                      after each write of comments.json
@@ -699,6 +700,9 @@ local write_comment, show_thread
 -- Shows the keys of the panel and of the sides over the current window; below.
 local show_help
 
+-- Gives the review's windows their widths; below.
+local lay_out
+
 -- What the keys of the diff windows do, in the review of the current tab.
 local DIFF_ACTIONS = {
   change = function() write_comment('change') end,
@@ -737,6 +741,10 @@ local DIFF_ACTIONS = {
       if vim.api.nvim_win_is_valid(win) and vim.wo[win].diff then vim.wo[win][0].wrap = review.wrap end
     end
     level(review)
+  end,
+  layout = function()
+    local review = M.current()
+    if review then lay_out(review) end
   end,
   help = function()
     local review = M.current()
@@ -791,6 +799,7 @@ local ACTIONS = {
   close = function(review) M.close(review) end,
   send = function(review) M.send(review) end,
   finish = function(review) M.finish(review) end,
+  layout = function(review) lay_out(review) end,
   help = function(review) show_help(review) end,
 }
 
@@ -977,6 +986,26 @@ local function unhide(review, buf)
   review[side .. '_win'] = win
   review.hidden = nil
   scope(review)
+end
+
+-- Lays the windows of `review` out for the width there is now: the panel
+-- `panel_width` wide, and the two sides equal. Only these windows are sized.
+-- Not while another tab is the current one, or the command-line window is
+-- open: what watches for a resize tries again after it.
+function lay_out(review)
+  if vim.api.nvim_get_current_tabpage() ~= review.tab or vim.fn.getcmdwintype() ~= '' then return end
+  local wins = side_wins(review)
+  -- A side that was closed: the review is closing.
+  if #wins < (review.hidden and 1 or 2) or not vim.api.nvim_win_is_valid(review.panel_win) then return end
+  review.laid = vim.o.columns
+  vim.api.nvim_win_set_width(review.panel_win, config.get('panel_width'))
+  if #wins < 2 then return end
+  local both = vim.api.nvim_win_get_width(wins[1]) + vim.api.nvim_win_get_width(wins[2])
+  -- One below the other, as after <C-w>J: there is nothing to share.
+  if both >= vim.o.columns then return end
+  -- Each by itself: a window of the user's may stand between them.
+  vim.api.nvim_win_set_width(wins[1], math.ceil(both / 2))
+  vim.api.nvim_win_set_width(wins[2], math.floor(both / 2))
 end
 
 -- Turns diff mode off when one of the sides is another file, and on again
@@ -2392,6 +2421,14 @@ local function watch_windows(review)
     local win = vim.api.nvim_get_current_win()
     if win == review.old_win or win == review.new_win or vim.v.option_type == 'global' then level_soon(review) end
   end })
+  -- Only when the width changed: a change of height keeps the widths set by
+  -- hand. Neovim gives a tab its new width once it is the current one, and
+  -- changes no window while the command-line window is open.
+  local function resized()
+    if review.laid ~= vim.o.columns then lay_out(review) end
+  end
+  vim.api.nvim_create_autocmd({ 'VimResized', 'TabEnter' }, { group = review.group, callback = resized })
+  vim.api.nvim_create_autocmd('CmdwinLeave', { group = review.group, callback = function() vim.schedule(resized) end })
   vim.api.nvim_create_autocmd('BufEnter', { group = review.group, callback = function()
     tidy('BufEnter')
     check_sides(review)
@@ -2439,8 +2476,7 @@ local function make_tab(review, place)
     vim.wo[win].winhighlight = ''
   end
   put_panel(review)
-  vim.api.nvim_win_set_width(review.panel_win, config.get('panel_width'))
-  vim.cmd('wincmd =')
+  lay_out(review)
   return empty
 end
 

@@ -1747,7 +1747,7 @@ T['refresh puts a panel back that was wiped out of its window by hand'] = functi
   child.cmd('enew | bwipeout #')
   child.cmd('AgentReview refresh')
   eq({ panel(), notes() }, { lines, {} })
-  eq(child.lua('return #require("agent_review.ui.layout").current().keys'), 8)
+  eq(child.lua('return #require("agent_review.ui.layout").current().keys'), 9)
   press('b.lua', '<CR>')
   eq(where(), 'new')
 end
@@ -1766,7 +1766,7 @@ T['a key that cannot be mapped is left out, and the others work'] = function()
   -- The review knows which are mapped.
   eq(child.lua([[
     return vim.tbl_map(function(key) return key.lhs end, require('agent_review.ui.layout').current().keys)
-  ]]), { '<CR>', 'U', '<Tab>', '<S-Tab>', 'S', 'F', 'q', '?' })
+  ]]), { '<CR>', 'U', '<Tab>', '<S-Tab>', 'S', 'F', '=', 'q', '?' })
 end
 
 T['only keys whose action is built are mapped'] = function()
@@ -1778,7 +1778,7 @@ T['only keys whose action is built are mapped'] = function()
     end
     table.sort(out)
     return out
-  ]]), { '<CR>', '<S-Tab>', '<Tab>', '?', 'F', 'R', 'S', 'q' })
+  ]]), { '<CR>', '<S-Tab>', '<Tab>', '=', '?', 'F', 'R', 'S', 'q' })
   -- The start of another mapping does not hold one back.
   child.cmd('nnoremap qq x')
   eq(child.lua([[return vim.api.nvim_win_call(wins().panel, function()
@@ -2461,6 +2461,151 @@ T['a comment window over the new side moves onto the old side when the file is d
     local c = vim.api.nvim_win_get_config(float)
     return { c.relative, c.win == wins().old, require('agent_review.ui.layout').current().hidden, vim.fn.mode() }
   ]]), { 'win', true, 'new', 'i' })
+end
+
+-- The windows laid out again (#7), in a Neovim wide enough for the two sides
+-- beside each other.
+
+-- A review opened at 240 columns and 40 rows: each side is 103 wide.
+local function opened_wide(before, after)
+  child.o.columns, child.o.lines = 240, 40
+  local top, id = opened(before or TWO, after or TWO_AFTER)
+  eq(widths(), { 32, 103, 103 })
+  return top, id
+end
+
+-- Sets the widths of the panel and the old side, as by hand.
+local function by_hand()
+  child.lua('vim.api.nvim_win_set_width(wins().panel, 50) vim.api.nvim_win_set_width(wins().old, 60)')
+  eq(widths()[1] == 50 and widths()[2] == 60, true)
+end
+
+-- Opens a window 10 rows high below the review's, and returns it; the cursor
+-- goes back to the new side.
+local function other_window()
+  child.cmd('botright 10new')
+  local win = child.api.nvim_get_current_win()
+  go('new')
+  return win
+end
+
+T['a resize gives the panel its width and makes the sides equal'] = function()
+  opened_wide()
+  child.o.columns = 194
+  eq(widths(), { 32, 80, 80 })
+  child.o.columns = 60
+  child.o.columns = 240
+  eq({ widths(), notes(), child.v.errmsg }, { { 32, 103, 103 }, {}, '' })
+end
+
+T['a resize while another tab is open is made up for on the way back'] = function()
+  opened_wide()
+  child.cmd('tabnew')
+  child.o.columns = 200
+  child.cmd('tabprevious')
+  eq(widths(), { 32, 83, 83 })
+end
+
+T['the layout key lays the windows out again, from a side and from the panel'] = function()
+  opened_wide()
+  local win = other_window()
+  by_hand()
+  child.type_keys('\\=')
+  -- Without the key, Neovim waits for a motion here.
+  eq(child.api.nvim_get_mode(), { mode = 'n', blocking = false })
+  -- The window below keeps its height.
+  eq({ widths(), where(), child.api.nvim_win_get_height(win) }, { { 32, 103, 103 }, 'new', 10 })
+  by_hand()
+  go('panel')
+  -- The current window is kept this wide.
+  child.o.winwidth = 40
+  child.type_keys('=')
+  eq(child.api.nvim_get_mode(), { mode = 'n', blocking = false })
+  eq({ widths(), where() }, { { 32, 103, 103 }, 'panel' })
+end
+
+T['a resize with the panel on the right keeps it there, and makes the sides equal'] = function()
+  child.lua('require("agent-review").setup({ panel_side = "right" })')
+  notes()
+  local top, id = opened_wide()
+  child.o.columns = 200
+  local p = placed(dir_of(top, id))
+  eq({ p.old.col < p.new.col, p.new.col < p.panel.col, widths() }, { true, true, { 32, 83, 83 } })
+end
+
+T['a resize while the command-line window is open is made up for once it closes'] = function()
+  opened_wide()
+  child.type_keys('q:')
+  eq(child.fn.getcmdwintype(), ':')
+  child.o.columns = 200
+  eq(child.v.errmsg, '')
+  child.cmd('quit')
+  child.lua('vim.wait(20)')
+  eq({ child.fn.getcmdwintype(), widths(), child.v.errmsg }, { '', { 32, 83, 83 }, '' })
+end
+
+T['a file shown alone takes the width after a resize, and the next one has equal sides'] = function()
+  opened_wide(FOUR, FOUR_AFTER)
+  child.type_keys('\\]')
+  child.lua('vim.api.nvim_win_set_width(wins().panel, 70)')
+  child.o.columns = 200
+  eq({ hidden(), widths(), child.v.errmsg }, { 'old', { 32, vim.NIL, 167 }, '' })
+  for _ = 1, 2 do child.type_keys('\\]') end
+  eq({ hidden(), widths() }, { false, { 32, 83, 83 } })
+end
+
+T['guard: a change of height alone keeps the widths set by hand'] = function()
+  opened_wide()
+  by_hand()
+  local before = widths()
+  child.o.lines = 30
+  eq(widths(), before)
+end
+
+T['a window split off a side stays as it was between the two, and they are made equal'] = function()
+  opened_wide()
+  -- Left of the new side, as 'nosplitright' has it.
+  child.cmd('vsplit')
+  local win = child.api.nvim_get_current_win()
+  go('new')
+  by_hand()
+  local between = child.api.nvim_win_get_width(win)
+  child.type_keys('\\=')
+  local w = widths()
+  eq({ w[1], math.abs(w[2] - w[3]) <= 1, child.api.nvim_win_get_width(win) }, { 32, true, between })
+end
+
+T['guard: the panel keeps its width when the new side was moved below by hand'] = function()
+  opened_wide()
+  child.cmd('wincmd J')
+  child.o.columns = 200
+  eq(widths(), { 32, 167, 200 })
+end
+
+T['guard: a resize while the close question waits, the panel closed, gives no error'] = function()
+  opened_wide()
+  child.lua([[
+    local before = vim.fn.confirm
+    vim.fn.confirm = function(msg, ...)
+      if type(msg) == 'string' and msg:find('is not finished', 1, true) then
+        _G.asked = true
+        vim.o.columns = 200
+        return 3
+      end
+      return before(msg, ...)
+    end
+  ]])
+  go('panel')
+  child.cmd('quit')
+  eq(child.lua('return vim.wait(1000, function() return _G.asked and require("agent_review.ui.layout").current() ~= nil end)'), true)
+  eq({ widths(), child.v.errmsg }, { { 32, 83, 83 }, '' })
+end
+
+T['guard: another window in the tab keeps its height over a resize'] = function()
+  opened_wide()
+  local win = other_window()
+  child.o.columns = 200
+  eq(child.api.nvim_win_get_height(win), 10)
 end
 
 return T

@@ -164,6 +164,8 @@ Neovim plugin, the tool or the skill raises the last number of its version
    one you come back to is where you left it. A file that is on one side
    only, such as an added or a deleted file, shows that side alone, the
    whole width, and its bar says why: `new · working tree · added`.
+   `<localleader>=` makes the two sides equally wide again, as a change of
+   Neovim's width does by itself.
 
    The file panel holds, from the top:
    - What is reviewed and how many files: "Working tree · 3 files",
@@ -364,6 +366,7 @@ shows it.
                                              comment
     keys.diff.wrap           <localleader>w  Turn line wrapping on or off
                                              in both sides
+    keys.diff.layout         <localleader>=  Lay the windows out again
     keys.diff.help           ?               Show these keys (and Visual)
 
 A count before next or previous file moves that many files, in the sides
@@ -383,6 +386,13 @@ deleted line, until the next line is at the top, and while a line is typed
 in Insert mode, until <Esc>. Each file leaves the review with the 'wrap' it
 had, unless 'diffopt' holds `followwrap` (|agent-review.wrap|).
 
+When Neovim's width changes, the review's windows are laid out again: the
+file panel |agent-review.panel_width| columns wide, and the two sides
+equally wide. Widths set by hand last until then; a change of height alone
+keeps them. The layout key does the same at any time, such as after widths
+were changed by hand, or another window was opened or closed in the review's
+tab. Only the review's own windows are sized.
+
 The file panel (`panel`):
 
     keys.panel.open          <CR>            Open a file, or toggle a folder
@@ -391,6 +401,7 @@ The file panel (`panel`):
     keys.panel.prev_file     <S-Tab>         Previous file
     keys.panel.send          S               Send all drafts
     keys.panel.finish        F               Finish the review
+    keys.panel.layout        =               Lay the windows out again
     keys.panel.close         q               Close the review tab
     keys.panel.help          ?               Show these keys
 
@@ -434,8 +445,9 @@ keys                                                       *agent-review.keys*
 
 panel_width                                         *agent-review.panel_width*
     The width of the file panel, in columns. A whole number of 10 or more;
-    default 32. Read when a review's tab is made: a tab already open keeps
-    its width.
+    default 32. Read each time the windows are laid out: when a review's tab
+    is made, when Neovim's width changes, and by the layout key
+    (|agent-review-keys|).
 
 panel_side                                           *agent-review.panel_side*
     Which side of the review's tab the file panel is on: `'left'`, before

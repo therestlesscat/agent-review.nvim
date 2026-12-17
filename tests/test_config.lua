@@ -44,7 +44,7 @@ local DIFF = {
   change = { ',c nx' }, question = { ',q nx' }, thread = { ',t n' }, next_comment = { ',n n' },
   prev_comment = { ',p n' }, next_file = { ',] n', '<Tab> n' }, prev_file = { ',[ n', '<S-Tab> n' }, send = { ',s n' },
   finish = { ',f n', ',fd n' }, finish_commit = { ',fc n' }, finish_now = { ',ff n' }, wrap = { ',w n' },
-  help = { '? nx' },
+  layout = { ',= n' }, help = { '? nx' },
 }
 local INPUT = { save = { '<C-S> ni' }, toggle_kind = { '<Tab> n' }, cancel = { 'q n' } }
 
@@ -60,7 +60,7 @@ T['without setup the defaults apply'] = function()
   eq(keys('diff'), DIFF)
   eq(keys('panel'), {
     open = { '<CR> n' }, refresh = { 'R n' }, next_file = { '<Tab> n' }, prev_file = { '<S-Tab> n' }, send = { 'S n' },
-    finish = { 'F n' }, close = { 'q n' }, help = { '? n' },
+    finish = { 'F n' }, layout = { '= n' }, close = { 'q n' }, help = { '? n' },
   })
   eq(keys('input'), INPUT)
   eq(keys('thread'), { reply = { 'r n' }, edit = { 'e n' }, delete = { 'd n' }, close = { 'q n' } })

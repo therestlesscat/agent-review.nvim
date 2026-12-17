@@ -214,6 +214,7 @@ next or previous file.
 | `keys.diff.finish_commit` | `<localleader>fc` | Finish at once, with the final comment "commit" |
 | `keys.diff.finish_now` | `<localleader>ff` | Finish at once, with no final comment |
 | `keys.diff.wrap` | `<localleader>w` | Turn line wrapping on or off in both sides |
+| `keys.diff.layout` | `<localleader>=` | Lay the windows out again |
 | `keys.diff.help` | `?` | Show these keys (Normal and Visual mode) |
 
 A count before next or previous file moves that many files, in the sides
@@ -225,6 +226,11 @@ shows the keys instead of searching backward; to keep the search, give
 the help another key (`keys.diff.help = '<localleader>?'`) or none
 (`false`).
 
+When Neovim's width changes, the review's windows are laid out again: the
+file panel at `panel_width`, and the two sides equally wide. The layout key
+does the same after widths were changed by hand, or another window was opened
+or closed in the review's tab.
+
 The file panel (`panel`):
 
 | Setting | Default | What it does |
@@ -235,6 +241,7 @@ The file panel (`panel`):
 | `keys.panel.prev_file` | `<S-Tab>` | Previous file |
 | `keys.panel.send` | `S` | Send all drafts |
 | `keys.panel.finish` | `F` | Finish the review |
+| `keys.panel.layout` | `=` | Lay the windows out again |
 | `keys.panel.close` | `q` | Close the review tab |
 | `keys.panel.help` | `?` | Show these keys |
 
@@ -262,7 +269,8 @@ what it does, to copy and edit:
 ```lua
 require('agent-review').setup({
   -- The width of the file panel, in columns: a whole number of 10 or more.
-  -- Read when a review's tab is made: a tab already open keeps its width.
+  -- Read each time the windows are laid out: when a review's tab is made,
+  -- when Neovim's width changes, and by the layout key.
   panel_width = 32,
   -- Which side of the review's tab the file panel is on: 'left' or 'right'.
   -- Read when a review's tab is made: a tab already open keeps its layout.
@@ -323,6 +331,7 @@ require('agent-review').setup({
       finish_commit = '<localleader>fc', -- Finish at once, with the final comment "commit"
       finish_now = '<localleader>ff', -- Finish at once, with no final comment
       wrap = '<localleader>w', -- Turn line wrapping on or off in both sides
+      layout = '<localleader>=', -- Lay the windows out again
       help = '?', -- Show these keys (Normal and Visual mode)
     },
     -- The file panel.
@@ -333,6 +342,7 @@ require('agent-review').setup({
       prev_file = '<S-Tab>', -- Previous file
       send = 'S', -- Send all drafts
       finish = 'F', -- Finish the review
+      layout = '=', -- Lay the windows out again
       close = 'q', -- Close the review tab
       help = '?', -- Show these keys
     },
@@ -388,7 +398,8 @@ opens, unless it is set already: set your own with `:highlight` or
    selected file, in Neovim's diff mode. A file opens at its first change; one
    you come back to is where you left it. An added or a deleted file shows its
    one side alone, the whole width, and its bar says why. `<localleader>w`
-   wraps long lines in both sides, or stops.
+   wraps long lines in both sides, or stops. `<localleader>=` makes the sides
+   equally wide again, as a change of Neovim's width does by itself.
 4. Put the cursor on a line, or select several, and press
    `<localleader>c` for a change request or `<localleader>q` for a question.
    Write the comment and save it with `<C-s>`: it is a draft.

@@ -2,6 +2,14 @@
 
 Every version of agent-review, newest first. A release is tagged on `main`, the default branch (`v0.1.42`). Between releases, `rc` holds development builds: each change to the Neovim plugin, the `agent-review` tool or the skill raises the last number of the version there (`0.1.43`, `0.1.44`, ...), so that the copies in Neovim, Claude Code, Codex and OpenCode, each updated on its own, can be told apart, and a release takes the version `rc` has then. The last number counts builds: before 0.1.42, development builds were 0.1.0-dev.1 to 0.1.0-dev.41. A change that only touches tests or documentation keeps its version and is not listed here.
 
+## 0.2 - Reviews that follow Neovim's width
+
+*17 December 2026*
+
+A review's windows are laid out again when Neovim gets wider or narrower.
+
+- **0.2.51** - When Neovim's width changes, a review's file panel gets its width, `panel_width`, again, and the old and new side are made equally wide, also when the change came while another tab was open. `<localleader>=` in either side, and `=` in the file panel, do the same at any time. `panel_width` is read each time, so a new value shows in a review that is open. Before, the new side took the whole change: going from 240 columns to 60 and back left the sides 25 and 181 columns wide (#7).
+
 ## 0.1 - The first version
 
 *27 November - 16 December 2026*
