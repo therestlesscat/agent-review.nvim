@@ -1756,7 +1756,7 @@ T['refresh puts a panel back that was wiped out of its window by hand'] = functi
   child.cmd('enew | bwipeout #')
   child.cmd('AgentReview refresh')
   eq({ panel(), notes() }, { lines, {} })
-  eq(child.lua('return #require("agent_review.ui.layout").current().keys'), 9)
+  eq(child.lua('return #require("agent_review.ui.layout").current().keys'), 10)
   press('b.lua', '<CR>')
   eq(where(), 'new')
 end
@@ -1775,7 +1775,7 @@ T['a key that cannot be mapped is left out, and the others work'] = function()
   -- The review knows which are mapped.
   eq(child.lua([[
     return vim.tbl_map(function(key) return key.lhs end, require('agent_review.ui.layout').current().keys)
-  ]]), { '<CR>', 'U', '<Tab>', '<S-Tab>', 'S', 'F', '=', 'q', '?' })
+  ]]), { '<CR>', 'U', '<Tab>', '<S-Tab>', 'S', 'F', '=', '\\e', 'q', '?' })
 end
 
 T['only keys whose action is built are mapped'] = function()
@@ -1787,7 +1787,7 @@ T['only keys whose action is built are mapped'] = function()
     end
     table.sort(out)
     return out
-  ]]), { '<CR>', '<S-Tab>', '<Tab>', '=', '?', 'F', 'R', 'S', 'q' })
+  ]]), { '<CR>', '<S-Tab>', '<Tab>', '=', '?', 'F', 'R', 'S', '\\e', 'q' })
   -- The start of another mapping does not hold one back.
   child.cmd('nnoremap qq x')
   eq(child.lua([[return vim.api.nvim_win_call(wins().panel, function()
@@ -3288,6 +3288,172 @@ T['hide_files_panel']['guard: off, the panel stays at any width'] = function()
   child.o.columns, child.o.lines = 60, 40
   opened(TWO, TWO_AFTER)
   eq(widths()[1], 32)
+end
+
+-- The key that shows and hides the file panel, whatever room there is (#7).
+T['the panel key'] = MiniTest.new_set()
+
+-- Presses the key; returns whether the panel is there, and the window the
+-- cursor is in. Without the key, Neovim would wait for more.
+local function panel_key()
+  child.type_keys('\\e')
+  eq(child.api.nvim_get_mode(), { mode = 'n', blocking = false })
+  return { panel_there(), where() }
+end
+local HIDING = { parametrize = { { true }, { false } } }
+local function set_hiding(on)
+  child.lua('require("agent-review").setup({ hide_files_panel = { enabled = ... } })', { on })
+end
+
+T['the panel key']['hides the panel, and shows it with the cursor on the open file'] = MiniTest.new_set(HIDING)
+T['the panel key']['hides the panel, and shows it with the cursor on the open file']['hiding by itself'] = function(on)
+  set_hiding(on)
+  opened_wide(FOUR, FOUR_AFTER)
+  eq({ panel_key(), stand(), widths() }, { { false, 'new' }, 'beside', { vim.NIL, 120, 119 } })
+  child.type_keys('\\]', '\\]', '\\]')
+  eq({ panel_key(), stand(), widths() }, { { true, 'panel' }, 'beside', { 32, 103, 103 } })
+  eq(child.api.nvim_get_current_line(), 'M d.lua')
+  -- From the panel, back to the side it was entered from.
+  go('old')
+  go('panel')
+  eq({ panel_key(), tabs(), notes(), child.v.errmsg }, { { false, 'old' }, 2, {}, '' })
+end
+
+T['the panel key']['what it hid stays hidden until it is pressed again'] = MiniTest.new_set(HIDING)
+T['the panel key']['what it hid stays hidden until it is pressed again']['hiding by itself'] = function(on)
+  set_hiding(on)
+  local top = opened_wide(FOUR, FOUR_AFTER)
+  eq(panel_key(), { false, 'new' })
+  local steps = {
+    { 'narrower', function() child.o.columns = 200 end }, { 'narrow', function() child.o.columns = 60 end },
+    { 'wide', function() child.o.columns = 240 end }, { 'lower', function() child.o.lines = 30 end },
+    { 'layout key', function() child.type_keys('\\=') end }, { 'next file', function() child.type_keys('\\]') end },
+    { 'refresh', function() child.cmd('AgentReview refresh') end },
+    { 'another tab', function() child.cmd('tabnew') child.o.columns = 250 child.cmd('tabprevious') end },
+    { 'no file', function()
+      for path, text in pairs(FOUR) do H.write(top .. '/' .. path, text) end
+      vim.uv.fs_unlink(top .. '/b.lua')
+      child.cmd('AgentReview refresh')
+    end },
+    { 'a file again', function() H.write(top .. '/a.lua', 'other\n') child.cmd('AgentReview refresh') end },
+  }
+  for _, step in ipairs(steps) do
+    step[2]()
+    eq({ step[1], panel_there(), child.v.errmsg }, { step[1], false, '' })
+  end
+  eq(panel_key(), { true, 'panel' })
+  -- The key hides it no more: there is room.
+  child.o.columns = 200
+  eq(panel_there(), true)
+end
+
+T['the panel key']['a panel hidden for want of room comes back by itself, one the key hid does not'] = function()
+  opened_hiding(60)
+  child.o.columns = 240
+  eq(panel_there(), true)
+  child.o.columns = 60
+  eq({ panel_there(), panel_key(), panel_key() }, { false, { true, 'panel' }, { false, 'new' } })
+  child.o.columns = 240
+  eq(panel_there(), false)
+  eq(panel_key(), { true, 'panel' })
+end
+
+T['the panel key']['a panel it showed is hidden again for want of room, at the next width or by the layout key'] = function()
+  opened_hiding(60)
+  eq({ panel_key(), widths() }, { { true, 'panel' }, { 32, 27, 27 } })
+  -- Not by a change of height, nor by a file picked in it.
+  child.o.lines = 30
+  press('b.lua', '<CR>')
+  eq({ panel_there(), where() }, { true, 'new' })
+  child.o.columns = 59
+  eq({ panel_there(), where() }, { false, 'new' })
+  child.o.columns = 240
+  eq(panel_there(), true)
+  child.o.columns = 60
+  eq(panel_key(), { true, 'panel' })
+  child.type_keys('=')
+  eq({ panel_there(), where() }, { false, 'new' })
+  child.o.columns = 240
+  eq(panel_there(), true)
+end
+
+T['the panel key']['a panel it showed stays when the sides go beside each other for want of rows'] = function()
+  opened_hiding(60)
+  eq(panel_key(), { true, 'panel' })
+  child.lua('require("agent-review").setup({ stack_sides_below = 0 })')
+  child.o.lines = 30
+  eq({ stand(), panel_there() }, { 'beside', true })
+end
+
+T['the panel key']['puts stacked sides beside each other where the panel took the room for it'] = function()
+  opened_hiding(170)
+  eq({ stand(), panel_key(), stand(), panel_key(), stand() },
+    { 'stacked', { false, 'new' }, 'beside', { true, 'panel' }, 'stacked' })
+end
+
+T['the panel key']['works with no file to show'] = function()
+  opened_hiding(240, TWO, { ['a.lua'] = TWO['a.lua'] })
+  eq({ panel()[4], panel_key(), panel_key() }, { 'No changes', { false, 'new' }, { true, 'panel' } })
+end
+
+T['the panel key']['Cancel after a side closed opens the review with the panel still hidden'] = function()
+  child.lua('_G.asked = 0 vim.fn.confirm = function() _G.asked = _G.asked + 1 return _G.asked > 2 and 2 or 3 end')
+  opened_wide()
+  eq(panel_key(), { false, 'new' })
+  child.cmd('quit')
+  eq(child.lua('return vim.wait(1000, function() return _G.asked == 1 and require("agent_review.ui.layout").current() ~= nil end)'), true)
+  child.lua('vim.wait(20)')
+  eq({ stand(), panel_there(), child.lua_get('_G.asked') }, { 'beside', false, 1 })
+  child.o.columns = 200
+  eq({ panel_there(), panel_key() }, { false, { true, 'panel' } })
+end
+
+T['the panel key']['hides the window of the panel with a file of the user in it'] = function()
+  local top = opened_wide()
+  go('panel')
+  child.cmd('edit ' .. top .. '/b.lua')
+  child.api.nvim_buf_set_lines(0, 0, -1, false, { 'not saved' })
+  go('new')
+  eq(panel_key(), { false, 'new' })
+  eq(child.lua('return vim.api.nvim_buf_get_lines(vim.fn.bufnr(...), 0, -1, false)', { top .. '/b.lua' }), { 'not saved' })
+  eq({ panel_key(), panel()[1] }, { { true, 'panel' }, 'Working tree · 2 files' })
+end
+
+T['the panel key']['says so when there is no room, and changes nothing'] = function()
+  opened_hiding(60)
+  local before = { stand(), widths() }
+  child.o.winwidth = 45
+  child.o.winminwidth = 45
+  eq({ panel_key(), notes() }, { { false, 'new' }, { 'agent-review: there is no room for the file panel' } })
+  eq({ stand(), widths() }, before)
+  -- It was not the key that hid it.
+  child.o.winminwidth = 1
+  child.o.columns = 240
+  eq(panel_there(), true)
+  -- One that the key did hide stays hidden.
+  eq(panel_key(), { false, 'new' })
+  child.o.columns = 60
+  child.o.winminwidth = 45
+  eq(panel_key()[1], false)
+  child.o.winminwidth = 1
+  child.o.columns = 240
+  eq(panel_there(), false)
+end
+
+T['the panel key']['a panel hidden for want of room comes back when a change of height makes it'] = function()
+  opened_hiding(240)
+  child.o.lines = 7
+  child.o.columns = 110
+  eq({ stand(), panel_there() }, { 'beside', false })
+  child.o.lines = 40
+  eq({ stand(), panel_there() }, { 'stacked', true })
+end
+
+T['the panel key']['from Insert mode, the panel opens in Normal mode'] = function()
+  opened_hiding(60)
+  child.type_keys('i', '<C-o>\\e')
+  child.lua('vim.wait(20)')
+  eq({ where(), child.fn.mode(1), child.v.errmsg }, { 'panel', 'n', '' })
 end
 
 return T

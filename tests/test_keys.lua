@@ -67,7 +67,7 @@ local function name_in(name)
 end
 
 local DIFF = {
-  'n ,=', 'n ,[', 'n ,]', 'n ,c', 'n ,f', 'n ,fc', 'n ,fd', 'n ,ff', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'n <S-Tab>', 'n <Tab>', 'n ?', 'x ,c', 'x ,q', 'x ?',
+  'n ,=', 'n ,[', 'n ,]', 'n ,c', 'n ,e', 'n ,f', 'n ,fc', 'n ,fd', 'n ,ff', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'n <S-Tab>', 'n <Tab>', 'n ?', 'x ,c', 'x ,q', 'x ?',
 }
 
 T['the keys are in the diff window the cursor is in, and nowhere else'] = function()
@@ -205,7 +205,7 @@ T['a setup while a key is mapped leaves neither key behind'] = function()
   child.cmd('edit')
   eq(mapped('new'), DIFF)
   go('old')
-  eq({ mapped('new'), mapped('old') }, { {}, { 'n ,=', 'n ,c', 'n ,f', 'n ,fc', 'n ,fd', 'n ,ff', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'n ?', 'n Z', 'x ,c', 'x ,q', 'x ?' } })
+  eq({ mapped('new'), mapped('old') }, { {}, { 'n ,=', 'n ,c', 'n ,e', 'n ,f', 'n ,fc', 'n ,fd', 'n ,ff', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'n ?', 'n Z', 'x ,c', 'x ,q', 'x ?' } })
   go('panel')
   eq({ mapped('new'), mapped('old') }, { {}, {} })
 end
@@ -215,13 +215,13 @@ T['a change of the local leader while a key is mapped leaves neither key behind'
   child.g.maplocalleader = ';'
   go('old')
   eq({ mapped('new'), mapped('old') },
-    { {}, { 'n ;=', 'n ;[', 'n ;]', 'n ;c', 'n ;f', 'n ;fc', 'n ;fd', 'n ;ff', 'n ;n', 'n ;p', 'n ;q', 'n ;s', 'n ;t', 'n ;w', 'n <S-Tab>', 'n <Tab>', 'n ?', 'x ;c', 'x ;q', 'x ?' } })
+    { {}, { 'n ;=', 'n ;[', 'n ;]', 'n ;c', 'n ;e', 'n ;f', 'n ;fc', 'n ;fd', 'n ;ff', 'n ;n', 'n ;p', 'n ;q', 'n ;s', 'n ;t', 'n ;w', 'n <S-Tab>', 'n <Tab>', 'n ?', 'x ;c', 'x ;q', 'x ?' } })
 end
 
 T['a list of keys maps each, and a key that cannot be mapped is told of once'] = function()
   setup('{ keys = { diff = { next_file = { "Z", ("x"):rep(80), "Y" } } } }')
   open()
-  eq(mapped('new'), { 'n ,=', 'n ,[', 'n ,c', 'n ,f', 'n ,fc', 'n ,fd', 'n ,ff', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'n <S-Tab>', 'n ?', 'n Y', 'n Z', 'x ,c', 'x ,q', 'x ?' })
+  eq(mapped('new'), { 'n ,=', 'n ,[', 'n ,c', 'n ,e', 'n ,f', 'n ,fc', 'n ,fd', 'n ,ff', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'n <S-Tab>', 'n ?', 'n Y', 'n Z', 'x ,c', 'x ,q', 'x ?' })
   local said = notes()
   eq({ #said, vim.startswith(said[1], 'agent-review: keys.diff.next_file: ') }, { 1, true })
   go('old')
@@ -266,7 +266,7 @@ T['guard: the mapping of the user in another mode stays while the key is mapped'
   child.lua([[vim.keymap.set('x', 'K', 'y', { buffer = true })]])
   setup('{ keys = { diff = { next_file = "K" } } }')
   open()
-  eq(mapped('new'), { 'n ,=', 'n ,[', 'n ,c', 'n ,f', 'n ,fc', 'n ,fd', 'n ,ff', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'n <S-Tab>', 'n ?', 'n K', 'x ,c', 'x ,q', 'x ?', 'x K' })
+  eq(mapped('new'), { 'n ,=', 'n ,[', 'n ,c', 'n ,e', 'n ,f', 'n ,fc', 'n ,fd', 'n ,ff', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'n <S-Tab>', 'n ?', 'n K', 'x ,c', 'x ,q', 'x ?', 'x K' })
   go('panel')
   eq(mapped('new'), { 'x K' })
 end
@@ -289,7 +289,7 @@ T['a file that is wiped out unseen while it has the keys'] = function()
   child.cmd('noautocmd edit other.txt | noautocmd bwipeout! a.txt')
   go('old')
   eq({ mapped('old'), child.v.errmsg, notes() },
-    { { 'n ,=', 'n ,[', 'n ,c', 'n ,f', 'n ,fc', 'n ,fd', 'n ,ff', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'n <S-Tab>', 'n ?', 'n K', 'x ,c', 'x ,q', 'x ?' }, '', {} })
+    { { 'n ,=', 'n ,[', 'n ,c', 'n ,e', 'n ,f', 'n ,fc', 'n ,fd', 'n ,ff', 'n ,n', 'n ,p', 'n ,q', 'n ,s', 'n ,t', 'n ,w', 'n <S-Tab>', 'n ?', 'n K', 'x ,c', 'x ,q', 'x ?' }, '', {} })
 end
 
 T['a mapping of the user in visual mode comes back, and one buffer has the keys'] = function()
@@ -441,6 +441,7 @@ T['? lists the keys that are mapped'] = function()
     '  S        Send all drafts',
     '  F        Finish the review',
     '  =        Lay the windows out again',
+    '  ,e       Show or hide the file panel',
     '  q        Close the review tab',
     '  ?        Show these keys',
     '',
@@ -461,6 +462,7 @@ T['? lists the keys that are mapped'] = function()
     '  ,ff      Finish at once, with no final comment',
     '  ,w       Turn line wrapping on or off in both sides',
     '  ,=       Lay the windows out again',
+    '  ,e       Show or hide the file panel',
     '  ?        Show these keys',
   }, true, false })
 end
@@ -480,6 +482,7 @@ T['? shows the keys as they are, and leaves out an action with none'] = function
     '  S        Send all drafts',
     '  F        Finish the review',
     '  =        Lay the windows out again',
+    '  ,e       Show or hide the file panel',
     '  Q        Close the review tab',
     '  ZZ       Close the review tab',
     '  ?        Show these keys',
@@ -500,6 +503,7 @@ T['? shows the keys as they are, and leaves out an action with none'] = function
     '  ,ff      Finish at once, with no final comment',
     '  ,w       Turn line wrapping on or off in both sides',
     '  ,=       Lay the windows out again',
+    '  ,e       Show or hide the file panel',
     '  ?        Show these keys',
   })
 end
@@ -520,7 +524,7 @@ T['q, ? and leaving close the help window']['with'] = function(keys)
   open()
   go('panel')
   child.type_keys('?')
-  eq(#help()[1], 29)
+  eq(#help()[1], 31)
   child.type_keys(keys)
   child.lua('vim.wait(20)')
   eq({ help(), child.fn.tabpagenr('$'), child.v.errmsg }, { {}, 2, '' })
@@ -535,7 +539,7 @@ T['the help window fits a small screen'] = function()
   child.o.lines = 8
   child.o.columns = 40
   child.type_keys('?')
-  eq({ #help()[1], child.v.errmsg }, { 29, '' })
+  eq({ #help()[1], child.v.errmsg }, { 31, '' })
   eq({ child.api.nvim_win_get_height(0), child.api.nvim_win_get_width(0) }, { 3, 36 })
 end
 
@@ -591,7 +595,7 @@ T['a count moves that many files, past what is not shown, and stops at the end']
 end
 
 -- The help window's lines when opened from a side: as from the panel.
-local SIDE_HELP_LINES = 29
+local SIDE_HELP_LINES = 31
 
 T['? in a side shows the keys over that side, with or without a selection'] = MiniTest.new_set({
   parametrize = { { 'new', '' }, { 'old', '' }, { 'new', 'vjj' }, { 'old', 'vjj' } },

@@ -167,7 +167,9 @@ Neovim plugin, the tool or the skill raises the last number of its version
    In a Neovim too narrow for both sides beside each other, the old one
    stands above the new one (|agent-review.stack_sides_below|).
    `<localleader>=` makes them equal again, as a change of Neovim's width
-   does by itself.
+   does by itself. `<localleader>e` shows or hides the file panel, which is
+   hidden by itself when Neovim is too narrow for it
+   (|agent-review.hide_files_panel.enabled|).
 
    The file panel holds, from the top:
    - What is reviewed and how many files: "Working tree · 3 files",
@@ -369,6 +371,7 @@ shows it.
     keys.diff.wrap           <localleader>w  Turn line wrapping on or off
                                              in both sides
     keys.diff.layout         <localleader>=  Lay the windows out again
+    keys.diff.toggle_panel   <localleader>e  Show or hide the file panel
     keys.diff.help           ?               Show these keys (and Visual)
 
 A count before next or previous file moves that many files, in the sides
@@ -400,6 +403,13 @@ review's own windows are sized. A window
 split off a side can end up beside stacked sides, and they stay stacked then,
 also in a wide Neovim: close it and press the layout key.
 
+The panel key shows or hides the file panel at any width, whatever
+|agent-review.hide_files_panel.enabled| is. Shown, the cursor goes into it, on
+the open file; hidden, the sides take its columns. Hidden with the key, it
+stays hidden until the key is pressed again, also over the layout key and
+when there is room. Shown with the key, it can be hidden again for want of
+room, at the next change of Neovim's width or by the layout key.
+
 The file panel (`panel`):
 
     keys.panel.open          <CR>            Open a file, or toggle a folder
@@ -409,6 +419,7 @@ The file panel (`panel`):
     keys.panel.send          S               Send all drafts
     keys.panel.finish        F               Finish the review
     keys.panel.layout        =               Lay the windows out again
+    keys.panel.toggle_panel  <localleader>e  Show or hide the file panel
     keys.panel.close         q               Close the review tab
     keys.panel.help          ?               Show these keys
 
@@ -480,12 +491,13 @@ hide_files_panel.enabled               *agent-review.hide_files_panel.enabled*
     `false`; default `true`. With `false` it stays at any width. Read each
     time the windows are laid out, as |agent-review.panel_width| is.
 
-    The panel comes back by itself when there is room again. It does not come
-    and go from file to file: a file shown on one side counts as one with two.
-    With no file to show it stays, as it says so, and so does its window with
-    another file in it. Without the panel, the keys of the sides work as ever,
-    the next and previous file keys among them. |:AgentReview-comments| lists
-    every comment with its state; `:AgentReview refresh` and
+    The panel comes back by itself when there is room again, unless the panel
+    key hid it (|agent-review-keys|), which shows it at any time. It does not
+    come and go from file to file: a file shown on one side counts as one with
+    two. With no file to show it stays, as it says so, and so does its window
+    with another file in it. Without the panel, the keys of the sides work as
+    ever, the next and previous file keys among them. |:AgentReview-comments|
+    lists every comment with its state; `:AgentReview refresh` and
     `:AgentReview close` do what `R` and `q` do in the panel. A review that
     opens read-only says so in a message.
 

@@ -36,7 +36,9 @@ local ICONS = vim.api.nvim_create_namespace('agent_review_panel_icons')
 --   panel_win, old_win, new_win
 --   panel_side         the side of the tab the panel is on, as when it was made
 --   panel_hidden       whether the review closed the panel's window, for want
---                      of room
+--                      of room or by its key
+--   panel_off          whether the panel was hidden with its key, and stays so
+--                      until the key is pressed again
 --   old_buf, new_buf   what the two sides show; old_label, new_label their bars
 --   items              the item of each line of the panel: a row, or a folder
 --                      (panel.lines)
@@ -704,8 +706,9 @@ local write_comment, show_thread
 -- Shows the keys of the panel and of the sides over the current window; below.
 local show_help
 
--- Gives the review's windows their widths; below.
-local lay_out
+-- Gives the review's windows their widths, and shows or hides the panel;
+-- below.
+local lay_out, toggle_panel
 
 -- What the keys of the diff windows do, in the review of the current tab.
 local DIFF_ACTIONS = {
@@ -749,6 +752,10 @@ local DIFF_ACTIONS = {
   layout = function()
     local review = M.current()
     if review then lay_out(review) end
+  end,
+  toggle_panel = function()
+    local review = M.current()
+    if review then toggle_panel(review) end
   end,
   help = function()
     local review = M.current()
@@ -804,6 +811,7 @@ local ACTIONS = {
   send = function(review) M.send(review) end,
   finish = function(review) M.finish(review) end,
   layout = function(review) lay_out(review) end,
+  toggle_panel = function(review) toggle_panel(review) end,
   help = function(review) show_help(review) end,
 }
 
@@ -1034,6 +1042,9 @@ end
 -- same one: win_splitmove() would end Visual mode, and part what is being
 -- typed into two undos. Returns whether there was room.
 local function move_side(review, under)
+  -- Until Neovim 0.12, a move it refuses leaves an empty row behind.
+  local _, area = stand(review)
+  if not under and area < 2 * math.max(vim.o.winminwidth, 1) + 1 then return false end
   return (keeping_sizes(review, function()
     vim.api.nvim_win_set_config(review.new_win, { split = under and 'below' or 'right', win = review.old_win })
   end))
@@ -1204,18 +1215,22 @@ end
 
 -- Lays the windows of `review` out for the room there is now: the panel
 -- `panel_width` wide, or hidden, and the two sides equal, the new one to the
--- right of the old one or under it. Only these windows are sized.
-function lay_out(review)
+-- right of the old one or under it. Only these windows are sized. `panel`,
+-- when given, says whether the panel is shown, whatever room it leaves.
+function lay_out(review, panel)
   if not changeable(review) then return end
   review.laid = { vim.o.columns, vim.o.lines }
   local function size_panel()
     if not review.panel_hidden then vim.api.nvim_win_set_width(review.panel_win, config.get('panel_width')) end
   end
-  local fits, was = panel_fits(review), review.panel_hidden
-  if was and fits then
+  local was = review.panel_hidden
+  if panel == nil then
+    -- A file of the user's own in its window keeps it, but for the key.
+    panel = not review.panel_off and (panel_fits(review) or not was and not panel_shown(review))
+  end
+  if was and panel then
     show_panel(review)
-  elseif not was and not fits and panel_shown(review) then
-    -- Not with a file of the user's own in its window.
+  elseif not was and not panel then
     hide_panel(review)
   end
   size_panel()
@@ -1236,6 +1251,21 @@ function lay_out(review)
   end
 end
 
+-- Shows the panel, with the cursor in it, or hides it, whatever room there is.
+-- Hidden so, it stays hidden; shown so, it may be hidden for want of room at
+-- the next layout.
+function toggle_panel(review)
+  if not changeable(review) then return end
+  local show = review.panel_hidden == true
+  lay_out(review, show)
+  if show and review.panel_hidden then return say('there is no room for the file panel') end
+  review.panel_off = not show or nil
+  if not show then return end
+  -- From Insert mode by <C-o>, Neovim would go back to it in the panel.
+  vim.cmd.stopinsert()
+  vim.api.nvim_set_current_win(review.panel_win)
+end
+
 -- Lays the windows of `review` out if Neovim's size changed since the last
 -- time. A change of height alone keeps the widths set by hand: it matters
 -- only to sides that are stacked, or now have the rows for it.
@@ -1250,7 +1280,10 @@ local function resized(review)
     return
   end
   local how, area, rows = stand(review)
-  if stacks(area, rows) ~= (how == 'stacked') then return lay_out(review) end
+  if stacks(area, rows) ~= (how == 'stacked') then
+    -- The panel stays when it is there.
+    return lay_out(review, not review.panel_hidden or nil)
+  end
   if how == 'stacked' then even(review) end
 end
 
@@ -2201,7 +2234,7 @@ end
 local function reopen(review)
   local place, path = review.place, review.row and review.row.path
   local made = shut(review) or review.stand_in
-  local ok, err = M.open(review.top, review.dir, nil, true, nil, { place = place, path = path })
+  local ok, err = M.open(review.top, review.dir, nil, true, nil, { place = place, path = path, panel_off = review.panel_off })
   -- The tab that stood in for the review's, when it was the only one.
   if made and vim.api.nvim_tabpage_is_valid(made) and #vim.api.nvim_list_tabpages() > 1 then
     vim.cmd(('%dtabclose!'):format(vim.api.nvim_tabpage_get_number(made)))
@@ -2735,7 +2768,8 @@ end
 -- review opens in a new tab, `review.notice` holds what version.notice says,
 -- and why the review is read-only when the panel, which says it, is hidden;
 -- unless `quiet` it is shown. `at`, when given, says where the new tab
--- goes in the tab line (`place`) and the file it shows first (`path`).
+-- goes in the tab line (`place`), the file it shows first (`path`), and
+-- whether its panel is hidden as with the key (`panel_off`).
 function M.open(top, dir, force, quiet, wait, at)
   -- Neovim makes no tab and deletes no buffer there.
   if vim.fn.getcmdwintype() ~= '' then return nil, 'close the command-line window first' end
@@ -2785,6 +2819,7 @@ function M.open(top, dir, force, quiet, wait, at)
     wrap = config.get('wrap') or nil,
     -- The padding that keeps wrapped sides level, and the buffers it is in.
     level_ns = vim.api.nvim_create_namespace('agent_review_level:' .. dir), level_bufs = {},
+    panel_off = at and at.panel_off,
   }
   local ok
   ok, err = make_panel(review)

@@ -215,6 +215,7 @@ next or previous file.
 | `keys.diff.finish_now` | `<localleader>ff` | Finish at once, with no final comment |
 | `keys.diff.wrap` | `<localleader>w` | Turn line wrapping on or off in both sides |
 | `keys.diff.layout` | `<localleader>=` | Lay the windows out again |
+| `keys.diff.toggle_panel` | `<localleader>e` | Show or hide the file panel |
 | `keys.diff.help` | `?` | Show these keys (Normal and Visual mode) |
 
 A count before next or previous file moves that many files, in the sides
@@ -240,6 +241,11 @@ previous file keys work without it, as do those of the sides;
 `:AgentReview refresh` and `:AgentReview close` do what `R` and `q` do in the
 panel.
 
+`<localleader>e` shows or hides the file panel at any width. Hidden with the
+key, it stays hidden until the key is pressed again. Shown with it, it can be
+hidden again for want of room when Neovim's width changes, or by the layout
+key.
+
 The file panel (`panel`):
 
 | Setting | Default | What it does |
@@ -251,6 +257,7 @@ The file panel (`panel`):
 | `keys.panel.send` | `S` | Send all drafts |
 | `keys.panel.finish` | `F` | Finish the review |
 | `keys.panel.layout` | `=` | Lay the windows out again |
+| `keys.panel.toggle_panel` | `<localleader>e` | Show or hide the file panel |
 | `keys.panel.close` | `q` | Close the review tab |
 | `keys.panel.help` | `?` | Show these keys |
 
@@ -357,6 +364,7 @@ require('agent-review').setup({
       finish_now = '<localleader>ff', -- Finish at once, with no final comment
       wrap = '<localleader>w', -- Turn line wrapping on or off in both sides
       layout = '<localleader>=', -- Lay the windows out again
+      toggle_panel = '<localleader>e', -- Show or hide the file panel
       help = '?', -- Show these keys (Normal and Visual mode)
     },
     -- The file panel.
@@ -368,6 +376,7 @@ require('agent-review').setup({
       send = 'S', -- Send all drafts
       finish = 'F', -- Finish the review
       layout = '=', -- Lay the windows out again
+      toggle_panel = '<localleader>e', -- Show or hide the file panel
       close = 'q', -- Close the review tab
       help = '?', -- Show these keys
     },
@@ -426,7 +435,8 @@ opens, unless it is set already: set your own with `:highlight` or
    wraps long lines in both sides, or stops. In a Neovim too narrow for both
    sides beside each other, the old one stands above the new one.
    `<localleader>=` makes them equal again, as a change of Neovim's width
-   does by itself.
+   does by itself. `<localleader>e` shows or hides the file panel, which is
+   hidden by itself when Neovim is too narrow for it.
 4. Put the cursor on a line, or select several, and press
    `<localleader>c` for a change request or `<localleader>q` for a question.
    Write the comment and save it with `<C-s>`: it is a draft.
