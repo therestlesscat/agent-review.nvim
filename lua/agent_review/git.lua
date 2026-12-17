@@ -47,13 +47,25 @@ local function git_cmd(top, args)
   return vim.list_extend(cmd, args)
 end
 
+-- Why a git command gave nothing, when the user pressed Ctrl-C.
+local STOPPED = 'stopped by Ctrl-C'
+
+-- Waits for `job` and returns its result. `wait`, when given, waits first, as
+-- the spinner of :AgentReview open does: wait(ended) returns once ended() is
+-- true, or returns true when Ctrl-C ended it. The job is then killed, and the
+-- result is nil, also when the job had just ended.
+local function result(job, wait, ended)
+  local stopped = wait and wait(ended)
+  if stopped and not job:is_closing() then job:kill(9) end
+  local res = job:wait()
+  if not stopped then return res end
+end
+
 -- Runs git in `top` with `args`. Returns stdout as bytes, or nil, the
 -- error text and the exit code (-1 when git could not start or was killed).
 -- Output is read as bytes, not text, so file contents keep their line
 -- endings.
--- `wait`, when given, waits first, as the spinner of :AgentReview open does:
--- wait(done) returns once done() is true, or returns true when Ctrl-C ended
--- it. Then the job is waited for as without it.
+-- `wait` is as for result(); when Ctrl-C ended it, the error is STOPPED.
 local function git(top, args, wait)
   local done = false
   local ok, job = pcall(vim.system, git_cmd(top, args), { env = git_env(), clear_env = true },
@@ -63,9 +75,8 @@ local function git(top, args, wait)
     if msg:find('ENOENT', 1, true) then return nil, 'git not found on PATH', -1 end
     return nil, 'could not start git: ' .. msg, -1
   end
-  -- Ctrl-C ends the job, as it does without `wait`.
-  if wait and wait(function() return done end) and not job:is_closing() then job:kill(9) end
-  local res = job:wait()
+  local res = result(job, wait, function() return done end)
+  if not res then return nil, STOPPED, -1 end
   -- vim.system reports a process killed by a signal with code 0.
   if res.signal and res.signal ~= 0 then
     return nil, 'git was killed by signal ' .. res.signal, -1
@@ -154,8 +165,8 @@ end
 -- The id of git's empty tree, the old side of a repository with no commits.
 -- Asked of git so that repositories using SHA-256 work too.
 -- Returns nil and git's message if git fails.
-function M.empty_tree(top)
-  local out, err = git(top, { 'hash-object', '-t', 'tree', '/dev/null' })
+function M.empty_tree(top, wait)
+  local out, err = git(top, { 'hash-object', '-t', 'tree', '/dev/null' }, wait)
   if not out then return nil, err end
   return vim.trim(out)
 end
@@ -227,9 +238,10 @@ end
 
 -- Whether the blob `spec` (such as 'HEAD:a.txt' or ':0:a.txt') looks
 -- binary. git is stopped once the first bytes have arrived, so a large blob
--- is never read whole. A blob that does not exist is not binary.
-local function blob_looks_binary(top, spec)
-  local head, job = '', nil
+-- is never read whole. A blob that does not exist is not binary. Returns nil
+-- and STOPPED when Ctrl-C ended `wait`.
+local function blob_looks_binary(top, spec, wait)
+  local head, done, job = '', false, nil
   local ok
   ok, job = pcall(vim.system, git_cmd(top, { 'cat-file', 'blob', spec }), {
     env = git_env(),
@@ -239,9 +251,9 @@ local function blob_looks_binary(top, spec)
       head = head .. data
       if #head >= FIRST_BYTES then job:kill('sigterm') end
     end,
-  })
+  }, wait and function() done = true end or nil)
   if not ok then return false end
-  job:wait()
+  if not result(job, wait, function() return done end) then return nil, STOPPED end
   return has_nul(head)
 end
 
@@ -259,8 +271,9 @@ end
 -- taken without the clean filters (--no-filters) and without writing the
 -- object (no -w). Through the filters, a file whose line endings the index
 -- keeps as CRLF could hash to an LF old side and hide a real change. A row
--- that cannot be hashed stays: an empty diff is the safe mistake.
-local function drop_unchanged(top, suspects, counts, by_path)
+-- that cannot be hashed stays: an empty diff is the safe mistake. Returns
+-- STOPPED when Ctrl-C ended the hashing, as `wait` tells, else nil.
+local function drop_unchanged(top, suspects, counts, by_path, wait)
   local files = {}
   for _, s in ipairs(suspects) do
     local c = counts[s.row.path]
@@ -277,7 +290,8 @@ local function drop_unchanged(top, suspects, counts, by_path)
     local batch = { unpack(files, first, math.min(first + 199, #files)) }
     local args = { 'hash-object', '--no-filters', '--' }
     for _, s in ipairs(batch) do table.insert(args, s.row.path) end
-    local out = git(top, args)
+    local out, err = git(top, args, wait)
+    if err == STOPPED then return err end
     local ids = out and vim.split(vim.trim(out), '\n', { plain = true }) or {}
     for k, s in ipairs(batch) do
       if ids[k] == s.old_id then by_path[s.row.path] = nil end
@@ -301,7 +315,7 @@ end
 function M.changed_files(top, mode, base, wait)
   local tree, err = base, nil
   if not tree then
-    tree, err = M.empty_tree(top)
+    tree, err = M.empty_tree(top, wait)
     if not tree then return nil, err end
   end
 
@@ -355,13 +369,14 @@ function M.changed_files(top, mode, base, wait)
   local function either_side_binary(row)
     if row.status ~= 'deleted' then
       if mode == 'staged' then
-        if blob_looks_binary(top, ':0:' .. row.path) then return true end
+        local binary, stopped = blob_looks_binary(top, ':0:' .. row.path, wait)
+        if binary or stopped then return binary, stopped end
       elseif looks_binary(top .. '/' .. row.path) then
         return true
       end
     end
-    return row.status ~= 'added' and base ~= nil
-      and blob_looks_binary(top, base .. ':' .. (row.old_path or row.path))
+    if row.status == 'added' or not base then return false end
+    return blob_looks_binary(top, base .. ':' .. (row.old_path or row.path), wait)
   end
 
   -- --numstat -z: "<added>\t<deleted>\t<path>" NUL, and for a rename
@@ -381,11 +396,13 @@ function M.changed_files(top, mode, base, wait)
     if path then counts[path] = { added = added, deleted = deleted } end
   end
 
-  drop_unchanged(top, suspects, counts, by_path)
+  err = drop_unchanged(top, suspects, counts, by_path, wait)
+  if err then return nil, err end
   for path, c in pairs(counts) do
     local row = by_path[path]
     if c.added == '-' and row and not row.note then
-      row.binary = either_side_binary(row)
+      row.binary, err = either_side_binary(row)
+      if err then return nil, err end
     end
   end
 

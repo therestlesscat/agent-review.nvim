@@ -268,7 +268,7 @@ T['Ctrl-C while git lists the files stops the open'] = function()
     local n = child.lua('return _G.notes')
     return #n > 0 and n or nil
   end)
-  eq(said, { 'agent-review: git was killed by signal 9' })
+  eq(said, { 'agent-review: stopped by Ctrl-C' })
   vim.uv.sleep(300)
   eq({ tabs(), is_loading(row()) }, { 1, false })
 end

@@ -38,7 +38,7 @@ T['working tree: a staged change, an unstaged change and an untracked file'] = f
   eq(rows(top, 'worktree', head(top)), { 'A new.txt', 'M staged.txt', 'M unstaged.txt' })
 end
 
-T['a wait given to the listing waits for each of its three commands; after Ctrl-C git is stopped'] = function()
+T['a wait given to the listing waits for each of its three commands'] = function()
   local top = H.repo()
   H.write(top .. '/tracked.txt', 'one\n')
   H.commit_all(top)
@@ -53,9 +53,71 @@ T['a wait given to the listing waits for each of its three commands; after Ctrl-
   eq(G().changed_files(top, 'worktree', base, wait), G().changed_files(top, 'worktree', base))
   -- git diff --raw, git diff --numstat, git ls-files --others.
   eq(calls, 3)
-  -- As after Ctrl-C: the wait returns true at once, while git runs.
-  eq({ G().changed_files(top, 'worktree', base, function() return true end) },
-    { nil, 'git was killed by signal 9' })
+end
+
+T['Ctrl-C stops a git command that still runs'] = function()
+  local top = H.repo()
+  H.write(top .. '/a.txt', 'one\n')
+  H.commit_all(top)
+  local base = head(top)
+  local system, job = vim.system, nil
+  MiniTest.finally(function() vim.system = system end)
+  vim.system = function(_, ...)
+    job = system({ 'sleep', '5' }, ...)
+    return job
+  end
+  -- As after Ctrl-C: the wait returns true at once.
+  eq({ G().changed_files(top, 'worktree', base, function() return true end) }, { nil, 'stopped by Ctrl-C' })
+  eq(job:wait().signal, 9)
+end
+
+-- Each git command of the listing, by a word of its own: in a worktree review
+-- with a changed binary file and a deleted one, a staged review of the same,
+-- and a repository with no commits, which asks for the empty tree.
+T['Ctrl-C as a git command ends'] = MiniTest.new_set({ parametrize = {
+  { 'worktree', '--raw' }, { 'worktree', '--numstat' }, { 'worktree', 'hash-object' },
+  { 'worktree', ':gone.bin' }, { 'worktree', '--others' }, { 'staged', ':0:a.bin' },
+  { 'no commits', '/dev/null' },
+} })
+T['Ctrl-C as a git command ends']['stops the listing there'] = function(how, word)
+  local top = H.repo()
+  local base
+  H.write(top .. '/a.bin', 'a\0b')
+  H.write(top .. '/gone.bin', 'g\0')
+  if how ~= 'no commits' then
+    H.commit_all(top)
+    base = head(top)
+    H.write(top .. '/a.bin', 'a\0c')
+    vim.fn.delete(top .. '/gone.bin')
+  end
+  if how == 'staged' then H.git(top, 'add', '-A') end
+  local system, last = vim.system, nil
+  MiniTest.finally(function() vim.system = system end)
+  vim.system = function(cmd, ...)
+    last = table.concat(cmd, ' ')
+    return system(cmd, ...)
+  end
+  -- git has ended when the wait returns true: there is nothing to stop.
+  local function wait(done)
+    vim.wait(5000, done, 10)
+    return last:find(word, 1, true) ~= nil
+  end
+  eq({ G().changed_files(top, how == 'staged' and how or 'worktree', base, wait) }, { nil, 'stopped by Ctrl-C' })
+  -- No command after it.
+  eq(last:find(word, 1, true) ~= nil, true)
+end
+
+T['guard: a changed binary file that cannot be hashed stays in the listing'] = function()
+  local top = H.repo()
+  H.write(top .. '/a.bin', 'a\0b')
+  H.commit_all(top)
+  H.write(top .. '/a.bin', 'a\0c')
+  local base, system = head(top), vim.system
+  MiniTest.finally(function() vim.system = system end)
+  vim.system = function(cmd, ...)
+    return system(vim.tbl_contains(cmd, 'hash-object') and { 'false' } or cmd, ...)
+  end
+  eq(rows(top, 'worktree', base), { 'M a.bin [binary]' })
 end
 
 T['rows come back sorted by path, tracked and untracked together'] = function()
