@@ -227,9 +227,11 @@ the help another key (`keys.diff.help = '<localleader>?'`) or none
 (`false`).
 
 When Neovim's width changes, the review's windows are laid out again: the
-file panel at `panel_width`, and the two sides equally wide. The layout key
-does the same after widths were changed by hand, or another window was opened
-or closed in the review's tab.
+file panel at `panel_width`, and the two sides equal. With fewer than 80
+columns for either (`stack_sides_below`), the old side stands above the new
+one; with more, they stand beside each other. The layout key does the same
+after widths were changed by hand, or another window was opened or closed in
+the review's tab.
 
 The file panel (`panel`):
 
@@ -275,6 +277,11 @@ require('agent-review').setup({
   -- Which side of the review's tab the file panel is on: 'left' or 'right'.
   -- Read when a review's tab is made: a tab already open keeps its layout.
   panel_side = 'left',
+  -- The columns each side needs to stand beside the other, its line numbers
+  -- and signs included: with fewer, the old side stands above the new one. A
+  -- whole number; 0 never stacks them. With a file panel 32 wide, 80 asks for
+  -- a Neovim 194 columns wide. Read each time the windows are laid out.
+  stack_sides_below = 80,
   -- Whether the file panel shows an icon for each file and folder, when
   -- nvim-web-devicons is installed: true or false. Without nvim-web-devicons
   -- there are none either way, so it need not be set to false. Read each time
@@ -398,8 +405,10 @@ opens, unless it is set already: set your own with `:highlight` or
    selected file, in Neovim's diff mode. A file opens at its first change; one
    you come back to is where you left it. An added or a deleted file shows its
    one side alone, the whole width, and its bar says why. `<localleader>w`
-   wraps long lines in both sides, or stops. `<localleader>=` makes the sides
-   equally wide again, as a change of Neovim's width does by itself.
+   wraps long lines in both sides, or stops. In a Neovim too narrow for both
+   sides beside each other, the old one stands above the new one.
+   `<localleader>=` makes them equal again, as a change of Neovim's width
+   does by itself.
 4. Put the cursor on a line, or select several, and press
    `<localleader>c` for a change request or `<localleader>q` for a question.
    Write the comment and save it with `<C-s>`: it is a draft.

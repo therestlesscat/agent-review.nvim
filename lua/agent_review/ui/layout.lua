@@ -44,7 +44,8 @@ local ICONS = vim.api.nvim_create_namespace('agent_review_panel_icons')
 --   closed             the folders of the panel that are closed, by
 --                      panel.folder_key, each as { section, folder }; kept
 --                      while the tab is open
---   laid               Neovim's columns when its windows were last laid out
+--   laid               Neovim's columns and lines when its windows were last
+--                      laid out
 --   bufs, olds         its other buffers by name, and the old sides read
 --   threads            its comments as threads (threads.build), read again
 --                      after each write of comments.json
@@ -949,6 +950,28 @@ local function scope(review)
   marks.scope(review.level_ns, wins)
 end
 
+-- Runs `change`, which opens, closes or moves a side, while the tab's other
+-- windows keep their size: Neovim evens them out otherwise. Returns what pcall
+-- does.
+local function keeping_sizes(review, change)
+  local held = {}
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(review.tab)) do
+    if vim.api.nvim_win_get_config(win).relative == '' and win ~= review.old_win and win ~= review.new_win then
+      for _, name in ipairs({ 'winfixheight', 'winfixwidth' }) do
+        if not vim.wo[win][name] then
+          vim.wo[win][0][name] = true
+          table.insert(held, { win, name })
+        end
+      end
+    end
+  end
+  local ok, result = pcall(change)
+  for _, one in ipairs(held) do
+    if vim.api.nvim_win_is_valid(one[1]) then vim.wo[one[1]][0][one[2]] = false end
+  end
+  return ok, result
+end
+
 -- Closes the window of `side`, which has no file, so that the other side
 -- takes its columns. It is the review's own close: the WinClosed watch lets
 -- it go. A comment, thread or help window over it moves onto the other side;
@@ -968,7 +991,7 @@ local function hide(review, side)
     -- Its diff mode is off already: put turned it off in every side. Its
     -- buffer, the review's own, takes no bar along: join sets it again.
     review.hiding = win
-    vim.api.nvim_win_close(win, true)
+    keeping_sizes(review, function() vim.api.nvim_win_close(win, true) end)
     review.hiding = nil
   end
   -- Neovim puts the cursor in the window that takes the columns, the other
@@ -977,35 +1000,160 @@ local function hide(review, side)
   scope(review)
 end
 
+-- Whether the sides are to stand one above the other when they have `area`
+-- columns and `rows` rows between them. Side by side, the line between them
+-- takes one of the columns. Stacked, it takes a row, and each side needs two:
+-- for its bar and for text.
+local function stacks(area, rows)
+  return rows >= 5 and math.floor((area - 1) / 2) < config.get('stack_sides_below')
+end
+
+-- How the two sides stand: 'stacked', 'beside', or nil when they were moved
+-- by hand, as with <C-w>J; and the columns and rows they have between them.
+local function stand(review)
+  local old, new = review.old_win, review.new_win
+  local at_old, at_new = vim.api.nvim_win_get_position(old), vim.api.nvim_win_get_position(new)
+  local wide_old, wide_new = vim.api.nvim_win_get_width(old), vim.api.nvim_win_get_width(new)
+  local high_old, high_new = vim.api.nvim_win_get_height(old), vim.api.nvim_win_get_height(new)
+  if at_old[2] + wide_old < at_new[2] then return 'beside', wide_old + wide_new + 1, high_old end
+  local stacked = at_old[2] == at_new[2] and wide_old == wide_new and at_old[1] < at_new[1]
+  return stacked and 'stacked' or nil, math.min(wide_old, wide_new), high_old + high_new + 1
+end
+
+-- Moves the new side under the old one, or to its right. The window stays the
+-- same one: win_splitmove() would end Visual mode, and part what is being
+-- typed into two undos. Returns whether there was room.
+local function move_side(review, under)
+  return (keeping_sizes(review, function()
+    vim.api.nvim_win_set_config(review.new_win, { split = under and 'below' or 'right', win = review.old_win })
+  end))
+end
+
+-- Makes the two sides equal. Each is sized by itself: a window of the user's
+-- may stand between them.
+local function even(review)
+  local how, area, rows = stand(review)
+  local set, both = vim.api.nvim_win_set_width, area - 1
+  if how == 'stacked' then set, both = vim.api.nvim_win_set_height, rows - 1 end
+  if not how then return end
+  set(review.old_win, math.ceil(both / 2))
+  set(review.new_win, math.floor(both / 2))
+end
+
+-- Scrolls the side without the cursor to the rows the other one shows. A
+-- move scrolls each side by itself, and Neovim lines them up only at the
+-- next scroll. Not when the user took 'scrollbind' off.
+local function same_top(review)
+  local from, to = review.new_win, review.old_win
+  if vim.api.nvim_get_current_win() == to then from, to = to, from end
+  for _, win in ipairs({ from, to }) do
+    if not (vim.wo[win].diff and vim.wo[win].scrollbind) then return end
+  end
+  local shown, other = diff_rows(from), diff_rows(to)
+  if #shown ~= #other then return end
+  local view = vim.api.nvim_win_call(from, function()
+    -- With the cursor in the panel, Neovim 0.12 has not worked out the top
+    -- line yet.
+    vim.fn.line('w0')
+    return vim.fn.winsaveview()
+  end)
+  local at
+  for k, line in ipairs(shown) do
+    if line == view.topline then at = k - view.topfill end
+  end
+  local fill = 0
+  while at and at + fill < #other and not other[at + fill] do fill = fill + 1 end
+  if not (at and other[at + fill]) then return end
+  vim.api.nvim_win_call(to, function() vim.fn.winrestview({ topline = other[at + fill], topfill = fill }) end)
+end
+
+-- Puts the comment and thread windows over the sides at their place again:
+-- until Neovim 0.12, one stays where its side was. Later: Neovim is still
+-- sizing the windows.
+local function replace_floats(review)
+  vim.schedule(function()
+    if not vim.api.nvim_tabpage_is_valid(review.tab) then return end
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(review.tab)) do
+      local at = vim.api.nvim_win_get_config(win)
+      if at.relative == 'win' and (at.win == review.old_win or at.win == review.new_win) then
+        vim.api.nvim_win_set_config(win, at)
+      end
+    end
+  end)
+end
+
 -- Opens the window of the hidden side again, with `buf` in it, as a split of
 -- the side shown alone: to its left for the old side, to its right for the
--- new. The split halves it, and the cursor stays where it is.
+-- new; above and below it when the sides are to be stacked. The split halves
+-- it, and the cursor stays where it is.
 local function unhide(review, buf)
-  local side = review.hidden
-  local win = vim.api.nvim_open_win(buf, false, { split = side == 'old' and 'left' or 'right', win = (lone(review)) })
+  local side, beside = review.hidden, (lone(review))
+  local first = side == 'old'
+  local function open(split)
+    return keeping_sizes(review, function()
+      return vim.api.nvim_open_win(buf, false, { split = split, win = beside })
+    end)
+  end
+  local ok, win = false, nil
+  if stacks(vim.api.nvim_win_get_width(beside), vim.api.nvim_win_get_height(beside)) then
+    ok, win = open(first and 'above' or 'below')
+  end
+  if not ok then ok, win = open(first and 'left' or 'right') end
+  if not ok then error(win, 0) end
   review[side .. '_win'] = win
   review.hidden = nil
   scope(review)
+  -- 'winheight' and 'winwidth' may have given one side more.
+  even(review)
 end
 
--- Lays the windows of `review` out for the width there is now: the panel
--- `panel_width` wide, and the two sides equal. Only these windows are sized.
--- Not while another tab is the current one, or the command-line window is
--- open: what watches for a resize tries again after it.
+-- Whether the windows of `review` can be laid out now. Not while another tab
+-- is the current one: Neovim gives a tab its new size once it is. Nor while
+-- the command-line window is open: Neovim changes no window then. What
+-- watches for a resize tries again after both. And not once a window of the
+-- review was closed: the review is closing.
+local function changeable(review)
+  return vim.api.nvim_get_current_tabpage() == review.tab and vim.fn.getcmdwintype() == ''
+    and #side_wins(review) == (review.hidden and 1 or 2) and vim.api.nvim_win_is_valid(review.panel_win)
+end
+
+-- Lays the windows of `review` out for the room there is now: the panel
+-- `panel_width` wide, and the two sides equal, the new one to the right of
+-- the old one or under it. Only these windows are sized.
 function lay_out(review)
-  if vim.api.nvim_get_current_tabpage() ~= review.tab or vim.fn.getcmdwintype() ~= '' then return end
-  local wins = side_wins(review)
-  -- A side that was closed: the review is closing.
-  if #wins < (review.hidden and 1 or 2) or not vim.api.nvim_win_is_valid(review.panel_win) then return end
-  review.laid = vim.o.columns
-  vim.api.nvim_win_set_width(review.panel_win, config.get('panel_width'))
-  if #wins < 2 then return end
-  local both = vim.api.nvim_win_get_width(wins[1]) + vim.api.nvim_win_get_width(wins[2])
-  -- One below the other, as after <C-w>J: there is nothing to share.
-  if both >= vim.o.columns then return end
-  -- Each by itself: a window of the user's may stand between them.
-  vim.api.nvim_win_set_width(wins[1], math.ceil(both / 2))
-  vim.api.nvim_win_set_width(wins[2], math.floor(both / 2))
+  if not changeable(review) then return end
+  review.laid = { vim.o.columns, vim.o.lines }
+  local function size_panel() vim.api.nvim_win_set_width(review.panel_win, config.get('panel_width')) end
+  size_panel()
+  if review.hidden then return end
+  local moved = false
+  -- Twice at most: sides moved by hand show their room only once put back.
+  for _ = 1, 2 do
+    local how, area, rows = stand(review)
+    local under = stacks(area, rows)
+    if how == (under and 'stacked' or 'beside') or not move_side(review, under) then break end
+    moved = true
+    size_panel()
+  end
+  even(review)
+  if moved then
+    same_top(review)
+    replace_floats(review)
+  end
+end
+
+-- Lays the windows of `review` out if Neovim's size changed since the last
+-- time. A change of height alone keeps the widths set by hand: it matters
+-- only to sides that are stacked, or now have the rows for it.
+local function resized(review)
+  local laid = review.laid
+  if not changeable(review) or vim.deep_equal(laid, { vim.o.columns, vim.o.lines }) then return end
+  if laid[1] ~= vim.o.columns then return lay_out(review) end
+  review.laid = { vim.o.columns, vim.o.lines }
+  if review.hidden then return end
+  local how, area, rows = stand(review)
+  if stacks(area, rows) ~= (how == 'stacked') then return lay_out(review) end
+  if how == 'stacked' then even(review) end
 end
 
 -- Turns diff mode off when one of the sides is another file, and on again
@@ -2421,14 +2569,9 @@ local function watch_windows(review)
     local win = vim.api.nvim_get_current_win()
     if win == review.old_win or win == review.new_win or vim.v.option_type == 'global' then level_soon(review) end
   end })
-  -- Only when the width changed: a change of height keeps the widths set by
-  -- hand. Neovim gives a tab its new width once it is the current one, and
-  -- changes no window while the command-line window is open.
-  local function resized()
-    if review.laid ~= vim.o.columns then lay_out(review) end
-  end
-  vim.api.nvim_create_autocmd({ 'VimResized', 'TabEnter' }, { group = review.group, callback = resized })
-  vim.api.nvim_create_autocmd('CmdwinLeave', { group = review.group, callback = function() vim.schedule(resized) end })
+  local function again() resized(review) end
+  vim.api.nvim_create_autocmd({ 'VimResized', 'TabEnter' }, { group = review.group, callback = again })
+  vim.api.nvim_create_autocmd('CmdwinLeave', { group = review.group, callback = function() vim.schedule(again) end })
   vim.api.nvim_create_autocmd('BufEnter', { group = review.group, callback = function()
     tidy('BufEnter')
     check_sides(review)

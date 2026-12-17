@@ -14,7 +14,8 @@ local T = MiniTest.new_set({
     pre_case = function()
       child.restart({ '--cmd', 'set runtimepath^=' .. vim.fn.fnameescape(H.root) })
       H.leave_open(child)
-      child.o.columns, child.o.lines = 160, 40
+      -- Wide enough for the sides beside each other.
+      child.o.columns, child.o.lines = 200, 40
       child.lua([[
         _G.notes = {}
         vim.notify = function(msg) table.insert(_G.notes, msg) end

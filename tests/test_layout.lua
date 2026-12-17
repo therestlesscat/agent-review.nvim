@@ -106,6 +106,12 @@ end
 
 local function dir_of(top, id) return top .. '/.agent-review/' .. id end
 
+-- Keeps the sides beside each other also in a narrow Neovim, for a case that
+-- looks at them so; `more` holds other settings.
+local function never_stacked(more)
+  child.lua('require("agent-review").setup(vim.tbl_extend("force", { stack_sides_below = 0 }, ...))', { more or {} })
+end
+
 -- A repository with a session, opened in the child; returns both.
 local function opened(before, after, mode)
   local top = repo(before, after)
@@ -610,6 +616,7 @@ T['guard: the sides are level for a file that was left half way down'] = functio
 end
 
 T['guard: the sides are level for a file that was left half way down before the review'] = function()
+  never_stacked()
   local lines = {}
   for n = 1, 200 do lines[n] = 'line ' .. n end
   local before = table.concat(lines, '\n') .. '\n'
@@ -2072,6 +2079,7 @@ end
 -- A review of the long file, in a screen that shows the lines of UNDER.
 local function opened_long()
   child.o.columns, child.o.lines = 110, 60
+  never_stacked()
   return opened(LONG, LONG_AFTER)
 end
 
@@ -2133,6 +2141,7 @@ end
 
 T['two reviews stay level in both tabs'] = function()
   child.o.columns, child.o.lines = 110, 60
+  never_stacked()
   local top = repo(LONG, LONG_AFTER)
   local ids = { session(top), session(top) }
   child.fn.chdir(top)
@@ -2221,7 +2230,7 @@ T['panel_side right: the old side, the new side, then the panel, panel_width wid
   child.o.columns = 160
   -- The window that is current while the widths are set is kept this wide.
   child.o.winwidth = 40
-  child.lua('require("agent-review").setup({ panel_side = "right" })')
+  never_stacked({ panel_side = 'right' })
   -- The code before warned of a setting it did not know.
   notes()
   local top, id = opened(TWO, TWO_AFTER)
@@ -2234,9 +2243,10 @@ end
 
 T['panel_side is read when the tab is made, also when it is made again after a window closed'] = function()
   child.o.columns = 160
+  never_stacked()
   local top, id = opened(TWO, TWO_AFTER)
   local dir = dir_of(top, id)
-  child.lua('require("agent-review").setup({ panel_side = "right" })')
+  never_stacked({ panel_side = 'right' })
   notes()
   -- The tab that is there stays as it was made.
   child.cmd('AgentReview open')
@@ -2303,6 +2313,7 @@ end
 
 T['next file through an added, a deleted and a modified file closes and opens a side, asking nothing'] = function()
   child.o.columns = 120
+  never_stacked()
   local top, id = opened(FOUR, FOUR_AFTER)
   local seen = { { split_wins(), hidden() } }
   for _ = 1, 3 do
@@ -2324,7 +2335,7 @@ end
 
 T['panel_side right: a side opened again goes back left of the new side'] = function()
   child.o.columns = 120
-  child.lua('require("agent-review").setup({ panel_side = "right" })')
+  never_stacked({ panel_side = 'right' })
   notes()
   local top, id = opened(FOUR, FOUR_AFTER)
   child.type_keys('\\]')
@@ -2564,6 +2575,8 @@ end
 
 T['a window split off a side stays as it was between the two, and they are made equal'] = function()
   opened_wide()
+  -- Wide enough for three beside each other.
+  child.o.columns = 400
   -- Left of the new side, as 'nosplitright' has it.
   child.cmd('vsplit')
   local win = child.api.nvim_get_current_win()
@@ -2575,11 +2588,30 @@ T['a window split off a side stays as it was between the two, and they are made 
   eq({ w[1], math.abs(w[2] - w[3]) <= 1, child.api.nvim_win_get_width(win) }, { 32, true, between })
 end
 
-T['guard: the panel keeps its width when the new side was moved below by hand'] = function()
+T['sides moved by hand are put back by the layout key and by a resize'] = function()
   opened_wide()
   child.cmd('wincmd J')
+  eq(widths(), { 32, 207, 240 })
+  child.type_keys('\\=')
+  eq(widths(), { 32, 103, 103 })
+  child.cmd('wincmd J')
   child.o.columns = 200
-  eq(widths(), { 32, 167, 200 })
+  eq({ widths(), where() }, { { 32, 83, 83 }, 'new' })
+  -- The same where they are to be stacked.
+  child.o.columns = 193
+  child.cmd('wincmd J')
+  child.type_keys('\\=')
+  eq({ widths(), where() }, { { 32, 160, 160 }, 'new' })
+  -- The new side on top.
+  child.cmd('wincmd x')
+  child.type_keys('\\=')
+  eq({ widths(), child.lua('local w = wins() return vim.fn.win_screenpos(w.old)[1] < vim.fn.win_screenpos(w.new)[1]') },
+    { { 32, 160, 160 }, true })
+  child.o.columns = 240
+  child.cmd('wincmd x')
+  child.type_keys('\\=')
+  eq({ widths(), child.lua('local w = wins() return vim.fn.win_screenpos(w.old)[2] < vim.fn.win_screenpos(w.new)[2]') },
+    { { 32, 103, 103 }, true })
 end
 
 T['guard: a resize while the close question waits, the panel closed, gives no error'] = function()
@@ -2606,6 +2638,332 @@ T['guard: another window in the tab keeps its height over a resize'] = function(
   local win = other_window()
   child.o.columns = 200
   eq(child.api.nvim_win_get_height(win), 10)
+end
+
+-- The sides one above the other, when either would have fewer columns than
+-- stack_sides_below beside the other (#7).
+
+-- Each window of the review: its first row and column, its width and its
+-- height; nil for a hidden side.
+local function boxes()
+  return child.lua([[
+    local out = {}
+    for name, win in pairs(wins()) do
+      if name ~= 'count' then
+        local at = vim.api.nvim_win_get_position(win)
+        out[name] = { row = at[1], col = at[2], width = vim.api.nvim_win_get_width(win), height = vim.api.nvim_win_get_height(win) }
+      end
+    end
+    return out
+  ]])
+end
+
+-- 'stacked', the old side on top, or 'beside', the old side first; nil
+-- otherwise, and when the sides are not equal.
+local function stand()
+  local b = boxes()
+  if b.old.col == b.new.col and b.new.row == b.old.row + b.old.height + 1 and b.old.width == b.new.width
+    and math.abs(b.old.height - b.new.height) <= 1 and b.panel.height == b.old.height + b.new.height + 1 then
+    return 'stacked'
+  end
+  if b.old.row == b.new.row and b.new.col == b.old.col + b.old.width + 1 and b.old.height == b.new.height
+    and math.abs(b.old.width - b.new.width) <= 1 then
+    return 'beside'
+  end
+end
+
+-- 300 lines, two of them changed, four deleted (100 to 103) and three added
+-- (after 150).
+local MANY = { ['a.txt'] = numbered() }
+local MANY_AFTER = { ['a.txt'] = (numbered({ [50] = 'fifty', [250] = 'other' })
+  :gsub('line 100\n.*line 103\n', ''):gsub('line 150\n', 'line 150\nadded\nadded\nadded\n')) }
+
+T['a review in a Neovim too narrow for both sides opens with the old side on top'] = function()
+  child.o.columns, child.o.lines = 160, 40
+  opened(TWO, TWO_AFTER)
+  eq({ stand(), widths(), where(), boxes().panel.col }, { 'stacked', { 32, 127, 127 }, 'new', 0 })
+end
+
+T['each side has 80 columns beside the other, or they are stacked'] = function()
+  opened_wide()
+  local seen = {}
+  for _, columns in ipairs({ 194, 193, 194 }) do
+    child.o.columns = columns
+    table.insert(seen, { stand(), widths()[2] })
+  end
+  eq(seen, { { 'beside', 80 }, { 'stacked', 160 }, { 'beside', 80 } })
+end
+
+T['stack_sides_below sets the columns each side needs, and 0 never stacks'] = function()
+  opened_wide()
+  child.lua('require("agent-review").setup({ stack_sides_below = 104 })')
+  child.type_keys('\\=')
+  eq(stand(), 'stacked')
+  never_stacked()
+  child.o.columns = 60
+  eq({ stand(), widths()[1] }, { 'beside', 32 })
+end
+
+T['the old side opens above, and the new side below, for a file with both'] = function()
+  child.o.columns, child.o.lines = 160, 40
+  opened(FOUR, FOUR_AFTER)
+  child.type_keys('\\]')
+  eq({ hidden(), boxes().new.height }, { 'old', boxes().panel.height })
+  child.type_keys('\\[')
+  eq({ hidden(), stand(), where() }, { false, 'stacked', 'new' })
+  -- The deleted file, and the one after it.
+  for _ = 1, 2 do child.type_keys('\\]') end
+  eq({ hidden(), boxes().old.height }, { 'new', boxes().panel.height })
+  child.type_keys('\\]')
+  eq({ hidden(), stand(), where() }, { false, 'stacked', 'old' })
+end
+
+T['the sides are stacked left of a panel on the right'] = function()
+  child.o.columns, child.o.lines = 160, 40
+  child.lua('require("agent-review").setup({ panel_side = "right" })')
+  opened(TWO, TWO_AFTER)
+  eq({ stand(), boxes().old.col, boxes().panel.col, boxes().panel.width }, { 'stacked', 0, 128, 32 })
+  -- Also once the new side was moved by hand below all, as wide as Neovim.
+  child.cmd('wincmd J')
+  child.type_keys('\\=')
+  eq({ stand(), boxes().panel.col }, { 'stacked', 128 })
+  child.o.columns = 240
+  eq({ stand(), boxes().old.col, boxes().panel.col }, { 'beside', 0, 208 })
+end
+
+-- The rows of each side that show one line of the diff, counted from the top
+-- of the side, for the lines both sides show: true when all are the same.
+local function level()
+  return child.lua([[
+    vim.cmd('redraw')
+    local w, seen = wins(), 0
+    for line = 1, 300 do
+      local old = vim.fn.screenpos(w.old, line, 1).row
+      -- A deleted line has no row on the new side.
+      local there = line < 100 and line or line > 150 and line - 1 or line > 103 and line - 4
+      local new = there and vim.fn.screenpos(w.new, there, 1).row or 0
+      if old > 0 and new > 0 and vim.api.nvim_win_call(w.old, function() return vim.fn.foldclosed(line) end) == -1 then
+        seen = seen + 1
+        old = old - vim.api.nvim_win_get_position(w.old)[1]
+        new = new - vim.api.nvim_win_get_position(w.new)[1]
+        if old ~= new then return ('line %d: %d and %d'):format(line, old, new) end
+      end
+    end
+    return seen > 0
+  ]])
+end
+
+T['matching lines stay level when the sides are stacked and put back'] = function()
+  opened_wide(MANY, MANY_AFTER)
+  for _, folds in ipairs({ 'closed', 'open' }) do
+    if folds == 'open' then child.cmd('windo silent! %foldopen!') end
+    for _, side in ipairs({ 'old', 'new', 'panel' }) do
+      for _, at in ipairs({ '46Gzz', '98Gzb', '106Gzz', '108Gzt', '104Gzb', '145Gzt', '152Gzb', '155Gzz', '158Gzb', '167Gzb', '255Gzb' }) do
+        child.o.columns = 240
+        go(side == 'panel' and 'new' or side)
+        child.type_keys(at)
+        go(side)
+        local seen = { folds, side, at, level() }
+        for _, columns in ipairs({ 160, 240 }) do
+          child.o.columns = columns
+          table.insert(seen, stand())
+          table.insert(seen, level())
+        end
+        eq(seen, { folds, side, at, true, 'stacked', true, 'beside', true })
+      end
+    end
+  end
+end
+
+T['stacked sides that wrap long lines stay level'] = function()
+  child.o.columns, child.o.lines = 110, 80
+  opened(LONG, LONG_AFTER)
+  go('new')
+  child.type_keys('\\w')
+  local function apart()
+    local out = {}
+    for _, pair in ipairs(rows()) do table.insert(out, pair[2] - pair[1]) end
+    return out
+  end
+  local far = boxes().new.row - boxes().old.row
+  eq({ stand(), apart(), padding('vim.api.nvim_win_get_buf(wins().old)') > 0 }, { 'stacked', { far, far, far }, true })
+end
+
+T['stacking and back keeps the windows, the cursor, an opened fold and a selection'] = function()
+  opened_wide(MANY, MANY_AFTER)
+  child.type_keys('10G', 'zo', '50G', 'Vjj')
+  local function now()
+    return child.lua([[
+      local w = wins()
+      return { w.old, w.new, vim.fn.mode(), vim.fn.line('v'), vim.fn.line('.'), vim.fn.foldclosed(10), vim.fn.foldclosed(200) ~= -1 }
+    ]])
+  end
+  local before = now()
+  eq({ before[3], before[4], before[5], before[6], before[7] }, { 'V', 50, 52, -1, true })
+  child.o.columns = 160
+  eq({ stand(), now() }, { 'stacked', before })
+  child.o.columns = 240
+  eq({ stand(), now() }, { 'beside', before })
+end
+
+T['text typed while the sides are stacked is one undo'] = function()
+  opened_wide()
+  child.type_keys('gg', 'Aab')
+  child.o.columns = 160
+  eq(child.fn.mode(), 'i')
+  child.type_keys('cd', '<Esc>')
+  eq({ stand(), child.api.nvim_get_current_line() }, { 'stacked', 'oneabcd' })
+  child.type_keys('u')
+  eq(child.api.nvim_get_current_line(), 'one')
+end
+
+T['a comment being typed stays, over its line, when the sides are stacked and put back'] = function()
+  opened_wide(MANY, MANY_AFTER)
+  child.type_keys('50G', 'zz', '\\c', 'half a')
+  local function at()
+    child.lua('vim.wait(20) vim.cmd("redraw")')
+    return child.lua([[
+      local win, w = vim.api.nvim_get_current_win(), wins()
+      local line, pos = vim.fn.screenpos(w.new, 50, 1), vim.api.nvim_win_get_position(win)
+      return { vim.api.nvim_get_mode().mode, vim.api.nvim_get_current_line(), pos[1] - line.row,
+        pos[2] > vim.api.nvim_win_get_position(w.new)[2] }
+    ]])
+  end
+  local before = at()
+  eq({ before[1], before[2], before[4] }, { 'i', 'half a', true })
+  child.o.columns = 160
+  eq({ stand(), at() }, { 'stacked', before })
+  child.o.columns = 240
+  eq({ stand(), at() }, { 'beside', before })
+end
+
+-- What opens a window of the user's beside or below the review's, and the
+-- size it has: its width, or its height.
+local OTHERS = { { 'botright 10new', 'height', 10 }, { 'botright 60vnew', 'width', 60 } }
+
+T["the user's window"] = MiniTest.new_set({ parametrize = OTHERS })
+
+-- Opens that window; returns a function that gives its size, and whether it
+-- has the options that fix a size.
+local function users_window(command, what)
+  child.cmd(command)
+  local win = child.api.nvim_get_current_win()
+  go('new')
+  return function()
+    return child.lua([[
+      local win, what = ...
+      return { vim.api['nvim_win_get_' .. what](win), vim.wo[win].winfixwidth, vim.wo[win].winfixheight }
+    ]], { win, what })
+  end
+end
+
+T["the user's window"]['keeps its size when the sides are stacked and put back'] = function(command, what, size)
+  opened_wide()
+  child.o.columns = 300
+  local now = users_window(command, what)
+  for _, least in ipairs({ 1000, 0 }) do
+    child.lua('require("agent-review").setup({ stack_sides_below = ... })', { least })
+    child.type_keys('\\=')
+    eq({ boxes().old.col == boxes().new.col, now() }, { least == 1000, { size, false, false } })
+  end
+end
+
+T["the user's window"]['keeps its size when a side is hidden and shown again'] = function(command, what, size)
+  opened_wide(FOUR, FOUR_AFTER)
+  child.lua('require("agent-review").setup({ stack_sides_below = 1000 })')
+  child.type_keys('\\=')
+  local now = users_window(command, what)
+  for _, keys in ipairs({ '\\]', '\\]', '\\]', '\\[' }) do
+    child.type_keys(keys)
+    eq({ keys, hidden(), now() }, { keys, hidden(), { size, false, false } })
+  end
+end
+
+T['a change of height makes stacked sides equal again, and stacks them once there is room'] = function()
+  child.o.columns, child.o.lines = 160, 40
+  opened(TWO, TWO_AFTER)
+  child.lua('vim.api.nvim_win_set_height(wins().old, 5)')
+  child.o.lines = 50
+  eq(stand(), 'stacked')
+  -- Too low for two sides, each with its bar and a line of text.
+  child.o.columns = 240
+  child.o.lines = 6
+  child.o.columns = 160
+  eq({ stand(), child.v.errmsg }, { 'beside', '' })
+  child.o.lines = 40
+  eq({ stand(), notes() }, { 'stacked', {} })
+end
+
+T['the sides are stacked with two rows for each, not with fewer'] = function()
+  child.o.columns, child.o.lines = 160, 7
+  opened(TWO, TWO_AFTER)
+  eq(stand(), 'beside')
+  child.o.lines = 8
+  eq({ stand(), boxes().old.height, boxes().new.height, child.v.errmsg }, { 'stacked', 2, 2, '' })
+end
+
+T['the sides stay beside each other when winminheight leaves no room to stack them'] = function()
+  child.o.columns, child.o.lines = 160, 30
+  child.o.winheight = 15
+  child.o.winminheight = 15
+  opened(FOUR, FOUR_AFTER)
+  eq({ stand(), child.v.errmsg }, { 'beside', '' })
+  -- Also when a side opens again.
+  child.type_keys('\\]')
+  child.type_keys('\\[')
+  eq({ stand(), notes(), child.v.errmsg }, { 'beside', {}, '' })
+end
+
+T['a side that opens again is as high as the other, whatever winheight is'] = function()
+  child.o.columns, child.o.lines, child.o.winheight = 160, 40, 25
+  opened(FOUR, FOUR_AFTER)
+  child.type_keys('\\]')
+  child.type_keys('\\[')
+  eq(stand(), 'stacked')
+end
+
+T['a change of height alone keeps the width set for the panel'] = function()
+  child.o.columns, child.o.lines = 160, 40
+  opened(FOUR, FOUR_AFTER)
+  child.lua('vim.api.nvim_win_set_width(wins().panel, 60)')
+  child.o.lines = 30
+  eq({ stand(), widths()[1] }, { 'stacked', 60 })
+  child.type_keys('\\]')
+  child.o.lines = 40
+  eq({ hidden(), widths()[1] }, { 'old', 60 })
+  -- Nor is it made up for later.
+  child.cmd('tabnew')
+  child.cmd('tabprevious')
+  eq(widths()[1], 60)
+end
+
+T['guard: widths set by hand after a change of height stay over another tab'] = function()
+  opened_wide()
+  child.o.lines = 30
+  -- Leaves the sides too few columns to stand beside each other.
+  child.lua('vim.api.nvim_win_set_width(wins().panel, 90)')
+  local before = widths()
+  child.cmd('tabnew')
+  child.cmd('tabprevious')
+  eq({ widths(), before[1] }, { before, 90 })
+end
+
+T['guard: a review opens in a Neovim 6 rows high'] = function()
+  child.o.columns, child.o.lines = 160, 6
+  opened(TWO, TWO_AFTER)
+  eq({ stand(), where(), child.v.errmsg }, { 'beside', 'new', '' })
+end
+
+T['sides that do not scroll together are not scrolled by a resize'] = function()
+  opened_wide(MANY, MANY_AFTER)
+  child.cmd('windo set noscrollbind nocursorbind nofoldenable')
+  go('old')
+  child.type_keys('gg')
+  go('new')
+  child.type_keys('200G', 'zt')
+  child.o.columns = 160
+  local tops = child.lua('vim.cmd("redraw") return { vim.fn.line("w0", wins().old), vim.fn.line("w0", wins().new) > 100 }')
+  eq({ stand(), tops }, { 'stacked', { 1, true } })
 end
 
 return T

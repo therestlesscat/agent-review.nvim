@@ -237,6 +237,19 @@ T['panel_width is a whole number of 10 or more'] = function()
   end
 end
 
+T['stack_sides_below is a whole number of 0 or more'] = function()
+  eq(setup('{ stack_sides_below = 1 }'), {})
+  eq({ setup('{}'), get('stack_sides_below') }, { {}, 80 })
+  for _, value in ipairs({ 0, 1, 120 }) do
+    eq({ setup('{ stack_sides_below = ' .. value .. ' }'), get('stack_sides_below') }, { {}, value })
+  end
+  for _, value in ipairs({ '-1', '1.5', '"80"', 'false', '1/0', '0/0' }) do
+    eq({ value, setup('{ stack_sides_below = ' .. value .. ' }') },
+      { value, { 'agent-review: stack_sides_below must be a whole number of 0 or more' } })
+    eq(get('stack_sides_below'), 80)
+  end
+end
+
 T["panel_side is 'left' or 'right'"] = function()
   eq({ setup('{}'), get('panel_side') }, { {}, 'left' })
   eq({ setup('{ panel_side = "right" }'), get('panel_side') }, { {}, 'right' })
