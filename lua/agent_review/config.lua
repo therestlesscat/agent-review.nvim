@@ -58,6 +58,18 @@ local OTHERS = {
     ok = function(n) return type(n) == 'number' and n >= 0 and n < math.huge and n == math.floor(n) end,
     must = 'a whole number of 0 or more',
   },
+  -- In the group hide_files_panel: whether the file panel is hidden while it
+  -- would leave either side fewer columns than when_sides_columns_below.
+  ['hide_files_panel.enabled'] = {
+    default = true,
+    ok = function(v) return type(v) == 'boolean' end,
+    must = 'true or false',
+  },
+  ['hide_files_panel.when_sides_columns_below'] = {
+    default = 40,
+    ok = function(n) return type(n) == 'number' and n >= 1 and n < math.huge and n == math.floor(n) end,
+    must = 'a whole number of 1 or more',
+  },
   -- Whether the file panel shows icons, when nvim-web-devicons is installed.
   panel_icons = {
     default = true,

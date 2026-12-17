@@ -8,6 +8,7 @@ Every version of agent-review, newest first. A release is tagged on `main`, the 
 
 A review's windows are laid out again when Neovim gets wider or narrower, and in a narrow one the old side stands above the new one.
 
+- **0.2.53** - The file panel is hidden while it would leave either side fewer than 40 columns, and comes back when there is room; with the other defaults, that is in a Neovim under 73 columns wide. Two new settings, in the group `hide_files_panel`: `when_sides_columns_below` sets the number, and `enabled = false` keeps the panel at any width, as before. A review that opens read-only with its panel hidden says why in a message (#7).
 - **0.2.52** - In a Neovim where either side of a review would have fewer than 80 columns beside the other, the old side stands above the new one, each with all the columns; with more, they go back beside each other. With a file panel 32 columns wide, that is below 194 columns. A new setting, `stack_sides_below`, sets the number; `0` keeps the sides beside each other, as before (#7).
 - **0.2.51** - When Neovim's width changes, a review's file panel gets its width, `panel_width`, again, and the old and new side are made equally wide, also when the change came while another tab was open. `<localleader>=` in either side, and `=` in the file panel, do the same at any time. `panel_width` is read each time, so a new value shows in a review that is open. Before, the new side took the whole change: going from 240 columns to 60 and back left the sides 25 and 181 columns wide (#7).
 

@@ -394,7 +394,9 @@ beside each other or the old one above the new one, as
 |agent-review.stack_sides_below| says. Widths set by hand last until then; a
 change of height alone keeps them. The layout key does the same at any time,
 such as after widths were changed by hand, or another window was opened or
-closed in the review's tab. Only the review's own windows are sized. A window
+closed in the review's tab. The file panel is hidden while the sides have too
+little room beside it (|agent-review.hide_files_panel.enabled|). Only the
+review's own windows are sized. A window
 split off a side can end up beside stacked sides, and they stay stacked then,
 also in a wide Neovim: close it and press the layout key.
 
@@ -468,6 +470,34 @@ stack_sides_below                             *agent-review.stack_sides_below*
     Without the rows for two sides, each with its bar and a line of text, they
     stay beside each other. Read each time the windows are laid out, as
     |agent-review.panel_width| is.
+
+hide_files_panel.enabled               *agent-review.hide_files_panel.enabled*
+    In the group `hide_files_panel`, for a narrow Neovim; written
+    `hide_files_panel = { enabled = false }`, as the full name given flat is
+    refused. Whether the file panel is hidden while it would leave either side
+    fewer columns than
+    |agent-review.hide_files_panel.when_sides_columns_below|. `true` or
+    `false`; default `true`. With `false` it stays at any width. Read each
+    time the windows are laid out, as |agent-review.panel_width| is.
+
+    The panel comes back by itself when there is room again. It does not come
+    and go from file to file: a file shown on one side counts as one with two.
+    With no file to show it stays, as it says so, and so does its window with
+    another file in it. Without the panel, the keys of the sides work as ever,
+    the next and previous file keys among them. |:AgentReview-comments| lists
+    every comment with its state; `:AgentReview refresh` and
+    `:AgentReview close` do what `R` and `q` do in the panel. A review that
+    opens read-only says so in a message.
+
+                      *agent-review.hide_files_panel.when_sides_columns_below*
+hide_files_panel.when_sides_columns_below
+    The columns each side needs beside the file panel, in the group
+    `hide_files_panel`. A whole number of 1 or more; default 40. With the
+    other defaults the sides are stacked by then, and the panel is hidden in a
+    Neovim under 73 columns wide. With a number above
+    |agent-review.stack_sides_below|, the panel can be hidden again as Neovim
+    gets wider: where stacked sides go beside each other, each has fewer
+    columns.
 
 panel_icons                                         *agent-review.panel_icons*
     Whether the file panel shows an icon for each file and folder: `true`

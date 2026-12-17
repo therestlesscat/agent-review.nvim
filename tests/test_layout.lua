@@ -16,13 +16,14 @@ local T = MiniTest.new_set({
         vim.notify = function(msg) table.insert(_G.notes, msg) end
         -- The windows of the review in this tab, by what they are: by the
         -- review's own handles while it is open, as a side can be hidden;
-        -- nil for a hidden side. `count` counts every window of the tab.
+        -- nil for a hidden side, and for a hidden panel. `count` counts every
+        -- window of the tab.
         function _G.wins()
           local w = vim.api.nvim_tabpage_list_wins(0)
           local r = require('agent_review.ui.layout').current()
           if not r then return { panel = w[1], old = w[2], new = w[3], count = #w } end
           local function shown(win) return vim.api.nvim_win_is_valid(win) and win or nil end
-          return { panel = r.panel_win, old = shown(r.old_win), new = shown(r.new_win), count = #w }
+          return { panel = shown(r.panel_win), old = shown(r.old_win), new = shown(r.new_win), count = #w }
         end
         function _G.look(name)
           local win = wins()[name]
@@ -106,10 +107,11 @@ end
 
 local function dir_of(top, id) return top .. '/.agent-review/' .. id end
 
--- Keeps the sides beside each other also in a narrow Neovim, for a case that
--- looks at them so; `more` holds other settings.
+-- Keeps the panel, and the sides beside each other, also in a narrow Neovim,
+-- for a case that looks at them so; `more` holds other settings.
 local function never_stacked(more)
-  child.lua('require("agent-review").setup(vim.tbl_extend("force", { stack_sides_below = 0 }, ...))', { more or {} })
+  child.lua([[require("agent-review").setup(vim.tbl_extend("force",
+    { stack_sides_below = 0, hide_files_panel = { enabled = false } }, ...))]], { more or {} })
 end
 
 -- A repository with a session, opened in the child; returns both.
@@ -2282,11 +2284,11 @@ local function split_wins() return child.lua([[return #vim.tbl_filter(function(w
   return vim.api.nvim_win_get_config(win).relative == ''
 end, vim.api.nvim_tabpage_list_wins(0))]]) end
 
--- The width of the panel and of each side shown, nil for a hidden side.
+-- The width of the panel and of each side shown, nil for a hidden one.
 local function widths()
   return child.lua([[
     local w = wins()
-    return { vim.api.nvim_win_get_width(w.panel), w.old and vim.api.nvim_win_get_width(w.old) or vim.NIL,
+    return { w.panel and vim.api.nvim_win_get_width(w.panel) or vim.NIL, w.old and vim.api.nvim_win_get_width(w.old) or vim.NIL,
       w.new and vim.api.nvim_win_get_width(w.new) or vim.NIL }
   ]])
 end
@@ -2663,7 +2665,8 @@ end
 local function stand()
   local b = boxes()
   if b.old.col == b.new.col and b.new.row == b.old.row + b.old.height + 1 and b.old.width == b.new.width
-    and math.abs(b.old.height - b.new.height) <= 1 and b.panel.height == b.old.height + b.new.height + 1 then
+    and math.abs(b.old.height - b.new.height) <= 1
+    and (not b.panel or b.panel.height == b.old.height + b.new.height + 1) then
     return 'stacked'
   end
   if b.old.row == b.new.row and b.new.col == b.old.col + b.old.width + 1 and b.old.height == b.new.height
@@ -2964,6 +2967,327 @@ T['sides that do not scroll together are not scrolled by a resize'] = function()
   child.o.columns = 160
   local tops = child.lua('vim.cmd("redraw") return { vim.fn.line("w0", wins().old), vim.fn.line("w0", wins().new) > 100 }')
   eq({ stand(), tops }, { 'stacked', { 1, true } })
+end
+
+-- The file panel hidden while it would leave either side fewer columns than
+-- hide_files_panel.when_sides_columns_below (#7).
+T['hide_files_panel'] = MiniTest.new_set()
+
+-- Opens a review 40 rows high and `columns` wide, with the settings `more`.
+local function opened_hiding(columns, before, after, more)
+  child.lua('require("agent-review").setup(...)', { more or vim.empty_dict() })
+  child.o.columns, child.o.lines = columns, 40
+  return opened(before or TWO, after or TWO_AFTER)
+end
+local function panel_there() return child.lua('return wins().panel ~= nil') end
+
+T['hide_files_panel']['hides the panel when a side would have fewer than 40 columns, and shows it again'] = function()
+  opened_hiding(240)
+  local seen = {}
+  for _, columns in ipairs({ 73, 72, 73, 240 }) do
+    child.o.columns = columns
+    table.insert(seen, { stand(), widths() })
+  end
+  eq(seen, { { 'stacked', { 32, 40, 40 } }, { 'stacked', { vim.NIL, 72, 72 } }, { 'stacked', { 32, 40, 40 } },
+    { 'beside', { 32, 103, 103 } } })
+  eq({ tabs(), notes(), child.v.errmsg }, { 2, {}, '' })
+end
+
+T['hide_files_panel']['when_sides_columns_below sets the columns, and off keeps the panel'] = function()
+  opened_hiding(160, nil, nil, { hide_files_panel = { when_sides_columns_below = 128 } })
+  eq(widths(), { vim.NIL, 160, 160 })
+  child.lua('require("agent-review").setup({ hide_files_panel = { enabled = false, when_sides_columns_below = 128 } })')
+  child.type_keys('\\=')
+  eq(widths(), { 32, 127, 127 })
+end
+
+T['hide_files_panel']['shows the panel as it was'] = MiniTest.new_set({ parametrize = { { 'left' }, { 'right' } } })
+T['hide_files_panel']['shows the panel as it was']['on the'] = function(side)
+  opened_hiding(100, FOUR, FOUR_AFTER, { panel_side = side })
+  local function now()
+    return child.lua([[
+      local win = wins().panel
+      local options = {}
+      for name, info in pairs(vim.api.nvim_get_all_options_info()) do
+        if info.scope == 'win' then options[name] = vim.wo[win][name] end
+      end
+      return { options, vim.api.nvim_win_get_cursor(win), #vim.api.nvim_buf_get_keymap(vim.api.nvim_win_get_buf(win), 'n') }
+    ]])
+  end
+  local before, at = now(), boxes().panel
+  child.o.columns = 60
+  eq(panel_there(), false)
+  child.o.columns = 100
+  eq({ stand(), boxes().panel, where() }, { 'stacked', at, 'new' })
+  eq(now(), before)
+  -- Another panel_side is for the next review.
+  child.lua('require("agent-review").setup({ panel_side = ... })', { side == 'left' and 'right' or 'left' })
+  child.o.columns = 60
+  child.o.columns = 100
+  eq(boxes().panel, at)
+end
+
+T['hide_files_panel']['opens a review with the panel hidden, and hides it after a resize in another tab'] = function()
+  opened_hiding(60)
+  eq({ stand(), widths(), where() }, { 'stacked', { vim.NIL, 60, 60 }, 'new' })
+  child.o.columns = 240
+  eq(panel_there(), true)
+  child.cmd('tabnew')
+  child.o.columns = 60
+  child.cmd('tabprevious')
+  eq({ stand(), widths() }, { 'stacked', { vim.NIL, 60, 60 } })
+end
+
+T['hide_files_panel']['puts the cursor back in the side it came from, where the keys work'] = function()
+  opened_hiding(240)
+  go('old')
+  go('panel')
+  child.type_keys('V')
+  child.o.columns = 60
+  eq({ where(), child.fn.mode(), panel_there() }, { 'old', 'n', false })
+  child.type_keys('\\]')
+  eq({ child.api.nvim_get_mode(), look('new').name:match('[^/]*$') }, { { mode = 'n', blocking = false }, 'b.lua' })
+end
+
+T['hide_files_panel']['does not show the panel for a file shown alone'] = MiniTest.new_set({
+  parametrize = { { 60, {} }, { 100, { stack_sides_below = 0 } } },
+})
+T['hide_files_panel']['does not show the panel for a file shown alone']['at'] = function(columns, more)
+  opened_hiding(columns, FOUR, FOUR_AFTER, more)
+  local seen = { { hidden(), panel_there() } }
+  for _ = 1, 3 do
+    child.type_keys('\\]', '\\=')
+    table.insert(seen, { hidden(), panel_there() })
+  end
+  eq(seen, { { false, false }, { 'old', false }, { 'new', false }, { false, false } })
+end
+
+T['hide_files_panel']['shows the panel while there is no file to show'] = function()
+  local top = opened_hiding(60)
+  H.write(top .. '/a.lua', TWO['a.lua'])
+  H.write(top .. '/b.lua', TWO['b.lua'])
+  child.cmd('AgentReview refresh')
+  eq(panel_there(), true)
+  eq(panel()[4], 'No changes')
+  H.write(top .. '/a.lua', 'other\n')
+  child.cmd('AgentReview refresh')
+  eq({ panel_there(), look('new').lines }, { false, { 'other' } })
+  -- Shown from the panel, once a reply brought the file into the list.
+  H.write(top .. '/a.lua', TWO['a.lua'])
+  child.cmd('AgentReview refresh')
+  H.write(top .. '/a.lua', 'again\n')
+  child.lua([[
+    local r = require('agent_review.ui.layout').current()
+    r.rows = require('agent_review.git').changed_files(r.top, r.session.mode, r.session.base_commit)
+  ]])
+  go('panel')
+  child.type_keys('<Tab>')
+  eq({ panel_there(), where(), notes() }, { false, 'new', {} })
+end
+
+T['hide_files_panel']['asks nothing, and Cancel after a side closed opens the review with the panel hidden'] = function()
+  child.lua([[
+    _G.asked = 0
+    -- Leave open, once it was asked more than it may be: or a review that
+    -- asks each time it opens would go on for ever.
+    vim.fn.confirm = function() _G.asked = _G.asked + 1 return _G.asked > 2 and 2 or 3 end
+  ]])
+  opened_hiding(240)
+  child.o.columns = 60
+  child.lua('vim.wait(20)')
+  eq({ child.lua_get('_G.asked'), tabs(), panel_there() }, { 0, 2, false })
+  go('old')
+  child.cmd('quit')
+  eq(child.lua('return vim.wait(1000, function() return _G.asked == 1 and require("agent_review.ui.layout").current() ~= nil end)'), true)
+  eq({ stand(), panel_there(), child.v.errmsg }, { 'stacked', false, '' })
+end
+
+T['hide_files_panel']['keeps a comment being typed, and the height of a window below'] = function()
+  opened_hiding(240, MANY, MANY_AFTER)
+  local now = users_window('botright 7new', 'height')
+  child.type_keys('50G', '\\c', 'half a')
+  for _, columns in ipairs({ 60, 240 }) do
+    child.o.columns = columns
+    eq({ panel_there(), child.fn.mode(), child.api.nvim_get_current_line(), now() },
+      { columns == 240, 'i', 'half a', { 7, false, false } })
+  end
+end
+
+T['hide_files_panel']['moves the help window off the panel'] = function()
+  opened_hiding(240)
+  go('panel')
+  child.type_keys('?')
+  child.o.columns = 60
+  eq(child.lua('return vim.api.nvim_win_get_config(0).win == wins().new'), true)
+  child.type_keys('q')
+  child.lua('vim.wait(20)')
+  eq({ split_wins(), child.lua('return vim.api.nvim_win_get_config(0).relative'), child.v.errmsg }, { 2, '', '' })
+end
+
+T['hide_files_panel']['shows the panel although its buffer is gone'] = MiniTest.new_set({
+  parametrize = { { 'bdelete' }, { 'bunload' }, { 'bwipeout' } },
+})
+T['hide_files_panel']['shows the panel although its buffer is gone']['after'] = function(command)
+  opened_hiding(100)
+  local lines = look('panel').lines
+  child.o.columns = 60
+  child.lua('vim.cmd(... .. "! " .. require("agent_review.ui.layout").current().panel_buf)', { command })
+  child.o.columns = 100
+  eq({ look('panel').lines, widths()[1], child.v.errmsg }, { lines, 32, '' })
+  press('b.lua', '<CR>')
+  eq({ where(), look('new').name:match('[^/]*$') }, { 'new', 'b.lua' })
+end
+
+T['hide_files_panel']['keeps the window of the panel with a file of the user in it'] = function()
+  local top = opened_hiding(240)
+  go('panel')
+  child.cmd('edit ' .. top .. '/b.lua')
+  child.o.columns = 60
+  eq({ widths()[1], look('panel').name }, { 32, top .. '/b.lua' })
+end
+
+T['hide_files_panel']['survives an autocommand of the user that fails as the panel opens'] = function()
+  opened_hiding(60)
+  child.cmd("autocmd BufWinEnter * throw 'mine'")
+  child.lua('require("agent-review").setup({ hide_files_panel = { enabled = false } })')
+  pcall(child.type_keys, '\\=')
+  child.cmd('autocmd! BufWinEnter *')
+  eq({ widths(), split_wins() }, { { 32, 27, 27 }, 3 })
+end
+
+T['hide_files_panel']['a review that opens read-only says why, as its panel cannot'] = function()
+  child.o.columns, child.o.lines = 60, 40
+  local top = repo(TWO, TWO_AFTER)
+  local id = session(top)
+  H.write(dir_of(top, id) .. '/events.jsonl', '{"type":"finish","seq":1}\n')
+  child.fn.chdir(top)
+  child.cmd('AgentReview open')
+  eq({ panel_there(), notes() }, { false, { 'agent-review: read-only: finished' } })
+  child.cmd('AgentReview close')
+  -- Cut to the space of the last line, so that no prompt comes up.
+  H.write(dir_of(top, id) .. '/events.jsonl', '')
+  H.write(dir_of(top, id) .. '/nvim.lock', 'no lock')
+  child.cmd('AgentReview open')
+  local said = notes()
+  eq({ #said, vim.startswith(said[1], 'agent-review: read-only: '), vim.endswith(said[1], '…'),
+    vim.fn.strdisplaywidth(said[1]) == child.v.echospace }, { 1, true, true, true })
+  child.cmd('AgentReview close')
+  H.write(dir_of(top, id) .. '/events.jsonl', '{"type":"finish","seq":1}\n')
+  -- With the panel, which says it, there is no message.
+  child.o.columns = 240
+  child.cmd('AgentReview open')
+  eq({ panel()[3], notes() }, { 'Read-only: finished', {} })
+end
+
+T['hide_files_panel']['a review that a refresh finds finished says so, as its panel cannot'] = function()
+  local top, id = opened_hiding(60)
+  H.write(dir_of(top, id) .. '/events.jsonl', '{"type":"finish","seq":1}\n')
+  child.cmd('AgentReview refresh')
+  eq(notes(), { 'agent-review: this review is finished' })
+  -- With the panel, which says it, there is no message.
+  H.write(dir_of(top, id) .. '/events.jsonl', '')
+  child.o.columns = 240
+  child.cmd('AgentReview refresh')
+  eq({ panel()[3], notes() }, { '', {} })
+  H.write(dir_of(top, id) .. '/events.jsonl', '{"type":"finish","seq":1}\n')
+  child.cmd('AgentReview refresh')
+  eq({ panel()[3], notes() }, { 'Read-only: finished', {} })
+end
+
+T['hide_files_panel']['a read-only review and the notice of its version are one message'] = function()
+  child.o.columns, child.o.lines = 60, 40
+  local top, id = started_by('99.0.0')
+  H.write(dir_of(top, id) .. '/events.jsonl', '{"type":"finish","seq":1}\n')
+  child.fn.chdir(top)
+  child.cmd('AgentReview open')
+  local own = child.lua('return require("agent_review.version").version')
+  eq(notes(), { ('agent-review: read-only: finished; the agent runs 99.0.0, this Neovim %s: update the plugin in Neovim'):format(own) })
+end
+
+T['hide_files_panel']['keeps the windows of the user over each hide and show'] = MiniTest.new_set({
+  parametrize = { { 'left', 240, 30 }, { 'right', 240, 30 }, { 'left', 60, 10 }, { 'right', 60, 10 } },
+})
+T['hide_files_panel']['keeps the windows of the user over each hide and show']['panel on the'] = function(side, columns, size)
+  opened_hiding(columns, nil, nil, { panel_side = side })
+  local now = users_window(('botright %dvnew'):format(size), 'width')
+  for _ = 1, 2 do
+    for _, least in ipairs({ 1000, 1 }) do
+      child.lua('require("agent-review").setup({ hide_files_panel = { when_sides_columns_below = ... } })', { least })
+      child.type_keys('\\=')
+      eq({ panel_there(), now() }, { least == 1, { size, false, false } })
+    end
+  end
+  eq({ stand(), widths()[1] }, { columns == 240 and 'beside' or 'stacked', 32 })
+end
+
+T['hide_files_panel']['shows the panel on the file that is open by then'] = function()
+  opened_hiding(60, FOUR, FOUR_AFTER)
+  child.type_keys('\\]')
+  child.o.columns = 240
+  eq(child.lua('return vim.api.nvim_win_call(wins().panel, vim.api.nvim_get_current_line)'), 'A b.lua')
+end
+
+T['hide_files_panel']['shows the panel in a window of its own when the user split it'] = function()
+  opened_hiding(240)
+  go('panel')
+  child.cmd('belowright split')
+  local copy = child.api.nvim_get_current_win()
+  go('new')
+  child.o.columns = 60
+  child.o.columns = 240
+  eq({ child.lua('return wins().panel ~= ...', { copy }), split_wins(), widths()[1] }, { true, 4, 32 })
+end
+
+T['hide_files_panel']['hides the panel that a refresh puts back in its window'] = function()
+  opened_hiding(240)
+  go('panel')
+  child.cmd('enew')
+  go('new')
+  child.o.columns = 60
+  eq(panel_there(), true)
+  child.cmd('AgentReview refresh')
+  eq({ stand(), widths() }, { 'stacked', { vim.NIL, 60, 60 } })
+end
+
+T['hide_files_panel']['shows the panel once there are the rows for it, also beside a file shown alone'] = function()
+  opened_hiding(240, FOUR, FOUR_AFTER)
+  child.type_keys('\\]')
+  child.o.lines = 6
+  child.o.columns = 73
+  eq({ hidden(), panel_there() }, { 'old', false })
+  child.o.lines = 40
+  eq({ hidden(), panel_there() }, { 'old', true })
+end
+
+T['hide_files_panel']['a comment in the old side stays over its line when the panel is hidden'] = function()
+  opened_hiding(100, MANY, MANY_AFTER)
+  go('old')
+  child.type_keys('50G', '\\c', 'half a')
+  local function column()
+    child.lua('vim.wait(20) vim.cmd("redraw")')
+    return child.lua('return vim.api.nvim_win_get_position(0)[2] - vim.api.nvim_win_get_position(wins().old)[2]')
+  end
+  local before = column()
+  child.o.columns = 72
+  eq({ panel_there(), child.fn.mode(), column() }, { false, 'i', before })
+end
+
+T['hide_files_panel']['guard: off, widths set by hand stay when a first file comes'] = function()
+  child.lua('require("agent-review").setup({ hide_files_panel = { enabled = false } })')
+  opened_wide(TWO, { ['a.lua'] = TWO['a.lua'], ['b.lua'] = TWO['b.lua'] })
+  by_hand()
+  local before = widths()
+  H.write(child.fn.getcwd() .. '/a.lua', 'other\n')
+  child.cmd('AgentReview refresh')
+  eq({ widths(), look('new').lines }, { before, { 'other' } })
+end
+
+T['hide_files_panel']['guard: off, the panel stays at any width'] = function()
+  child.lua('require("agent-review").setup({ hide_files_panel = { enabled = false } })')
+  notes()
+  child.o.columns, child.o.lines = 60, 40
+  opened(TWO, TWO_AFTER)
+  eq(widths()[1], 32)
 end
 
 return T

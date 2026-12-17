@@ -352,6 +352,21 @@ T['panel_icons is true or false'] = function()
   end
 end
 
+T['hide_files_panel.enabled is true or false, and when_sides_columns_below a whole number of 1 or more'] = function()
+  eq(setup('{ hide_files_panel = { enabled = true, when_sides_columns_below = 1 } }'), {})
+  eq({ get('hide_files_panel.enabled'), get('hide_files_panel.when_sides_columns_below') }, { true, 1 })
+  eq({ setup('{ hide_files_panel = { enabled = false } }'), get('hide_files_panel.enabled') }, { {}, false })
+  eq({ setup('{}'), get('hide_files_panel.enabled'), get('hide_files_panel.when_sides_columns_below') }, { {}, true, 40 })
+  for _, value in ipairs({ '"no"', '1', '{}' }) do
+    eq({ value, setup('{ hide_files_panel = { enabled = ' .. value .. ' } }'), get('hide_files_panel.enabled') },
+      { value, { 'agent-review: hide_files_panel.enabled must be true or false' }, true })
+  end
+  for _, value in ipairs({ '0', '1.5', '"40"', 'true', '1/0' }) do
+    eq({ value, setup('{ hide_files_panel = { when_sides_columns_below = ' .. value .. ' } }'), get('hide_files_panel.when_sides_columns_below') },
+      { value, { 'agent-review: hide_files_panel.when_sides_columns_below must be a whole number of 1 or more' }, 40 })
+  end
+end
+
 T['agent_terminal.open is true or false'] = function()
   eq({ setup('{}'), get('agent_terminal.open') }, { {}, true })
   eq({ setup('{ agent_terminal = { open = false } }'), get('agent_terminal.open') }, { {}, false })

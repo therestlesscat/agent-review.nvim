@@ -233,6 +233,13 @@ one; with more, they stand beside each other. The layout key does the same
 after widths were changed by hand, or another window was opened or closed in
 the review's tab.
 
+The file panel is hidden while it would leave either side fewer than 40
+columns, and comes back when there is room;
+`hide_files_panel = { enabled = false }` keeps it at any width. The next and
+previous file keys work without it, as do those of the sides;
+`:AgentReview refresh` and `:AgentReview close` do what `R` and `q` do in the
+panel.
+
 The file panel (`panel`):
 
 | Setting | Default | What it does |
@@ -282,6 +289,17 @@ require('agent-review').setup({
   -- whole number; 0 never stacks them. With a file panel 32 wide, 80 asks for
   -- a Neovim 194 columns wide. Read each time the windows are laid out.
   stack_sides_below = 80,
+  -- The file panel in a narrow Neovim.
+  hide_files_panel = {
+    -- Whether it is hidden while it would leave either side fewer columns
+    -- than when_sides_columns_below: true or false. Read each time the
+    -- windows are laid out, as when_sides_columns_below is.
+    enabled = true,
+    -- A whole number of 1 or more. With the other defaults the sides are
+    -- stacked by then, and the panel is hidden in a Neovim under 73 columns
+    -- wide.
+    when_sides_columns_below = 40,
+  },
   -- Whether the file panel shows an icon for each file and folder, when
   -- nvim-web-devicons is installed: true or false. Without nvim-web-devicons
   -- there are none either way, so it need not be set to false. Read each time
