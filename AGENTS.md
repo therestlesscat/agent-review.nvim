@@ -171,6 +171,15 @@ A proposed item says how it passed each.
   job ends, and Ctrl-C kills the job (signal 9). During a plain wait, keys
   typed run after the command ends, and a request answered in the middle of
   a typed command reads mode `n` (#14; 0.10.0, 0.11.3, 0.12.5; 2026-12-01).
+- **What stops on Ctrl-C asks whether the wait was stopped, not whether the
+  command was killed.** A git command that ends at the same moment keeps its
+  normal result, so `:AgentReview open` went on in 36 of 800 runs under load
+  (0.10.0 and 0.12.7). A git command added to the listing takes `wait`, waits
+  through `result` (`git.lua`), and passes its stop on (#31, 2026-12-16).
+- **A killed stand-in script can keep `vim.system` waiting: its `sleep` child
+  holds the output pipe.** Killed after 0.2 s, `sh -c 'sleep 2; exit'` ended
+  after 2.0 s on 0.12.7 and 0.2 s on 0.10.0. With the child's output sent to
+  `/dev/null`, it ended after 0.2 s on both (#31, 2026-12-16).
 - **In a message the plugin shows, what changes goes first.** Under noice,
   at 80 columns, a message shows in a box at the top right cut to about 31
   characters with "…": #14's mark at the end of
