@@ -203,7 +203,7 @@ end
 
 -- The keywords the skill acts on: each starts a line the tool prints.
 local KEYWORDS = {
-  'NO CHANGES', 'OPEN SESSION', 'MODE', 'DRAFTS', 'UNANSWERED', 'OPEN', 'OPENED', 'NEXT', 'SESSION',
+  'NO CHANGES', 'OPEN SESSION', 'MODE', 'DRAFTS', 'UNANSWERED', 'OPEN', 'OPENED', 'REFUSED', 'NEXT', 'SESSION',
   'EVENT batch', 'FILE', 'COMMENTS', 'AGAIN', 'EVENT none', 'EVENT superseded', 'EVENT closed', 'EVENT finish',
   'CLOSED',
 }

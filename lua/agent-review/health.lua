@@ -85,7 +85,16 @@ local function repository_part(git_ok)
     return
   end
   local data, why = nil, newest.error
-  if not why then data, why = session.load(newest.dir) end
+  local refusal
+  if not why then
+    local newer
+    data, why, newer = session.load(newest.dir)
+    refusal = session.refusal(newest.dir, data, newer)
+  end
+  if refusal then
+    report('warn')(('the newest review, %s, does not open: %s'):format(newest.id, refusal))
+    return
+  end
   if not data then
     report('warn')(('the newest review, %s, cannot be read: %s'):format(newest.id, printable(why)))
     return

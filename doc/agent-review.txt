@@ -117,7 +117,10 @@ of the repository, and each is updated on its own:
   working.
 When a review was started by a copy of the tool at another version than the
 Neovim plugin, Neovim says so when the review opens, and which copy to
-update.
+update. When the two copies do not work together, Neovim does not open the
+review: a dialog says which copy to update, and to start a new review. Asked
+for by the agent's `start` while you type, it waits until Neovim is back in
+Normal mode. A review that is over still opens read-only.
 
 `main`, the default branch, holds releases; `rc` holds development builds,
 each change as it is made. The commands above follow `main`. To follow tags
@@ -638,7 +641,9 @@ agent-review start [--staged | --base <ref>] [--replace] [--repo <path>]
         OPENED              the review opened in the Neovim whose terminal
                             the agent runs in, unless that Neovim's
                             `agent_terminal.open` is off or it cannot be
-                            reached; or else:
+                            reached;
+        REFUSED <why>       that Neovim's plugin and this tool do not work
+                            together: no review opened, and why; or else:
         OPEN <command>      the command that opens it, for the user
         NEXT <command>      the wait command for the agent to run
         CLOSED <id>         an earlier open review this start closed, one

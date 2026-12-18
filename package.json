@@ -1,6 +1,6 @@
 {
   "name": "agent-review",
-  "version": "0.2.55",
+  "version": "0.3.56",
   "description": "Review what the agent changed, side by side in Neovim, and have it answer each comment.",
   "license": "MIT",
   "repository": "https://github.com/therestlesscat/agent-review.nvim",

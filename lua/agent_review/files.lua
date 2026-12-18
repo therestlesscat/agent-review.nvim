@@ -29,7 +29,8 @@ end
 -- The object in the JSON file at `path`, null values left out. Returns nil
 -- when there is no such file. Returns nil and the reason for a file that
 -- cannot be read, holds something else, or has a version newer than
--- `max_version`, which this copy could misread.
+-- `max_version`, which this copy could misread; of such a file, what it holds
+-- is the third value, for a message to name who wrote it.
 function M.read_json(path, max_version)
   local text, err = M.read(path)
   if not text then return nil, err end
@@ -40,7 +41,7 @@ function M.read_json(path, max_version)
   end
   if data.version > max_version then
     return nil, ('%s was written by a newer agent-review (version %s, this copy reads up to %d); '
-      .. 'update the copy of agent-review in %s'):format(path, data.version, max_version, ROOT)
+      .. 'update the copy of agent-review in %s'):format(path, data.version, max_version, ROOT), data
   end
   return data
 end

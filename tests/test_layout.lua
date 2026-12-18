@@ -3456,4 +3456,146 @@ T['the panel key']['from Insert mode, the panel opens in Normal mode'] = functio
   eq({ where(), child.fn.mode(1), child.v.errmsg }, { 'panel', 'n', '' })
 end
 
+
+T['incompatible'] = MiniTest.new_set()
+
+-- Sets `fields` in the session.json of the review `id` of `top`; returns the
+-- review's folder.
+local function change_session(top, id, fields)
+  local path = ('%s/.agent-review/%s/session.json'):format(top, id)
+  H.write(path, vim.json.encode(vim.tbl_extend('force', vim.json.decode(H.read(path)), fields)))
+  return vim.fs.dirname(path)
+end
+
+-- Opens the newest review of `top`: the dialogs the child showed, its
+-- messages, its tabs, and whether the review in `dir` got a lock.
+local function opened(top, dir)
+  child.lua([[
+    _G.dialogs = {}
+    -- The words, with the lines the dialog breaks them into joined again.
+    vim.fn.confirm = function(msg, buttons) table.insert(_G.dialogs, { (msg:gsub('\n(.)', ' %1')), buttons }) return 1 end
+  ]])
+  child.fn.chdir(top)
+  child.cmd('AgentReview open')
+  return { child.lua_get('_G.dialogs'), notes(), tabs(), vim.uv.fs_stat(dir .. '/nvim.lock') ~= nil }
+end
+
+-- What a dialog of `text` gives confirm(): question.confirm ends it in a line
+-- break.
+local function dialog(text) return { 'agent-review: ' .. text .. '\n', '&OK' } end
+
+-- Format number 2 is the next one after VERSION in session.lua, so that a
+-- check off by one takes it as its own: raise it with VERSION.
+T['incompatible']['a review too new is refused: update the plugin'] = function()
+  local top, id = started_by('99.0.0')
+  local own = child.lua('return require("agent_review.version").version')
+  eq(opened(top, change_session(top, id, { version = 2 })), { { dialog(
+    ('update the plugin in Neovim, restart Neovim and start a new review: 99.0.0 started this one, '
+      .. 'and this Neovim has %s'):format(own)) }, {}, 1, false })
+end
+
+T['incompatible']['a review of a tool too old is refused: update the agent'] = function()
+  local own = child.lua('return require("agent_review.version").version')
+  for _, old in ipairs({ '0.0.1', '0.1.0-dev.3', '0.1.0-dev.3+abc' }) do
+    local top, id = started_by(old)
+    eq(opened(top, change_session(top, id, {})), { { dialog(
+      ("update the agent's plugin (README, Updating) and start a new review: %s started this one, "
+        .. 'and this Neovim has %s'):format(old, own)) }, {}, 1, false })
+  end
+end
+
+T['incompatible']['a review of a tool too old whose log is damaged is refused'] = function()
+  local top, id = started_by('0.1.0-dev.3')
+  local dir = change_session(top, id, {})
+  H.write(dir .. '/events.jsonl', 'no event\n')
+  local said = opened(top, dir)
+  local text = said[1][1] and said[1][1][1] or ''
+  eq({ #said[1], text:find("update the agent's plugin", 1, true) ~= nil, said[3] }, { 1, true, 1 })
+end
+
+-- One review a case: two started in the same second clash (AGENTS.md).
+for _, version in ipairs({ '0.1.0-dev.4', 'garbage' }) do
+  T['incompatible']['guard: a review of tool ' .. version .. ' opens'] = function()
+    local top, id = started_by(version)
+    eq(opened(top, change_session(top, id, {}))[3], 2)
+  end
+end
+
+T['incompatible']['guard: a review that is over opens read-only whatever tool started it'] = function()
+  local top, id = started_by('0.1.0-dev.3')
+  local dir = change_session(top, id, {})
+  assert(require('agent_review.events').append(dir, { type = 'finish' }))
+  eq(opened(top, dir)[3], 2)
+  eq(child.lua('return require("agent_review.ui.layout").current().read_only'), 'finished')
+end
+
+-- nvim -c 'AgentReview open', as the OPEN line runs it.
+T['incompatible']['at startup, the refusal is a dialog too'] = function()
+  local top, id = started_by('0.1.0-dev.3')
+  change_session(top, id, {})
+  child.restart({ '--cmd', 'set runtimepath^=' .. vim.fn.fnameescape(H.root), '--cmd',
+    'lua _G.dialogs = {} vim.fn.confirm = function(msg) table.insert(_G.dialogs, msg) return 1 end',
+    '-c', 'AgentReview open ' .. id .. ' ' .. vim.fn.fnameescape(top) })
+  eq(vim.wait(2000, function() return #child.lua_get('_G.dialogs') > 0 end, 20), true)
+  local said = child.lua_get('_G.dialogs')
+  eq({ #said, said[1]:find("update the agent's plugin", 1, true) ~= nil, tabs() }, { 1, true, 1 })
+end
+
+-- On Neovim 0.11 and later confirm() runs scheduled work while it waits; a
+-- plain vim.wait does on 0.10 too, as a stand-in for the user's reading.
+T['incompatible']['a second refusal while the dialog is open asks nothing inside it'] = function()
+  local top, id = started_by('0.1.0-dev.3')
+  change_session(top, id, {})
+  child.fn.chdir(top)
+  child.lua([[
+    _G.depth, _G.deepest, _G.asked = 0, 0, 0
+    vim.fn.confirm = function()
+      _G.asked, _G.depth = _G.asked + 1, _G.depth + 1
+      _G.deepest = math.max(_G.deepest, _G.depth)
+      vim.wait(300)
+      _G.depth = _G.depth - 1
+      return 1
+    end
+    local command = require('agent_review.command')
+    vim.schedule(function() command.run({ 'open' }) end)
+    vim.schedule(function() command.run({ 'open' }) end)
+  ]])
+  eq(vim.wait(3000, function() return child.lua_get('_G.asked') > 0 and child.lua_get('_G.depth') == 0 end, 20), true)
+  vim.uv.sleep(400)
+  eq({ child.lua_get('_G.deepest'), child.lua_get('_G.asked'), tabs() }, { 1, 1, 1 })
+end
+
+T['incompatible']['guard: a review that a newer one replaced opens read-only whatever tool started it'] = function()
+  local top, id = started_by('0.1.0-dev.3')
+  local dir = change_session(top, id, {})
+  H.write(dir .. '/closed', '{}')
+  eq(opened(top, dir)[3], 2)
+  eq(child.lua('return require("agent_review.ui.layout").current().read_only'), 'replaced by a newer review')
+end
+
+-- noice.nvim shows a dialog in a box as wide as the screen, 76 columns inside
+-- at 80, and cuts each line at its edge.
+T['incompatible']['the dialog breaks its words into lines that fit the screen'] = function()
+  local top, id = started_by('0.1.0-dev.3+a-build-name-that-makes-it-long')
+  local dir = change_session(top, id, {})
+  child.o.columns = 80
+  child.lua([[
+    _G.raw = nil
+    vim.fn.confirm = function(msg) _G.raw = msg return 1 end
+  ]])
+  child.fn.chdir(top)
+  child.cmd('AgentReview open')
+  local lines = vim.split(child.lua('return _G.raw or ""'), '\n', { trimempty = true })
+  local widths = vim.tbl_map(function(line) return vim.fn.strdisplaywidth(line) <= 72 end, lines)
+  eq({ #lines > 1, widths, table.concat(lines, ' '):find('and this Neovim has ', 1, true) ~= nil },
+    { true, vim.tbl_map(function() return true end, lines), true })
+  eq(vim.uv.fs_stat(dir .. '/nvim.lock'), nil)
+end
+
+T['incompatible']['guard: one too new that names no tool is refused as before'] = function()
+  local top, id = started_by('99.0.0')
+  local said = opened(top, change_session(top, id, { version = 99, tool = 5 }))
+  eq({ said[1], said[2][1]:find('was written by a newer agent-review', 1, true) ~= nil, said[3] }, { {}, true, 1 })
+end
+
 return T

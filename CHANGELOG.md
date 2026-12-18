@@ -2,6 +2,14 @@
 
 Every version of agent-review, newest first. A release is tagged on `main`, the default branch (`v0.1.42`). Between releases, `rc` holds development builds: each change to the Neovim plugin, the `agent-review` tool or the skill raises the last number of the version there (`0.1.43`, `0.1.44`, ...), so that the copies in Neovim, Claude Code, Codex and OpenCode, each updated on its own, can be told apart, and a release takes the version `rc` has then. The last number counts builds: before 0.1.42, development builds were 0.1.0-dev.1 to 0.1.0-dev.41. A change that only touches tests or documentation keeps its version and is not listed here.
 
+## 0.3 - Copies that say when they do not work together
+
+*17 December 2026*
+
+A review is refused, in a dialog that says which copy to update, when the tool the agent runs and the plugin in Neovim do not work together.
+
+- **0.3.56** - A review whose tool and Neovim plugin do not work together is no longer opened: a dialog says which side to update and to start a new review, and the agent's `start` prints `REFUSED` with the same words. Before, a newer tool's review was refused with an error that began with the file's path, and an older tool's review opened and could fail partway through. The dialog waits while you type, until Neovim is back in Normal mode. A review that is over still opens read-only, and the tools before 0.1.0-dev.4, which lose the final comment, are refused (#37).
+
 ## 0.2 - Reviews that follow Neovim's width
 
 *17 December 2026*

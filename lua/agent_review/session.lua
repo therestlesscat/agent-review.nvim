@@ -7,7 +7,11 @@ local git = require('agent_review.git')
 
 local M = {}
 
--- The version of session.json, comments.json and closed.
+-- The version of session.json, comments.json and closed. It is raised when a
+-- plugin before the change could not work with a review that this tool starts,
+-- whichever file, command or call the change is in: every plugin refuses to
+-- open a review whose session.json has a newer one. The reverse, a tool that
+-- could not work with this plugin, is OLDEST_TOOL in version.lua.
 local VERSION = 1
 
 local MODES = { worktree = true, staged = true, branch = true }
@@ -222,11 +226,12 @@ end
 
 -- The contents of session.json in `dir`, or nil and the reason. base_commit
 -- goes into git commands, and an agent can write the file: one that is an
--- option could make git write somewhere.
+-- option could make git write somewhere. Of one that is too new, what it
+-- holds is the third value, as read_json gives it.
 function M.load(dir)
   local path = dir .. '/session.json'
-  local session, err = files.read_json(path, VERSION)
-  if not session then return nil, err or (path .. ' is missing') end
+  local session, err, newer = files.read_json(path, VERSION)
+  if not session then return nil, err or (path .. ' is missing'), newer end
   if not MODES[session.mode] then return nil, path .. ' is damaged: no mode' end
   for _, field in ipairs({ 'base_commit', 'head_commit' }) do
     if session[field] ~= nil and not is_commit(session[field]) then
@@ -264,6 +269,20 @@ function M.state(dir)
   started, err = vim.uv.fs_lstat(dir .. '/session.json')
   if not started then return nil, err end
   return 'open'
+end
+
+-- Why the review in `dir` is not opened, as version.refusal says it, given
+-- what load returned of it. One that is over needs no agent, and opens
+-- read-only whatever tool started it.
+function M.refusal(dir, data, newer)
+  local version = require('agent_review.version')
+  if newer then return version.refusal(newer, true) end
+  local why = data and version.refusal(data)
+  -- Its state only then: reading it reads the whole event log.
+  if not why then return nil end
+  local state = M.state(dir)
+  if state == 'finished' or state == 'closed' then return nil end
+  return why
 end
 
 -- The sessions of the repository `top`, newest first: `id`, `dir` and

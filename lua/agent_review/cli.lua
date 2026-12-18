@@ -139,16 +139,18 @@ local function mode_of(address, ms)
 end
 
 -- Asks the Neovim at `address`, the one the agent runs in, to open the review
--- `id` of the repository `top`, within 5 seconds. Returns true when it did.
+-- `id` of the repository `top`, within 5 seconds. Returns the line to print:
+-- OPENED, or REFUSED and why when its plugin does not work with this tool; nil
+-- when it did not open it for another reason.
 local function open_in(address, id, top)
   local limit, started = 5000, vim.uv.hrtime()
   local mode = mode_of(address, limit)
   -- At a prompt (hit-enter, more, a dialog) its mode starts with r. Other
   -- blocking states, such as a key of a mapping still pending, end by
   -- themselves, and the request below is answered then.
-  if not mode or (mode.blocking and tostring(mode.mode):sub(1, 1) == 'r') then return false end
+  if not mode or (mode.blocking and tostring(mode.mode):sub(1, 1) == 'r') then return nil end
   local left = limit - math.floor((vim.uv.hrtime() - started) / 1e6)
-  if left <= 0 then return false end
+  if left <= 0 then return nil end
   local function literal(text) return "'" .. text:gsub("'", "''") .. "'" end
   local nvim = vim.env.AGENT_REVIEW_NVIM
   if nvim == nil or nvim == '' then nvim = vim.v.progpath end
@@ -156,11 +158,12 @@ local function open_in(address, id, top)
     nvim, '--clean', '--headless', '--server', address, '--remote-expr',
     ("v:lua.require'agent_review.command'.remote(%s, %s)"):format(literal(id), literal(top)),
   }, { text = true })
-  if not ok then return false end
+  if not ok then return nil end
   -- A Neovim that never answers ignores the TERM of the option timeout; this
   -- one ends it with KILL.
   local res = job:wait(left)
-  return res.code == 0 and res.stdout == 'OPENED'
+  local answer = res.code == 0 and res.stdout or ''
+  if answer == 'OPENED' or answer:find('^REFUSED %C+$') then return answer end
 end
 
 -- The MODE line of a review of `mode`, against `ref` when it is a branch,
@@ -338,8 +341,11 @@ commands.start = function(args)
   say('%s', mode_line(mode, ref, base))
   say('FILES %d', #rows)
   local nvim = vim.env.NVIM
-  if nvim and nvim ~= '' and open_in(nvim, id, top) then
+  local answer = nvim and nvim ~= '' and open_in(nvim, id, top)
+  if answer == 'OPENED' then
     say('OPENED')
+  elseif answer then
+    say('REFUSED %s', (answer:gsub('^REFUSED ', '')))
   else
     say('OPEN %s', open_command(id, top))
   end

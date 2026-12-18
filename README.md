@@ -487,7 +487,11 @@ its documentation, every 24 hours. Each update leaves the previous
 version's folder in OpenCode's cache, which keeps a review in progress
 working. When a
 review was started by a copy at another version than your Neovim's, Neovim
-says so when the review opens, and which side to update. A release is
+says so when the review opens, and which side to update. When the two
+copies do not work together, Neovim does not open the review: a dialog says
+which side to update, and to start a new review, and an agent running in a
+terminal of that Neovim gets `REFUSED` with the same words. A review that is over still opens
+read-only. A release is
 tagged on `main` (`v0.1.42`). On `rc`, each change to the Neovim plugin,
 the tool or the skill raises the last number of its version (`0.1.43`,
 `0.1.44`, ...), so a copy that follows `rc` fetches each one; a release

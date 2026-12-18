@@ -80,6 +80,10 @@ first is the `OPEN` line as printed, without the word `OPEN`:
 If the tool printed `OPENED` instead, the review opened in the user's own
 Neovim: say so.
 
+If it printed `REFUSED`, the review is not open: your copy of the tool and the
+one in the user's Neovim do not work together. Tell the user what the line
+says, and stop: do not wait on this review, and leave the update to the user.
+
 Never run the `OPEN` line yourself. It starts a Neovim you cannot see, which
 takes the review, and the user's own Neovim then opens it read-only.
 

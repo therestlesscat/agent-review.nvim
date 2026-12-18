@@ -278,9 +278,9 @@ T['the repository']['two reviews, the newest finished'] = function()
 end
 
 T['the repository']['the newest started by another version'] = function()
-  reviews(1, '0.0.1')
+  reviews(1, '0.1.0-dev.4')
   local own = child.lua('return require("agent_review.version").version')
-  eq(repository_rows()[2], ("WARNING the newest review: the agent runs 0.0.1, this Neovim %s: update the "
+  eq(repository_rows()[2], ("WARNING the newest review: the agent runs 0.1.0-dev.4, this Neovim %s: update the "
     .. "agent's plugin (README, Updating)"):format(own))
 end
 
@@ -332,6 +332,16 @@ T['the repository']['guard: the page writes nothing and shows no message'] = fun
   child.lua('_G.notes = {}')
   page()
   eq({ snapshot(top), child.lua_get('_G.notes') }, { before, {} })
+end
+
+
+T['the repository']['the newest does not open: the words of the refusal'] = function()
+  local top, id = reviews(1, '0.1.0-dev.3')
+  local start = ('WARNING the newest review, %s, does not open: '):format(id)
+  eq(vim.startswith(repository_rows()[1], start .. "update the agent's plugin"), true)
+  local path = top .. '/.agent-review/' .. id .. '/session.json'
+  H.write(path, vim.json.encode(vim.tbl_extend('force', vim.json.decode(H.read(path)), { version = 99 })))
+  eq(vim.startswith(repository_rows()[1], start .. 'update the plugin in Neovim'), true)
 end
 
 return T

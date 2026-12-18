@@ -484,7 +484,7 @@ end
 T['Esc after :q opens the review again without its version notice'] = function()
   local top, dir = repo()
   local data = vim.json.decode(H.read(dir .. '/session.json'))
-  data.tool = { version = '0.0.1' }
+  data.tool = { version = '0.1.0-dev.4' }
   H.write(dir .. '/session.json', vim.json.encode(data))
   child.fn.chdir(top)
   child.cmd('AgentReview open')

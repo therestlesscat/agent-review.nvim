@@ -14,6 +14,12 @@ local function start_child(bare)
   child.lua([[
     _G.notes, _G.shown = {}, vim.notify
     vim.notify = function(msg) table.insert(_G.notes, msg) end
+    _G.dialogs = {}
+    vim.fn.confirm = function(msg, buttons)
+      -- The words, with the lines the dialog breaks them into joined again.
+      table.insert(_G.dialogs, { (msg:gsub('\n(.)', ' %1')), buttons, vim.api.nvim_get_mode().mode })
+      return 1
+    end
   ]])
 end
 
@@ -762,14 +768,14 @@ end
 -- Back in Insert mode, -- INSERT -- drew over it. :stopinsert clears the
 -- last line too: the notice is shown after it.
 T['the version notice shows after an open with Ctrl-O'] = function()
-  review_in('ctrlnotice', '0.0.1')
+  review_in('ctrlnotice', '0.1.0-dev.4')
   screen(160)
   shown()
   child.cmd('edit a.txt')
   child.type_keys('i', '<C-o>:AgentReview open<CR>')
   eq({ settled(2), in_new_side() }, { 'n', true })
   local own = child.lua('return require("agent_review.version").version')
-  local notice = ("agent-review: the agent runs 0.0.1, this Neovim %s: update the agent's plugin (README, Updating)")
+  local notice = ("agent-review: the agent runs 0.1.0-dev.4, this Neovim %s: update the agent's plugin (README, Updating)")
     :format(own)
   eq(vim.wait(2000, function() return last_line() == notice end, 20), true)
 end
@@ -798,6 +804,153 @@ T['agent_terminal.open is read at each start'] = function()
   terminal_open(true)
   _, out = start(top, { NVIM = address })
   eq({ out[4], child.fn.tabpagenr('$') }, { 'OPENED', 2 })
+end
+
+
+T['a Neovim whose plugin does not work with the tool: REFUSED and why, nothing opens'] = function()
+  local top = repo_named('refused')
+  local address = host()
+  child.lua('require("agent_review.version").OLDEST_TOOL = "99.0.0"')
+  local code, out = start(top, { NVIM = address })
+  local own = require('agent_review.version').version
+  local why = ("update the agent's plugin (README, Updating) and start a new review: %s started this one, "
+    .. 'and this Neovim has %s'):format(own, own)
+  eq({ code, out[4], child.fn.tabpagenr('$') }, { 0, 'REFUSED ' .. why, 1 })
+  eq(vim.wait(2000, function() return #child.lua_get('_G.dialogs') > 0 end, 20), true)
+  eq({ child.lua_get('_G.dialogs'), child.lua_get('_G.notes') }, { { { 'agent-review: ' .. why .. '\n', '&OK', 'n' } }, {} })
+end
+
+-- Typed in the agent's terminal, Enter or o would answer the dialog unread.
+T['in Terminal mode, the refusal waits for Terminal mode to end'] = function()
+  local top = repo_named('refusedterminal')
+  local address = host()
+  child.lua('require("agent_review.version").OLDEST_TOOL = "99.0.0"')
+  in_terminal()
+  eq(vim.startswith(timed_start(top, address), 'REFUSED '), true)
+  vim.uv.sleep(200)
+  eq({ child.lua_get('_G.dialogs'), child.api.nvim_get_mode().mode }, { {}, 't' })
+  -- One command run with Ctrl-\ Ctrl-O goes back to Terminal mode: still no dialog.
+  child.type_keys([[<C-\><C-o>:let g:ran = 1<CR>]])
+  eq(vim.wait(2000, function() return child.api.nvim_get_mode().mode == 't' end, 20), true)
+  vim.uv.sleep(200)
+  eq({ child.g.ran, child.lua_get('_G.dialogs') }, { 1, {} })
+  child.type_keys([[<C-\><C-n>]])
+  eq(vim.wait(2000, function() return #child.lua_get('_G.dialogs') > 0 end, 20), true)
+  local said = child.lua_get('_G.dialogs')
+  eq({ #said, said[1][1]:find("update the agent's plugin", 1, true) ~= nil, said[1][3], child.lua_get('_G.notes') },
+    { 1, true, 'nt', {} })
+  -- Shown once only.
+  child.cmd('startinsert')
+  eq(vim.wait(2000, function() return child.api.nvim_get_mode().mode == 't' end, 20), true)
+  child.type_keys([[<C-\><C-n>]])
+  vim.uv.sleep(200)
+  eq(#child.lua_get('_G.dialogs'), 1)
+end
+
+T['in Terminal mode, of two refusals waiting, the newer is shown alone'] = function()
+  local top = repo_named('refusedtwice')
+  local address = host()
+  child.lua('require("agent_review.version").OLDEST_TOOL = "99.0.0"')
+  in_terminal()
+  local first = timed_start(top, address)
+  vim.uv.sleep(1100)
+  -- So that the two refusals say different things.
+  child.lua('require("agent_review.version").version = "0.2.98"')
+  local second = timed_start(top, address)
+  eq({ vim.startswith(first, 'REFUSED '), vim.startswith(second, 'REFUSED ') }, { true, true })
+  child.type_keys([[<C-\><C-n>]])
+  eq(vim.wait(2000, function() return #child.lua_get('_G.dialogs') > 0 end, 20), true)
+  vim.uv.sleep(200)
+  local said = child.lua_get('_G.dialogs')
+  eq({ #said, vim.endswith(said[1][1], 'this Neovim has 0.2.98\n') }, { 1, true })
+end
+
+-- Out of Terminal mode and on into Insert mode in a file, as Ctrl-\ Ctrl-O
+-- with a move to another window does: the dialog waits for Normal mode.
+T['in Terminal mode, the refusal waits through Insert mode in a file'] = function()
+  local top = repo_named('refusedinsert')
+  local address = host()
+  child.lua('require("agent_review.version").OLDEST_TOOL = "99.0.0"')
+  child.cmd('vnew')
+  in_terminal()
+  eq(vim.startswith(timed_start(top, address), 'REFUSED '), true)
+  child.type_keys([[<C-\><C-o><C-w>p]])
+  eq(vim.wait(2000, function() return child.api.nvim_get_mode().mode == 'i' end, 20), true)
+  vim.uv.sleep(200)
+  eq(child.lua_get('_G.dialogs'), {})
+  child.type_keys('<Esc>')
+  eq(vim.wait(2000, function() return #child.lua_get('_G.dialogs') > 0 end, 20), true)
+  eq(vim.tbl_map(function(d) return d[3] end, child.lua_get('_G.dialogs')), { 'n' })
+end
+
+-- A mapping that leaves Terminal mode for another terminal, where an
+-- autocommand starts Terminal mode again: the dialog waits on.
+T['in Terminal mode, the refusal waits through a move to another terminal'] = function()
+  local top = repo_named('refusedother')
+  local address = host()
+  child.lua('require("agent_review.version").OLDEST_TOOL = "99.0.0"')
+  child.cmd('terminal cat')
+  child.cmd('vnew')
+  in_terminal()
+  child.cmd('autocmd WinEnter term://* startinsert')
+  child.cmd([[tnoremap <F3> <C-\><C-n><C-w>p]])
+  eq(vim.startswith(timed_start(top, address), 'REFUSED '), true)
+  child.type_keys('<F3>')
+  vim.uv.sleep(200)
+  eq({ child.lua_get('_G.dialogs'), child.api.nvim_get_mode().mode }, { {}, 't' })
+  child.type_keys([[<C-\><C-n>]])
+  eq(vim.wait(2000, function() return #child.lua_get('_G.dialogs') > 0 end, 20), true)
+  eq(vim.tbl_map(function(d) return d[3] end, child.lua_get('_G.dialogs')), { 'nt' })
+end
+
+-- Asked for by the user, in Terminal mode too.
+T['in Terminal mode, :AgentReview open of a refused review shows the dialog at once'] = function()
+  local top = repo_named('refusedcmd')
+  start_child()
+  child.lua('require("agent_review.version").OLDEST_TOOL = "99.0.0"')
+  local _, out = start(top, {})
+  local id = out[1]:match('^SESSION (%S+)$')
+  in_terminal()
+  child.cmd(('tnoremap <F4> <Cmd>AgentReview open %s %s<CR>'):format(id, top))
+  child.type_keys('<F4>')
+  eq(vim.wait(2000, function() return #child.lua_get('_G.dialogs') > 0 end, 20), true)
+  local said = child.lua_get('_G.dialogs')
+  eq({ #said, said[1][3], child.fn.tabpagenr('$') }, { 1, 't', 1 })
+end
+
+-- The same when the user opens a review that works: with Ctrl-\ Ctrl-O from
+-- the terminal, which ends Terminal mode as the review opens.
+T['in Terminal mode, a refusal still waiting is dropped when :AgentReview open opens a review'] = function()
+  local top = repo_named('refusedthenmine')
+  local address = host()
+  local oldest = child.lua_get('require("agent_review.version").OLDEST_TOOL')
+  child.lua('require("agent_review.version").OLDEST_TOOL = "99.0.0"')
+  in_terminal()
+  local _, out = start(top, { NVIM = address })
+  eq(vim.startswith(out[4], 'REFUSED '), true)
+  local id = out[1]:match('^SESSION (%S+)$')
+  child.lua(('require("agent_review.version").OLDEST_TOOL = %q'):format(oldest))
+  child.type_keys(([[<C-\><C-o>:AgentReview open %s %s<CR>]]):format(id, top))
+  eq(vim.wait(2000, function() return child.fn.tabpagenr('$') == 2 end, 20), true)
+  vim.uv.sleep(200)
+  eq(child.lua_get('_G.dialogs'), {})
+end
+
+-- Once the review opens, what an older start had to say no longer holds.
+T['in Terminal mode, a refusal still waiting is dropped when a later start opens the review'] = function()
+  local top = repo_named('refusedthenopened')
+  local address = host()
+  local oldest = child.lua_get('require("agent_review.version").OLDEST_TOOL')
+  child.lua('require("agent_review.version").OLDEST_TOOL = "99.0.0"')
+  in_terminal()
+  eq(vim.startswith(timed_start(top, address), 'REFUSED '), true)
+  vim.uv.sleep(1100)
+  child.lua(('require("agent_review.version").OLDEST_TOOL = %q'):format(oldest))
+  eq(timed_start(top, address), 'OPENED')
+  child.type_keys([[<C-\><C-n>]])
+  eq(notes(2), { READY, READY })
+  vim.uv.sleep(200)
+  eq(child.lua_get('_G.dialogs'), {})
 end
 
 return T

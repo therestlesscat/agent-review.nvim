@@ -2764,7 +2764,8 @@ local function make_tab(review, place)
 end
 
 -- Opens the review in the folder `dir` of the repository `top` in a tab of
--- its own, or goes to its tab. Returns true, or nil and the reason. When the
+-- its own, or goes to its tab. Returns true, or nil and the reason, with true
+-- after it when its tool and this plugin do not work together. When the
 -- review opens in a new tab, `review.notice` holds what version.notice says,
 -- and why the review is read-only when the panel, which says it, is hidden;
 -- unless `quiet` it is shown. `at`, when given, says where the new tab
@@ -2794,7 +2795,9 @@ function M.open(top, dir, force, quiet, wait, at)
       return true
     end
   end
-  local data, err = session.load(dir)
+  local data, err, newer = session.load(dir)
+  local refusal = session.refusal(dir, data, newer)
+  if refusal then return nil, refusal, true end
   if not data then return nil, err end
   -- Before the file list is asked, and the comments and replies read: a file
   -- staged, or a reply that lands, in between is new to the first look.

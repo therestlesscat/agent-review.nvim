@@ -2,6 +2,7 @@
 local config = require('agent_review.config')
 local git = require('agent_review.git')
 local layout = require('agent_review.ui.layout')
+local question = require('agent_review.ui.question')
 local session = require('agent_review.session')
 local sides = require('agent_review.ui.sides')
 local spinner = require('agent_review.ui.spinner')
@@ -60,6 +61,77 @@ local function open(id, repo, force, quiet, wait)
   return layout.open(top, dir, force, quiet, wait)
 end
 
+-- Set while the refusal's dialog waits for a key: on Neovim 0.11 and later
+-- confirm() runs scheduled callbacks while it waits, and a second refusal
+-- would ask inside the first.
+local asking = false
+-- The refusal that waits for Normal mode, if any: a newer one takes its place,
+-- and an open that succeeds drops it.
+local waiting
+
+-- Whether keys the user types may answer a dialog unread: in any mode but
+-- Normal, or with a key sequence pending.
+local function typing()
+  local mode = vim.api.nvim_get_mode()
+  return (mode.mode ~= 'n' and mode.mode ~= 'nt') or mode.blocking
+end
+
+-- `text` broken at spaces into lines of at most the screen's width less 8:
+-- noice.nvim shows a dialog in a box as wide as the screen and cuts each line
+-- at its edge, where plain Neovim wraps it. A longer word keeps a line of its
+-- own.
+local function fit(text)
+  local width, lines, line = math.max(20, vim.o.columns - 8), {}, nil
+  for word in text:gmatch('%S+') do
+    if line and vim.fn.strdisplaywidth(line .. ' ' .. word) <= width then
+      line = line .. ' ' .. word
+    else
+      if line then table.insert(lines, line) end
+      line = word
+    end
+  end
+  table.insert(lines, line)
+  return table.concat(lines, '\n')
+end
+
+local function drop()
+  waiting = nil
+  pcall(vim.api.nvim_del_augroup_by_name, 'agent_review_refused')
+end
+
+-- Says in a dialog why the review was refused, as a message can be cut or
+-- drawn over. At once when the user asked for the review (`now`). For an
+-- agent's start, only in Normal mode: Enter or o typed in a terminal or a file
+-- would answer it unread. It then waits for a change of mode and looks again
+-- once that change has run its course, as a mapping or an autocommand may go
+-- on to Insert or Terminal mode.
+local function refuse(why, now)
+  local function show()
+    if asking then return end
+    asking = true
+    local ok, err = pcall(question.confirm, fit('agent-review: ' .. why), '&OK', 1)
+    asking = false
+    if not ok then error(err, 0) end
+  end
+  drop()
+  if now then return show() end
+  local this = {}
+  waiting = this
+  local function try()
+    if waiting ~= this then return end
+    if not typing() then
+      drop()
+      return show()
+    end
+    vim.api.nvim_create_autocmd('ModeChanged', {
+      group = vim.api.nvim_create_augroup('agent_review_refused', { clear = true }),
+      once = true,
+      callback = function() vim.schedule(try) end,
+    })
+  end
+  try()
+end
+
 local function run(args, bang)
   local words, err = M.parse(args, bang)
   if not words then return nil, err end
@@ -71,7 +143,7 @@ local function run(args, bang)
     local pending, win = PENDING[vim.fn.mode(1)], vim.api.nvim_get_current_win()
     local loading = spinner.start(('agent-review: opening %s'):format(
       words.id and 'review ' .. words.id or 'the newest review'), 100)
-    local called, ok, why = pcall(open, words.id, words.repo, words.force, true, loading.wait)
+    local called, ok, why, refused = pcall(open, words.id, words.repo, words.force, true, loading.wait)
     loading.stop()
     if not called then error(ok, 0) end
     -- Run through <C-o> or <C-\><C-o>, with the cursor moved into the
@@ -80,6 +152,7 @@ local function run(args, bang)
     -- it was typed in, and :stopinsert also clears the last line, with a
     -- message given during the open.
     if ok and pending and vim.api.nvim_get_current_win() ~= win then vim.cmd.stopinsert() end
+    if ok then drop() end
     -- After the line is cleared, so that it stays; only for a tab this open
     -- made, as the notice of one that was open already was given.
     local review = layout.current()
@@ -87,7 +160,7 @@ local function run(args, bang)
       vim.notify('agent-review: ' .. review.notice, vim.log.levels.WARN)
       review.notice = nil
     end
-    return ok, why
+    return ok, why, refused
   end
   local review = layout.current()
   if not review then return nil, 'no review in this tab' end
@@ -121,7 +194,7 @@ function M.remote(id, top)
   -- Going back to the tab takes the cursor back to its window.
   local tab = vim.api.nvim_get_current_tabpage()
   -- The version notice joins the one message below.
-  local ok, opened, err = pcall(open, id, top, false, true)
+  local ok, opened, err, refused = pcall(open, id, top, false, true)
   if not ok then err = opened end
   local review = layout.find(session.resolve(top, id) or '')
   if vim.api.nvim_tabpage_is_valid(tab) then vim.api.nvim_set_current_tabpage(tab) end
@@ -155,6 +228,8 @@ function M.remote(id, top)
   -- cannot hold the answer. One message: a message shown after an error goes
   -- on a line of its own, and two lines are the hit-enter prompt.
   vim.schedule(function()
+    if refused then return refuse(why) end
+    if review then drop() end
     -- A newer start replaces what an older one has still to say.
     local group = vim.api.nvim_create_augroup('agent_review_ready', { clear = true })
     local text = message()
@@ -181,6 +256,7 @@ function M.remote(id, top)
       end,
     })
   end)
+  if refused then return 'REFUSED ' .. why end
   if not review then return 'not opened' end
   return 'OPENED'
 end
@@ -188,9 +264,10 @@ end
 -- Does what :AgentReview was asked for, and says why when it could not: the
 -- first line, as git may have more to say than a message should hold.
 function M.run(args, bang)
-  local called, ok, err = pcall(run, args, bang)
+  local called, ok, err, refused = pcall(run, args, bang)
   if called and ok then return end
   local message = tostring(called and err or ok):match('^[^\n]*')
+  if called and refused then return refuse(sides.printable(message), true) end
   vim.notify('agent-review: ' .. sides.printable(message), vim.log.levels.ERROR)
 end
 
