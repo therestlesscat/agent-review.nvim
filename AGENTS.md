@@ -184,7 +184,11 @@ A proposed item says how it passed each.
   at 80 columns, a message shows in a box at the top right cut to about 31
   characters with "…": #14's mark at the end of
   `agent-review: opening review <id> /` never showed; drawn first, it turned
-  (seen in tmux under noice, 2026-12-02).
+  (seen in tmux under noice, 2026-12-02). A `confirm()` dialog under noice is
+  a box as wide as the screen, 76 columns inside at 80, and each line is cut
+  at its edge where plain Neovim wraps it: the refusal lost its versions
+  until `fit` (`command.lua`) broke its text into lines (#37, seen in tmux
+  under noice, 2026-12-17).
 - **A message longer than `v:echospace` puts Neovim at the hit-enter
   prompt; one as long does not** (68 cells showed none at 80 columns, 69
   did; 0.10.0 and 0.12.5). Under the default `ruler`, `showcmd` and
@@ -320,6 +324,12 @@ A proposed item says how it passed each.
   brings #17's traceback back. A test stub that stands in for Ctrl-C throws
   `error('Keyboard interrupt', 0)`: without level 0, Lua puts the file and
   line first, and the error reads as another.
+- **A `confirm()` asked while Neovim starts (`nvim -c`) is drawn and waits
+  for its key, like any other:** it needs no wait for `VimEnter`. Its text is
+  not kept in `:messages`, so what it says is lost once it is answered. In a
+  one-button dialog, Enter, Esc and the button's letter answer it, and other
+  keys, such as `x` and `j`, do nothing; Enter or the letter typed for
+  something else answers it unread (#37, 0.10.0 and 0.12.5, 2026-12-17).
 - **On Neovim 0.11 and later, `confirm()` runs scheduled callbacks and timers
   while it waits for a key; 0.10 runs them after.** After `:tabclose`, each of
   a review's three `WinClosed` callbacks asked its own close question, nested
@@ -489,6 +499,11 @@ A proposed item says how it passed each.
   the number, so `child.wo[win].wrap` is always nil** and a case that
   compares two of them cannot fail. Use `child.lua`, or
   `child.api.nvim_get_option_value` (#7).
+- **`child.lua_get` gives `vim.NIL` for a nil, not nil:** a case that joins it
+  to a string throws, and fails other than on an assertion, which a
+  failing-first case must not
+  ([localrule.11.guardsfirst](.reverse-ponytail/WORKFLOW.md#localrule.11.guardsfirst)).
+  Such a case reads `child.lua('return x or ""')` (#37; 0.12.5, 2026-12-17).
 - **A probe run with `nvim -l` that sets `'columns'` and redraws several
   windows ends 0.11.2 and later with a core dump, whatever it tests.** It
   drives a child started with `--headless --embed` over RPC instead, with
