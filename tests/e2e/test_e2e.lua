@@ -21,6 +21,10 @@ local T = MiniTest.new_set({
 
 local AGENT = H.root .. '/tests/e2e/agent.sh'
 
+-- The tool the agent runs and the plugin in the user's Neovim: this version,
+-- but for the cases with a released one.
+local tool, plugin = H.tool, H.root
+
 -- A repository with a.lua and b.lua changed; returns its top folder and the
 -- path of the agent's log.
 local function repo()
@@ -65,7 +69,7 @@ end
 
 -- Starts the user's Neovim, with the plugin.
 local function start_child()
-  child.restart({ '--cmd', 'set runtimepath^=' .. vim.fn.fnameescape(H.root) })
+  child.restart({ '--cmd', 'set runtimepath^=' .. vim.fn.fnameescape(plugin) })
   child.o.columns, child.o.lines = 160, 40
   child.lua([[
     vim.g.maplocalleader = ','
@@ -123,7 +127,7 @@ local function in_terminal(nvim, top, log)
   nvim.cmd('autocmd TermClose * let g:agent_status = v:event.status')
   nvim.cmd(('terminal sh %s %s %s'):format(
     -- Escaped for :terminal too, which expands % and # in its command.
-    vim.fn.shellescape(AGENT, 1), vim.fn.shellescape(H.tool, 1), vim.fn.shellescape(log, 1)))
+    vim.fn.shellescape(AGENT, 1), vim.fn.shellescape(tool, 1), vim.fn.shellescape(log, 1)))
   -- A terminal's job leads a process group of its own.
   ends_with_case(nvim.lua_get('vim.fn.jobpid(vim.b.terminal_job_id)'))
 end
@@ -236,7 +240,7 @@ end
 T['the agent in a terminal of its own: the review opens from the OPEN line'] = function()
   local top, log = repo()
   -- In a process group of its own, so that the wait it runs is stopped with it.
-  local agent = vim.system({ 'sh', AGENT, H.tool, log }, {
+  local agent = vim.system({ 'sh', AGENT, tool, log }, {
     cwd = top, detach = true, clear_env = true, env = require('agent_review.process_env').exact(H.env()),
   })
   ends_with_case(agent.pid)
@@ -248,7 +252,7 @@ end
 
 T['a final comment written when finishing reaches the agent'] = function()
   local top, log = repo()
-  local agent = vim.system({ 'sh', AGENT, H.tool, log }, {
+  local agent = vim.system({ 'sh', AGENT, tool, log }, {
     cwd = top, detach = true, clear_env = true, env = require('agent_review.process_env').exact(H.env()),
   })
   ends_with_case(agent.pid)
@@ -268,6 +272,34 @@ T['the agent in a terminal of a Neovim without the plugin: the review opens from
   open_line(log)
   eq(review(top, log), vim.list_extend({ 'OPEN' }, AFTER))
   eq(status(bare), 0)
+end
+
+-- A review with one side at a released version (tests/run). When one fails
+-- after a change to what the two sides exchange, either keep that version
+-- working, or have it refused: raise VERSION in session.lua when its plugin
+-- is what stopped working, set OLDEST_TOOL in version.lua when its tool is,
+-- and have the cases of that side expect the refusal.
+T['tests/run names a released version'] = function()
+  eq((vim.env.AGENT_REVIEW_TEST_RELEASED or '') ~= '', true)
+end
+
+for _, rev in ipairs(vim.split(vim.env.AGENT_REVIEW_TEST_RELEASED or '', ' ', { trimempty = true })) do
+  for _, side in ipairs({ 'tool', 'plugin' }) do
+    for _, name in ipairs({
+      'the agent in a terminal of the Neovim with the plugin: the review opens there',
+      'a final comment written when finishing reaches the agent',
+    }) do
+      T[('the %s of %s: %s'):format(side, rev:sub(1, 7), name)] = function()
+        local old = H.root .. '/deps/released/' .. rev
+        if not vim.uv.fs_stat(old) then error('git has no commit ' .. rev .. ' (tests/run): fetch it') end
+        -- Not left over from another case in the same Neovim.
+        eq({ tool, plugin }, { H.tool, H.root })
+        MiniTest.finally(function() tool, plugin = H.tool, H.root end)
+        if side == 'tool' then tool = old .. '/bin/agent-review' else plugin = old end
+        T[name]()
+      end
+    end
+  end
 end
 
 return T

@@ -34,6 +34,9 @@ else
 fi
 mini="$root/deps/mini.test"
 mini_rev=e0ef84ad615f8348f451ee29b1d220cb93f6946c
+# The released versions, v0.1.42 and on: tests/e2e runs a review with the tool
+# of each and this plugin, and with this tool and the plugin of each.
+released="1062de48bea2e48c8c419821948d41a77251bf78"
 
 if [ ! -d "$mini/.git" ]; then
   mkdir -p "$root/deps"
@@ -97,6 +100,21 @@ tar -cf "$suite_home/tree.tar" "$@"
 tar -xf "$suite_home/tree.tar" -C "$tree"
 git -C "$mini" archive -o "$suite_home/mini.tar" "$mini_rev" lua
 tar -xf "$suite_home/mini.tar" -C "$tree/deps/mini.test"
+# Each released version is taken out of git from the top of the repository:
+# in a copy inside it, git archive run in the copy would take only the copy's
+# folder. It is left out where git cannot give it, as in a copy outside the
+# repository or a partial clone offline, with no fetch: the cases that need it
+# then say so.
+top=$(git -C "$root" rev-parse --show-toplevel 2>/dev/null) || top=
+for rev in $released; do
+  [ -n "$top" ] && git -C "$top" cat-file -e "$rev^{commit}" 2>/dev/null || continue
+  mkdir -p "$tree/deps/released/$rev"
+  if ! GIT_NO_LAZY_FETCH=1 git -C "$top" archive -o "$suite_home/released.tar" "$rev" bin lua plugin 2>/dev/null ||
+    ! tar -xf "$suite_home/released.tar" -C "$tree/deps/released/$rev"; then
+    rm -rf "$tree/deps/released/$rev"
+  fi
+done
+export AGENT_REVIEW_TEST_RELEASED="$released"
 cd "$tree"
 
 # The limit runs Neovim in a process group of its own, which a terminal's
