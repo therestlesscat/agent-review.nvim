@@ -586,22 +586,24 @@ end
 T['a file staged while the review opens is listed at the first look'] = function()
   local top = staged_setup()
   H.write(top .. '/e.lua', 'e = 1\n')
-  -- Staged just after the review asked git for its files.
+  -- Staged just after the review asked git for its files. That first
+  -- listing's paths are kept and checked, not the panel: the first look may
+  -- have listed e.lua by the time the test reads the panel.
   child.lua([[
     local git = require('agent_review.git')
     local changed = git.changed_files
-    local once = false
+    _G.first = nil
     git.changed_files = function(top, ...)
       local rows, err = changed(top, ...)
-      if not once then
-        once = true
+      if not _G.first then
+        _G.first = vim.tbl_map(function(row) return row.path end, rows or {})
         vim.system({ 'git', '-C', top, 'add', 'e.lua' }):wait()
       end
       return rows, err
     end
   ]])
   open(top)
-  eq(vim.tbl_contains(panel(), 'A e.lua'), false)
+  eq(child.lua_get('_G.first'), { 'a.lua' })
   wait_for('vim.tbl_contains(panel(), "A e.lua")')
 end
 
