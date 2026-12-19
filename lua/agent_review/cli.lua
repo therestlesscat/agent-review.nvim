@@ -13,7 +13,8 @@ local M = {}
 M.usage = [=[
 usage: agent-review start [--staged | --base <ref>] [--replace] [--repo <path>]
        agent-review list [--repo <path>]
-       agent-review wait [--session <id>] [--timeout <seconds>] [--repo <path>]
+       agent-review wait [--session <id>] [--timeout <seconds>]
+                         [--during <batch>] [--repo <path>]
        agent-review reply <comment id> --session <id> --verdict <verdict>
                           [--file <path>]... [--at <path>:<line>[-<line>]]
                           [--repo <path>]
@@ -376,12 +377,16 @@ commands.list = function(args)
 end
 
 commands.wait = function(args)
-  local opts, err = parse(args, { ['--session'] = 'value', ['--timeout'] = 'value', ['--repo'] = 'value' })
+  local opts, err = parse(args, {
+    ['--session'] = 'value', ['--timeout'] = 'value', ['--during'] = 'value', ['--repo'] = 'value',
+  })
   if not opts then return bad_usage(err) end
   local timeout = opts['--timeout'] or '600'
   if not timeout:find('^%d+$') or tonumber(timeout) > 9999999 then
     return bad_usage('wait: --timeout is a whole number of seconds, 9999999 at most')
   end
+  local during = opts['--during']
+  if during and not during:find('^[1-9]%d*$') then return bad_usage('wait: --during is the number of a batch') end
   local top
   top, err = require('agent_review.git').toplevel(opts['--repo'] or '.')
   if not top then return fail(err) end
@@ -389,7 +394,7 @@ commands.wait = function(args)
   dir, err = require('agent_review.session').resolve(top, opts['--session'])
   if not dir then return fail(err) end
   local lines, code
-  lines, err, code = require('agent_review.wait').run(dir, tonumber(timeout))
+  lines, err, code = require('agent_review.wait').run(dir, tonumber(timeout), tonumber(during))
   if err then return fail(err) end
   for _, line in ipairs(lines or {}) do say('%s', line) end
   return code or 0
@@ -446,6 +451,15 @@ commands.reply = function(args)
   ok, err = reply.write(dir, answer)
   if not ok then return fail(err) end
   say('REPLIED %s %s', answer.comment, answer.verdict)
+  -- For an agent with no wait running while it handles a batch, as Codex.
+  if session.state(dir) == 'finished' then
+    for _, event in ipairs(require('agent_review.events').read(dir) or {}) do
+      if event.type == 'finish' then
+        for _, line in ipairs(require('agent_review.wait').finish_lines('FINISHED', event, dir)) do say('%s', line) end
+        break
+      end
+    end
+  end
   return 0
 end
 

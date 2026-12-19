@@ -7,6 +7,13 @@ local files = require('agent_review.files')
 
 local M = {}
 
+-- The lines that tell the agent of the finish `event` of the session in
+-- `dir`, the first `word`: final.md is the agent's only when the event says
+-- so.
+function M.finish_lines(word, event, dir)
+  return event.final == true and { word, ('FILE %s/final.md'):format(dir) } or { word }
+end
+
 local function exists(path)
   local stat, err, name = vim.uv.fs_lstat(path)
   if stat then return true end
@@ -28,7 +35,9 @@ end
 -- nothing is, and nil and the reason when that cannot be told. `wait` holds
 -- the `token` of this wait, the path of its `lock`, and the number of `lines`
 -- in the log when nothing was due: only a new one can change that, as replies
--- only make less due.
+-- only make less due. While the batch `during` has comments without a reply,
+-- no batch is due, and a finish is told as FINISHED: the agent still has work,
+-- so it is not the end that EVENT finish tells.
 local function look(dir, wait)
   local there, closed, lines, err
   there, err = exists(dir)
@@ -48,6 +57,15 @@ local function look(dir, wait)
   pending, err = batch.pending(dir)
   if not pending then return nil, err end
   local first = pending[1]
+  if vim.iter(pending):any(function(left) return left.n == wait.during end) then
+    for _, event in ipairs(list) do
+      if event.type == 'finish' then return M.finish_lines('FINISHED', event, dir) end
+    end
+    -- Another batch is due once the replies to this one are there, which no
+    -- new line in the log says.
+    if #pending == 1 then wait.lines = count end
+    return nil
+  end
   if first then
     -- Working that out took time, in which a newer wait may have come.
     lines, err = superseded(wait.lock, wait.token)
@@ -61,20 +79,16 @@ local function look(dir, wait)
     return lines
   end
   for _, event in ipairs(list) do
-    if event.type == 'finish' then
-      -- final.md is the agent's only when the finish line says so.
-      if event.final == true then return { 'EVENT finish', ('FILE %s/final.md'):format(dir) } end
-      return { 'EVENT finish' }
-    end
+    if event.type == 'finish' then return M.finish_lines('EVENT finish', event, dir) end
   end
   wait.lines = count
 end
 
 -- Looks once a second, for `timeout` seconds, until something is due or
 -- `stopped` says to stop. Returns as run does.
-local function watch(dir, timeout, stopped)
+local function watch(dir, timeout, stopped, during)
   local ends = vim.uv.hrtime() + timeout * 1e9
-  local wait, err = { lock = dir .. '/wait.lock' }, nil
+  local wait, err = { lock = dir .. '/wait.lock', during = during }, nil
   wait.token, err = files.take_lock(wait.lock)
   if not wait.token then return nil, err end
   while true do
@@ -94,15 +108,16 @@ local function watch(dir, timeout, stopped)
   end
 end
 
--- Waits in the session in `dir`, at most `timeout` seconds. Returns the lines
--- to print; nil and the reason; or, when Ctrl-C ended it, nil, nil and the
--- exit code.
-function M.run(dir, timeout)
+-- Waits in the session in `dir`, at most `timeout` seconds; with `during`,
+-- while the agent handles the batch of that number. Returns the lines to
+-- print; nil and the reason; or, when Ctrl-C ended it, nil, nil and the exit
+-- code.
+function M.run(dir, timeout, during)
   -- Left to Neovim before 0.12, SIGINT ends it without removing its socket.
   local stop = false
   local signal = vim.uv.new_signal()
   signal:start('sigint', function() stop = true end)
-  local lines, err, code = watch(dir, timeout, function() return stop end)
+  local lines, err, code = watch(dir, timeout, function() return stop end, during)
   signal:close()
   return lines, err, code
 end

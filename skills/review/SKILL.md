@@ -104,10 +104,29 @@ same step, not another wait beside this one.
 
 Act on its first line:
 
-- `EVENT batch`: read the batch file on the `FILE` line and handle it as that
-  file says. With `AGAIN`, part of the batch already has replies: reply only to
-  the comments on the `COMMENTS` line. Then go back to step 4.
-- `EVENT none`: the time limit passed. Go back to step 4.
+- `EVENT batch`: read the batch file on the `FILE` line.
+  - Claude Code and OpenCode: before you handle the batch, run the `NEXT`
+    command as a background command with `--during <n> --timeout 3600`, where
+    `<n>` is the number after `EVENT batch`. Do not check on it. It ends if the
+    user finishes the review while you work; otherwise it goes on as the wait
+    of step 4 once every comment has a reply. If it answers that it does not
+    know `--during`, go on without it.
+  - Handle the batch as its file says. With `AGAIN`, part of the batch already
+    has replies: reply only to the comments on the `COMMENTS` line.
+  - Then go back to step 4, unless that wait still runs.
+- `FINISHED`, from that wait or after a reply: the user finished the review
+  while you worked. If you have acted on the final comment already, there is
+  nothing to do. Otherwise:
+  - With a `FILE` line, read that file now, but act on it only at
+    `EVENT finish`. Where it takes back a comment that has no reply yet, undo
+    what you began for that comment and reply `refused`, saying so.
+  - Reply to every other comment of the batch: a reply is taken after the
+    finish too, whatever a file says.
+  - Then go back to step 4, unless that wait still runs. A batch that comes
+    now was sent with the finish: handle it as its file says, and start no
+    wait with `--during` for it.
+- `EVENT none`: the time limit passed. Go back to step 4; while you still
+  handle a batch, run the command with `--during` again instead.
 - `EVENT superseded`: another wait took over. If you started it yourself, go on
   with that one; otherwise stop, and tell the user another agent took the
   review over.
@@ -116,15 +135,19 @@ Act on its first line:
   review's wait. Otherwise stop, and tell the user.
 - `EVENT finish`: the user finished the review. With a `FILE` line, read
   that file: it holds the user's final comment, and says what to do with it.
-  Then say in a few lines what you did, and stop.
+  Then say in a few lines what you did, and stop. If you have acted on it
+  already, do not act on it again.
 - Exit 1: show the user the error, and stop.
 - It ended with no event line: it was interrupted. Run step 4 again only when
   the user asks.
 
+When a wait with `--during` ends with `EVENT superseded`, `EVENT closed` or an
+error while you handle a batch, first reply to every comment of the batch.
+
 ## 6. When the user says the review was sent
 
-If no wait of yours is running, run the `NEXT` command with `--timeout 0`: it
-looks once and ends.
+If no wait of yours is running, or only one with `--during`, run the `NEXT`
+command with `--timeout 0`: it looks once and ends.
 
 ## 7. Codex, in a staged review
 

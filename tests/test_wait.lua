@@ -14,7 +14,7 @@ local T = MiniTest.new_set()
 
 -- Waits in `dir` with the limit `timeout`. Each time it would block, the next
 -- of `steps` is called; with none left, the test fails.
-local function run(dir, timeout, steps)
+local function run(dir, timeout, steps, during)
   local real, n = vim.wait, 0
   MiniTest.finally(function() vim.wait = real end)
   vim.wait = function()
@@ -23,7 +23,7 @@ local function run(dir, timeout, steps)
     steps[n]()
     return false
   end
-  local result = { W().run(dir, timeout) }
+  local result = { W().run(dir, timeout, during) }
   vim.wait = real
   eq(n, #(steps or {}))
   return result
@@ -120,6 +120,55 @@ T['a finish with a final comment comes after a batch still pending'] = function(
   send(dir, 1)
   append(dir, { type = 'finish', final = true })
   eq(run(dir, 100), batch_lines(dir, 1, 'C1'))
+end
+
+T['during a batch, its finish is told at once, and the batch is not handed out again'] = function()
+  local dir = H.tmpdir()
+  send(dir, 1, 2)
+  local nothing = function() end
+  eq(run(dir, 100, { nothing, function() reply(dir, 'C1') end, function() append(dir, { type = 'finish' }) end }, 1),
+    { { 'FINISHED' } })
+  dir = H.tmpdir()
+  send(dir, 1)
+  append(dir, { type = 'finish', final = true })
+  eq(run(dir, 100, nil, 1), { { 'FINISHED', 'FILE ' .. dir .. '/final.md' } })
+end
+
+T['during a batch, what comes after it waits for its last reply'] = function()
+  local dir = H.tmpdir()
+  send(dir, 1, 2)
+  eq(run(dir, 100, {
+    function() send(dir, 2) end, function() reply(dir, 'C1') end, function() end, function() reply(dir, 'C2') end,
+  }, 1), batch_lines(dir, 2, 'C3'))
+  -- Nothing left of it: a wait like any other.
+  eq(run(dir, 100, nil, 1), batch_lines(dir, 2, 'C3'))
+  reply(dir, 'C3')
+  append(dir, { type = 'finish' })
+  eq(run(dir, 100, nil, 1), FINISH)
+end
+
+T['during a batch, a finish that sent another batch is told at once too'] = function()
+  local dir = H.tmpdir()
+  send(dir, 1)
+  send(dir, 2)
+  append(dir, { type = 'finish' })
+  eq(run(dir, 100, nil, 1), { { 'FINISHED' } })
+end
+
+T['during a batch, an earlier one without its replies is not handed out either'] = function()
+  local dir = H.tmpdir()
+  send(dir, 1)
+  send(dir, 2)
+  eq(run(dir, 100, { function() reply(dir, 'C2') end }, 2), batch_lines(dir, 1, 'C1'))
+end
+
+T['during a batch, closed and superseded end it as they end any wait'] = function()
+  local dir = H.tmpdir()
+  send(dir, 1)
+  eq(run(dir, 100, { function() H.write(dir .. '/closed', '') end }, 1), CLOSED)
+  dir = H.tmpdir()
+  send(dir, 1)
+  eq(run(dir, 100, { function() assert(files().take_lock(lock_in(dir))) end }, 1), SUPERSEDED)
 end
 
 T['a finish line without final names no file, even with a final.md there'] = function()
@@ -434,6 +483,17 @@ T['the command']['a signal ends it, and no socket is left'] = function()
     eq({ name, (vim.uv.hrtime() - from) / 1e9 < 5, res.stdout }, { name, true, '' })
     if name == 'sigint' then eq(res.code, vim.fn.has('nvim-0.12') == 1 and 1 or 130) end
     eq({ name, H.ls(env.XDG_RUNTIME_DIR) }, { name, {} })
+  end
+end
+
+T['the command']['--during waits through the batch it names, and is refused when it is no number'] = function()
+  local top, _, dir = started()
+  send(dir, 1)
+  eq({ tool(top, 'wait', '--timeout', '0') }, { 0, table.concat(batch_lines(dir, 1, 'C1')[1], '\n') .. '\n', '' })
+  eq({ tool(top, 'wait', '--timeout', '0', '--during', '1') }, { 0, 'EVENT none\n', '' })
+  for _, bad in ipairs({ '0', 'x', '1.5' }) do
+    local code, out, err = tool(top, 'wait', '--during', bad)
+    eq({ bad, code, out, err:match('^[^\n]*') }, { bad, 1, '', 'agent-review: wait: --during is the number of a batch' })
   end
 end
 

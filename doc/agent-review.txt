@@ -250,12 +250,12 @@ Neovim plugin, the tool or the skill raises the last number of its version
    |agent-review.ask_on_discard| set to `false`, it does not ask, and leaves
    the window as below. Leaving the window finishes nothing, and puts what
    was typed in the unnamed register; so do `:x` and `ZZ`, which save
-   nothing there. The agent answers what was sent, then reads the final
-   comment and decides whether to do what it asks, and the review turns
-   read-only. The final comment overrides none of the agent's permission
-   settings: the agent handles it as any request of yours, within them. In
-   Claude Code, a `commit` there is not your go-ahead for a commit its
-   settings ask about, so it may ask for it in its terminal.
+   nothing there. The agent answers what was sent, then decides whether to do
+   what the final comment asks, and the review turns read-only. The final
+   comment overrides none of the agent's permission settings: the agent
+   handles it as any request of yours, within them. In Claude Code, a `commit`
+   there is not your go-ahead for a commit its settings ask about, so it may
+   ask for it in its terminal.
 
    `<localleader>fd` does the same as `<localleader>f` with no wait. After
    `<localleader>f`, with 'timeout' on (Neovim's default), Neovim waits
@@ -670,7 +670,8 @@ agent-review list [--repo <path>]                    *agent-review-tool-list*
     SESSION <id> MODE <mode> STATE <state> COMMENTS <n>; or NO SESSIONS.
     The states: open, finished, and closed (replaced by a newer review).
 
-agent-review wait [--session <id>] [--timeout <seconds>] [--repo <path>]
+agent-review wait [--session <id>] [--timeout <seconds>]
+                  [--during <batch>] [--repo <path>]
                                                      *agent-review-tool-wait*
     Waits, looking once a second, until there is something for the agent,
     and prints it:
@@ -685,6 +686,13 @@ agent-review wait [--session <id>] [--timeout <seconds>] [--repo <path>]
         EVENT closed        a newer review replaced it
         EVENT superseded    another wait took over
         EVENT none          nothing came within the timeout
+    `--during <batch>` is for a wait that runs while the agent handles the
+    batch of that number. Until each comment of that batch has a reply, it
+    hands out no batch, and a finish ends it with:
+        FINISHED            the reviewer finished the review while the agent
+                            worked; with the final comment's FILE, if there
+                            is one
+    Once each comment has a reply, it goes on as a wait without `--during`.
     The timeout is 600 seconds unless given, 9999999 at most. A wait
     stopped with Ctrl-C exits 130, or 1 on Neovim 0.12 and later.
 
@@ -696,7 +704,8 @@ agent-review reply <comment id> --session <id> --verdict <verdict>
     change request; answered, refused or anchor-lost for a question.
     `--file`, once for each file the agent changed, makes Neovim read it
     again. `--at` names the lines in the repository the reply is about.
-    Prints REPLIED <comment id> <verdict>.
+    Prints REPLIED <comment id> <verdict>, and, when the reviewer has finished
+    the review, FINISHED, with the final comment's FILE, if there is one.
 
 agent-review status [--session <id>] [--repo <path>]
                                                    *agent-review-tool-status*

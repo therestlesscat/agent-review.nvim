@@ -582,10 +582,33 @@ T['the command']['session.json is needed for --at alone'] = function()
   eq({ reply(top, args) }, { 0, 'REPLIED C1 fixed\n', '' })
 end
 
-T['the command']['a finished and a closed review take a reply'] = function()
+T['the command']['a reply to a finished review says so, with the final comment\'s file when there is one'] =
+  MiniTest.new_set({ parametrize = { { true }, { false } } })
+T['the command']['a reply to a finished review says so, with the final comment\'s file when there is one']['final'] = function(final)
+  local top, dir, id = reviewed()
+  eq({ reply(top, { 'C1', '--session', id, '--verdict', 'fixed' }) }, { 0, 'REPLIED C1 fixed\n', '' })
+  assert(require('agent_review.send').finish(dir, assert(require('agent_review.session').load(dir)), 'drop', nil,
+    final and 'commit' or nil))
+  local told = 'FINISHED\n' .. (final and 'FILE ' .. dir .. '/final.md\n' or '')
+  eq({ reply(top, { 'C2', '--session', id, '--verdict', 'answered' }) }, { 0, 'REPLIED C2 answered\n' .. told, '' })
+  eq(replies(dir), { 'C1.json', 'C2.json' })
+end
+
+T['the command']['FINISHED, then wait: the batch the finish sent comes before the finish'] = function()
+  local top, dir, id = reviewed()
+  assert(require('agent_review.send').finish(dir, assert(require('agent_review.session').load(dir)), 'send', nil, 'commit'))
+  local function wait() return H.run({ H.tool, 'wait', '--session', id, '--timeout', '0' }, { cwd = top }).stdout end
+  local told = 'FINISHED\nFILE ' .. dir .. '/final.md\n'
+  eq({ reply(top, { 'C1', '--session', id, '--verdict', 'fixed' }) }, { 0, 'REPLIED C1 fixed\n' .. told, '' })
+  reply(top, { 'C2', '--session', id, '--verdict', 'answered' })
+  eq(wait(), 'EVENT batch 2\nFILE ' .. dir .. '/batches/2.md\nCOMMENTS C3\n')
+  reply(top, { 'C3', '--session', id, '--verdict', 'fixed' })
+  eq(wait(), 'EVENT finish\nFILE ' .. dir .. '/final.md\n')
+end
+
+T['the command']['guard: a replaced review takes a reply'] = function()
   local top, dir, id = reviewed()
   assert(require('agent_review.events').append(dir, { type = 'finish' }))
-  eq({ reply(top, { 'C1', '--session', id, '--verdict', 'fixed' }) }, { 0, 'REPLIED C1 fixed\n', '' })
   assert(require('agent_review.session').close(dir))
   eq({ reply(top, { 'C2', '--session', id, '--verdict', 'answered' }) }, { 0, 'REPLIED C2 answered\n', '' })
 end

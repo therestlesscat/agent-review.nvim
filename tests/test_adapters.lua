@@ -205,7 +205,7 @@ end
 local KEYWORDS = {
   'NO CHANGES', 'OPEN SESSION', 'MODE', 'DRAFTS', 'UNANSWERED', 'OPEN', 'OPENED', 'REFUSED', 'NEXT', 'SESSION',
   'EVENT batch', 'FILE', 'COMMENTS', 'AGAIN', 'EVENT none', 'EVENT superseded', 'EVENT closed', 'EVENT finish',
-  'CLOSED',
+  'CLOSED', 'FINISHED',
 }
 
 -- The source of what the tool prints, cli.lua and wait.lua, without the
@@ -288,6 +288,34 @@ T['the skill acts on what start prints, not on its exit code (#45)'] = function(
   end
   eq(step(skill, 1):find('Run it as it is, with nothing else on its command line: what it prints says what happened, '
     .. 'and a rule the user set to allow the tool matches only the command alone.', 1, true) ~= nil, true)
+end
+
+T['the skill has an agent that waits in the background hear of a finish while it works (#56)'] = function()
+  local five = step(H.read(SKILL), 5)
+  local before = five:find('before you handle the batch, run the `NEXT` command as a background command with '
+    .. '`--during <n> --timeout 3600`, where `<n>` is the number after `EVENT batch`.', 1, true)
+  local handle = five:find('Handle the batch as its file says.', 1, true)
+  local back = five:find('Then go back to step 4, unless that wait still runs.', 1, true)
+  -- In the order they are done: an agent that reads them in another starts
+  -- two waits.
+  eq({ before ~= nil, handle ~= nil, back ~= nil }, { true, true, true })
+  eq({ before < handle, handle < back }, { true, true })
+  -- After FINISHED too.
+  eq(select(2, five:gsub('Then go back to step 4, unless that wait still runs%.', '')), 2)
+  for _, text in ipairs({
+    'If it answers that it does not know `--during`, go on without it.',
+    'read that file now, but act on it only at `EVENT finish`.',
+    'undo what you began for that comment and reply `refused`, saying so.',
+    'a reply is taken after the finish too, whatever a file says.',
+    'A batch that comes now was sent with the finish: handle it as its file says, and start no wait with `--during`',
+    'If you have acted on it already, do not act on it again.',
+    'while you still handle a batch, run the command with `--during` again instead.',
+    'If you have acted on the final comment already, there is nothing to do.',
+    'ends with `EVENT superseded`, `EVENT closed` or an error while you handle a batch, first reply to every comment',
+  }) do
+    eq({ text, five:find(text, 1, true) ~= nil }, { text, true })
+  end
+  eq(step(H.read(SKILL), 6):find('If no wait of yours is running, or only one with `--during`,', 1, true) ~= nil, true)
 end
 
 return T

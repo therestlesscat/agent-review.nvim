@@ -2,6 +2,14 @@
 
 Every version of agent-review, newest first. A release is tagged on `main`, the default branch (`v0.1.42`). Between releases, `rc` holds development builds: each change to the Neovim plugin, the `agent-review` tool or the skill raises the last number of the version there (`0.1.43`, `0.1.44`, ...), so that the copies in Neovim, Claude Code, Codex and OpenCode, each updated on its own, can be told apart, and a release takes the version `rc` has then. The last number counts builds: before 0.1.42, development builds were 0.1.0-dev.1 to 0.1.0-dev.41. A change that only touches tests or documentation keeps its version and is not listed here.
 
+## 0.4 - Finishing while the agent still works
+
+*19 December 2026*
+
+A review can be finished while the agent is still working on a batch: the agent reads the final comment before it goes on, not only once the whole batch is done.
+
+- **0.4.57** - When you finish a review while the agent is still working on a batch, Claude Code learns of it between two of its steps: it reads your final comment before it goes on, leaves out what that comment takes back, replies to the rest, and then does what the final comment asks. Codex, and an agent with no wait running, learn of it at their next reply. Before, the agent read the final comment only once it had handled the whole batch. The tool has a new option for it, `wait --during <batch>` (#56).
+
 ## 0.3 - Copies that say when they do not work together
 
 *17 December 2026*

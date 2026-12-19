@@ -104,12 +104,22 @@ AGENT_REVIEW_MARK
 Verdicts: `fixed`, `refused` or `anchor-lost` for a change; `answered`,
 `refused` or `anchor-lost` for a question.
 
-The review is still open after this batch. When every comment has a reply,
-run:
+When a reply or a wait prints `FINISHED`, the reviewer finished the review
+while you worked. With a `FILE` line, read that file before you go on: it
+holds the reviewer's final comment. Where it takes back a comment of this
+batch that has no reply yet, undo what you began for that comment and reply
+`refused`, saying so. Do nothing else it asks yet: reply to every comment of
+the batch, then go on as below until the wait prints `EVENT finish`. Act on the
+final comment then, and once.
+
+When every comment has a reply, run:
 
     agent-review status --session 20261124-101530 --repo '/home/me/project'
 
-Then wait for the next batch, with one `wait` running at a time. In Claude
+If `UNANSWERED` names a comment of this batch, reply to it before you go on.
+
+Then wait for the next batch, with one `wait` running at a time: one that you
+started with `--during` and that still runs is that wait; leave it. In Claude
 Code and OpenCode, run this as a background command and do not check on it:
 you are told when it ends.
 
@@ -205,14 +215,24 @@ end
 T['render']['every mode ends with how each agent waits'] = function()
   for _, mode in ipairs({ 'worktree', 'staged', 'branch' }) do
     local text = render({ comment() }, { mode = mode, base_ref = 'main' })
-    local ending = text:match('\n(The review is still open after this batch%..-%-%-timeout 600)\n')
+    local ending = text:match('\n(When a reply or a wait prints.-%-%-timeout 600)\n')
     eq({ mode, ending }, { mode, [[
-The review is still open after this batch. When every comment has a reply,
-run:
+When a reply or a wait prints `FINISHED`, the reviewer finished the review
+while you worked. With a `FILE` line, read that file before you go on: it
+holds the reviewer's final comment. Where it takes back a comment of this
+batch that has no reply yet, undo what you began for that comment and reply
+`refused`, saying so. Do nothing else it asks yet: reply to every comment of
+the batch, then go on as below until the wait prints `EVENT finish`. Act on the
+final comment then, and once.
+
+When every comment has a reply, run:
 
     agent-review status --session 20261124-101530 --repo '/home/me/project'
 
-Then wait for the next batch, with one `wait` running at a time. In Claude
+If `UNANSWERED` names a comment of this batch, reply to it before you go on.
+
+Then wait for the next batch, with one `wait` running at a time: one that you
+started with `--during` and that still runs is that wait; leave it. In Claude
 Code and OpenCode, run this as a background command and do not check on it:
 you are told when it ends.
 
@@ -429,6 +449,12 @@ T['final']['the text stays inside its quote, whatever it holds'] = function()
     for line in (inside .. '\n'):gmatch('([^\n]*)\n') do eq({ body, line:sub(1, 1) }, { body, '>' }) end
     eq({ body, has(text, '<mark>') }, { body, false })
   end
+end
+
+T['final']['it is acted on at EVENT finish, after the replies still due'] = function()
+  local text = B().final('commit', MARK):gsub('%s+', ' ')
+  eq(has(text, 'Act on it only once `wait` has printed `EVENT finish`, and once. If you read this before that line, '
+    .. 'first reply to every comment that has no reply, then wait again: a batch may still be due.'), true)
 end
 
 T['render']['a tag has a blank line before and after it'] = function()
