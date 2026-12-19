@@ -189,7 +189,16 @@ A proposed item says how it passed each.
   a box as wide as the screen, 76 columns inside at 80, and each line is cut
   at its edge where plain Neovim wraps it: the refusal lost its versions
   until `fit` (`ui/question.lua`) broke its text into lines (#37, seen in tmux
-  under noice, 2026-12-17).
+  under noice, 2026-12-17). The buttons are centred under the longest line and
+  cut with it, and with noice's `long_message_to_split`, a question of 20
+  lines or more goes to a split that shows no buttons. So `question.confirm`
+  breaks each text into lines and stops at 10 (#58, seen in tmux under noice,
+  2026-12-19).
+- **`vim.fn.strdisplaywidth()` measures a text as the current window draws
+  it:** `'showbreak'`, the number and fold columns and the window's width
+  count when `'wrap'` is on. Text for a dialog or a message is measured with
+  `vim.api.nvim_strwidth()`. A loop that cut a word until it fitted never
+  ended in a window 4 columns wide (0.10.0 and 0.12.5, #58, 2026-12-19).
 - **A message longer than `v:echospace` puts Neovim at the hit-enter
   prompt; one as long does not** (68 cells showed none at 80 columns, 69
   did; 0.10.0 and 0.12.5). Under the default `ruler`, `showcmd` and
