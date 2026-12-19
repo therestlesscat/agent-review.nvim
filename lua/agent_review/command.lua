@@ -76,24 +76,6 @@ local function typing()
   return (mode.mode ~= 'n' and mode.mode ~= 'nt') or mode.blocking
 end
 
--- `text` broken at spaces into lines of at most the screen's width less 8:
--- noice.nvim shows a dialog in a box as wide as the screen and cuts each line
--- at its edge, where plain Neovim wraps it. A longer word keeps a line of its
--- own.
-local function fit(text)
-  local width, lines, line = math.max(20, vim.o.columns - 8), {}, nil
-  for word in text:gmatch('%S+') do
-    if line and vim.fn.strdisplaywidth(line .. ' ' .. word) <= width then
-      line = line .. ' ' .. word
-    else
-      if line then table.insert(lines, line) end
-      line = word
-    end
-  end
-  table.insert(lines, line)
-  return table.concat(lines, '\n')
-end
-
 local function drop()
   waiting = nil
   pcall(vim.api.nvim_del_augroup_by_name, 'agent_review_refused')
@@ -109,7 +91,7 @@ local function refuse(why, now)
   local function show()
     if asking then return end
     asking = true
-    local ok, err = pcall(question.confirm, fit('agent-review: ' .. why), '&OK', 1)
+    local ok, err = pcall(question.confirm, 'agent-review: ' .. why, '&OK', 1)
     asking = false
     if not ok then error(err, 0) end
   end

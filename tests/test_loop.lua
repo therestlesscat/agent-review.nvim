@@ -492,6 +492,84 @@ T[':AgentReview finish finishes; outside a review tab there is none'] = function
   eq({ notes(), log(dir) }, { { 'agent-review: the review is finished' }, { 'finish' } })
 end
 
+-- The lines of the one question asked, without the line break it ends in, and
+-- whether each is at most 74 cells wide: noice.nvim's box has 76 at 80 columns.
+local function question_lines()
+  local said = asked()
+  local lines = vim.split(said[1] or '', '\n', { trimempty = true })
+  local fits = #said == 1
+  for _, line in ipairs(lines) do fits = fits and vim.api.nvim_strwidth(line) <= 74 end
+  return lines, fits
+end
+
+local function ids(n)
+  local out = {}
+  for i = 1, n do out[i] = 'C' .. i end
+  return table.concat(out, ' ')
+end
+
+T['Finish with 20 drafts: every line of its question fits the screen'] = function()
+  local top, dir = repo()
+  for _ = 1, 20 do comment(dir, 'a.lua', A, 2) end
+  child.o.columns = 80
+  open(top)
+  child.cmd('AgentReview finish')
+  local lines, fits = question_lines()
+  eq({ fits, table.concat(lines, ' ') }, { true, '20 drafts are not sent: ' .. ids(20) .. '.' })
+end
+
+T['Finish with 200 drafts: its question is cut to 10 lines, with a mark'] = function()
+  local top, dir = repo()
+  for _ = 1, 200 do comment(dir, 'a.lua', A, 2) end
+  child.o.columns = 80
+  open(top)
+  child.cmd('AgentReview finish')
+  local lines, fits = question_lines()
+  local text = table.concat(lines, ' ')
+  eq({ fits, #lines, text:sub(1, 30), vim.endswith(text, ' …') }, { true, 10, '200 drafts are not sent: C1 C2', true })
+end
+
+-- The widths of the lines `text` is asked in, on a screen of `columns`, with
+-- `text` as they give it back.
+local function broken(columns, text)
+  child.o.columns = columns
+  child.lua('require("agent_review.ui.question").confirm(..., "&OK", 1)', { text })
+  local said = asked()[1]
+  return { vim.tbl_map(vim.api.nvim_strwidth, vim.split(said, '\n', { trimempty = true })), (said:gsub('\n', '')) }
+end
+
+local TEN = vim.trim((('x'):rep(72) .. ' '):rep(10))
+
+T['a question of 10 lines is whole, with no mark'] = function()
+  child.o.columns = 80
+  child.lua('require("agent_review.ui.question").confirm(..., "&OK", 1)', { TEN })
+  eq(asked(), { TEN:gsub(' ', '\n') .. '\n' })
+end
+
+T['a path wider than the screen is broken with nothing lost'] = function()
+  local path = 'lua/' .. ('é'):rep(150) .. '.lua'
+  eq(broken(80, path), { { 72, 72, 14 }, path })
+  eq(broken(120, path), { { 112, 46 }, path })
+  -- Characters two cells wide.
+  eq(broken(80, ('漢'):rep(50)), { { 72, 28 }, ('漢'):rep(50) })
+  -- Never narrower than 20.
+  eq(broken(24, ('x'):rep(30)), { { 20, 10 }, ('x'):rep(30) })
+end
+
+-- 'showbreak' and the number column are drawn in the window, not the dialog.
+T['a question is broken the same from a narrow window'] = function()
+  local half, whole = ('x'):rep(35), ('y'):rep(72)
+  child.o.columns = 80
+  child.lua([[
+    vim.o.showbreak = '>>>> '
+    vim.cmd('vsplit')
+    vim.wo.number = true
+    vim.api.nvim_win_set_width(0, 30)
+    require('agent_review.ui.question').confirm(..., '&OK', 1)
+  ]], { ('%s %s %s'):format(half, half, whole) })
+  eq(asked(), { ('%s %s\n%s\n'):format(half, half, whole) })
+end
+
 T['Finish with drafts: Send them sends first'] = function()
   local top, dir = repo()
   comment(dir, 'a.lua', A, 2)

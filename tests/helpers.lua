@@ -141,7 +141,8 @@ function H.leave_open(child)
   child.lua([[
     local before = vim.fn.confirm
     vim.fn.confirm = function(msg, ...)
-      if type(msg) == 'string' and msg:find('is not finished: the agent keeps waiting for it.', 1, true) then
+      -- The dialog breaks its words into lines: joined again.
+      if type(msg) == 'string' and msg:gsub('\n', ' '):find('is not finished: the agent keeps waiting for it.', 1, true) then
         return 2
       end
       return before(msg, ...)

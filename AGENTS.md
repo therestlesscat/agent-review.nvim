@@ -188,7 +188,7 @@ A proposed item says how it passed each.
   characters (#57, 2026-12-19). A `confirm()` dialog under noice is
   a box as wide as the screen, 76 columns inside at 80, and each line is cut
   at its edge where plain Neovim wraps it: the refusal lost its versions
-  until `fit` (`command.lua`) broke its text into lines (#37, seen in tmux
+  until `fit` (`ui/question.lua`) broke its text into lines (#37, seen in tmux
   under noice, 2026-12-17).
 - **A message longer than `v:echospace` puts Neovim at the hit-enter
   prompt; one as long does not** (68 cells showed none at 80 columns, 69

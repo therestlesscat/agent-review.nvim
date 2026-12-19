@@ -2,6 +2,14 @@
 
 Every version of agent-review, newest first. A release is tagged on `main`, the default branch (`v0.1.42`). Between releases, `rc` holds development builds: each change to the Neovim plugin, the `agent-review` tool or the skill raises the last number of the version there (`0.1.43`, `0.1.44`, ...), so that the copies in Neovim, Claude Code, Codex and OpenCode, each updated on its own, can be told apart, and a release takes the version `rc` has then. The last number counts builds: before 0.1.42, development builds were 0.1.0-dev.1 to 0.1.0-dev.41. A change that only touches tests or documentation keeps its version and is not listed here.
 
+## 0.5 - Questions that fit the screen
+
+*19 December 2026*
+
+A question's text is broken into lines that fit the screen and stops at 10 lines, so that its buttons stay visible.
+
+- **0.5.59** - The questions of Finish and Send break a long list of drafts or files into lines that fit the screen, and stop at 10 lines with `…`. A path wider than the screen is broken too. Before, under noice.nvim, the list was cut at the edge of the dialog, and with a longer one the buttons were cut off too; plain Neovim showed a list taller than the screen page by page before it showed the buttons (#58).
+
 ## 0.4 - Finishing while the agent still works
 
 *19 December 2026*
