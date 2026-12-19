@@ -184,7 +184,8 @@ A proposed item says how it passed each.
   at 80 columns, a message shows in a box at the top right cut to about 31
   characters with "…": #14's mark at the end of
   `agent-review: opening review <id> /` never showed; drawn first, it turned
-  (seen in tmux under noice, 2026-12-02). A `confirm()` dialog under noice is
+  (seen in tmux under noice, 2026-12-02). At 120 columns the box holds 47
+  characters (#57, 2026-12-19). A `confirm()` dialog under noice is
   a box as wide as the screen, 76 columns inside at 80, and each line is cut
   at its edge where plain Neovim wraps it: the refusal lost its versions
   until `fit` (`command.lua`) broke its text into lines (#37, seen in tmux
@@ -415,7 +416,9 @@ A proposed item says how it passed each.
   which shows the copy is the one used. With `--permission-mode dontAsk`, a
   command that would ask is denied instead and listed in the result's
   `permission_denials` (Claude Code 2.1.341; #45's six runs, about $0.20 each,
-  2026-12-10).
+  2026-12-10). A check of a whole review was run with `--input-format
+  stream-json` and standard input kept open, so that the end of a background
+  wait starts the next turn (`work/trees/live-i56.py`; $0.33, 2026-12-19).
   OpenCode's copy comes from GitHub too, into its cache
   (`~/.cache/opencode/npm/<folder>/<time>/node_modules/agent-review`), a new
   `<time>` folder at each `opencode plugin update`, the old ones kept; only
@@ -428,6 +431,22 @@ A proposed item says how it passed each.
   2 names `:AgentReview open` in the two full copies, not that the three
   agree (#20's plan missed the help page's copy until its plan review,
   2026-12-05).
+- **What the agent does when a review is finished is written in three texts it
+  reads: step 5 of the skill, the batch file and `final.md` (`INSTRUCTIONS`
+  and `FINAL` in `batch.lua`).** A change to one is read against the other
+  two, as an agent that follows them word for word would: both plan reviews of
+  #56 found `final.md` saying to act and stop where the others said to wait
+  (2026-12-19).
+- **Claude Code tells a working agent that a background command ended between
+  two of its steps, not during one:** a review finished 3 seconds into a
+  25-second command was heard of when that command ended (2.1.353, #56,
+  2026-12-19). OpenCode was not tried.
+- **What happened in a past review is read from its folder,
+  `.agent-review/<id>/`, before it is reproduced:** `events.jsonl` has the
+  time of each batch and of the finish, a reply's file time is when it was
+  written, and the file time of an `nvim.lock` marked `released` is when
+  Neovim gave the review up. #57's text had the tab open; these showed it was
+  closed 67 seconds before the reply (2026-12-19).
 - **An install check runs each agent in an empty folder of its own:**
   `CLAUDE_CONFIG_DIR=<folder> claude plugin marketplace add ...` and
   `claude plugin install`, `CODEX_HOME=<folder> codex plugin marketplace add
