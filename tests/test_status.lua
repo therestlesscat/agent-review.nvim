@@ -149,6 +149,16 @@ T['when the owner of each lock was last seen'] = function()
   end
 end
 
+T['a lock that Neovim gave up was released, not seen'] = function()
+  local top, dir = started()
+  local now = os.time()
+  for released, word in pairs({ [true] = 'released', [false] = 'seen' }) do
+    H.write(dir .. '/nvim.lock', vim.json.encode({ version = 1, pid = 1, released = released }))
+    assert(vim.uv.fs_utime(dir .. '/nvim.lock', now - 67, now - 67))
+    eq(line(top, 'NVIM', now), word .. ' 67 seconds ago')
+  end
+end
+
 T['a wait that is over was seen'] = function()
   local top = started()
   eq((tool(top, 'wait', '--timeout', '0')), 0)

@@ -463,14 +463,14 @@ commands.reply = function(args)
   return 0
 end
 
--- When the owner of the lock file at `path` was last seen. Whether its process
--- runs is not said: in a sandbox that cannot be told. Returns nil and the
--- reason when the lock cannot be read.
+-- When the owner of the lock file at `path` was last seen, or released it.
+-- Whether its process runs is not said: in a sandbox that cannot be told.
+-- Returns nil and the reason when the lock cannot be read.
 local function last_seen(path)
   local owner, err = require('agent_review.files').lock_owner(path)
   if err then return nil, err end
   if not owner then return 'never' end
-  return ('seen %d seconds ago'):format(math.max(0, os.time() - owner.time))
+  return ('%s %d seconds ago'):format(owner.released and 'released' or 'seen', math.max(0, os.time() - owner.time))
 end
 
 commands.status = function(args)

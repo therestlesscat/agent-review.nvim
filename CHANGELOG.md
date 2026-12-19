@@ -8,6 +8,7 @@ Every version of agent-review, newest first. A release is tagged on `main`, the 
 
 A review can be finished while the agent is still working on a batch: the agent reads the final comment before it goes on, not only once the whole batch is done.
 
+- **0.4.58** - Closing the tab of a finished review that has comments with no reply yet says how many: `1 unanswered; :AgentReview open <id>`, with the command that opens the review again where it fits on one line and works. Finish at the question a close asks says so too. Before, the tab closed without a word, and a reply that came later was easy to miss. `agent-review status` says `NVIM released` of a review that Neovim gave up, as when its tab closed; before, it said `seen`, as of one still open (#57).
 - **0.4.57** - When you finish a review while the agent is still working on a batch, Claude Code learns of it between two of its steps: it reads your final comment before it goes on, leaves out what that comment takes back, replies to the rest, and then does what the final comment asks. Codex, and an agent with no wait running, learn of it at their next reply. Before, the agent read the final comment only once it had handled the whole batch. The tool has a new option for it, `wait --during <batch>` (#56).
 
 ## 0.3 - Copies that say when they do not work together

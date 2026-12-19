@@ -1143,4 +1143,247 @@ T['guard: a comment whose file the agent deleted is lost, with no error'] = func
   eq({ panel()[2], notes() }, { '1 lost', {} })
 end
 
+-- A reply written after the review was finished (#57): finishes the review
+-- open in the child, with its tab left open.
+local function finish_by(how)
+  if how == 'command' then
+    child.lua('require("agent-review").setup({ poll_interval_ms = 100, final_comment = false })')
+    child.cmd('AgentReview finish')
+  elseif how == 'keys' then
+    child.lua('vim.api.nvim_set_current_win(wins().new)')
+    child.type_keys(',fc')
+  else
+    child.cmd('AgentReview finish')
+    child.type_keys('ok', '<Esc>', ':w<CR>')
+  end
+  wait_for('#vim.tbl_filter(function(n) return n:find("the review is finished", 1, true) end, _G.notes) == 1')
+end
+
+T['after a finish, with the tab open, a reply shows'] = MiniTest.new_set({ parametrize = { { 'command' }, { 'keys' }, { 'window' } } })
+T['after a finish, with the tab open, a reply shows']['by'] = function(how)
+  local top, dir = setup()
+  open(top)
+  finish_by(how)
+  eq(child.lua_get('review().read_only'), 'finished')
+  answer(dir, 'C1')
+  wait_for('review().threads[1].state == "fixed"')
+  eq({ notes_drawn(), panel()[2]:match('%d replied') }, { { { 2, 'C1 change · fixed', 'AgentReviewDone' } }, '1 replied' })
+end
+
+T['a finished review closed: names the comment without a reply, and opened again shows the reply'] =
+  MiniTest.new_set({ parametrize = { { 'tabclose' }, { 'AgentReview close' } } })
+T['a finished review closed: names the comment without a reply, and opened again shows the reply']['by'] = function(cmd)
+  local top, dir = setup()
+  open(top)
+  finish_by('keys')
+  notes()
+  child.cmd(cmd)
+  child.lua('vim.wait(50)')
+  eq(vim.json.decode(H.read(dir .. '/nvim.lock')).released, true)
+  local id = vim.fs.basename(dir)
+  answer(dir, 'C1')
+  child.lua('vim.wait(400)')
+  eq(notes(), { 'agent-review: 1 unanswered; :AgentReview open ' .. id })
+  child.cmd('AgentReview open ' .. id)
+  eq(notes_drawn(), { { 2, 'C1 change · fixed', 'AgentReviewDone' } })
+end
+
+T['guard: a finished review with every comment answered closes without a word'] = function()
+  local top, dir = setup()
+  answer(dir, 'C1')
+  open(top)
+  finish_by('keys')
+  notes()
+  child.cmd('tabclose')
+  child.lua('vim.wait(50)')
+  eq(notes(), {})
+end
+
+T['Finish at the close question: the message says how to see the reply'] =
+  MiniTest.new_set({ parametrize = { { 'AgentReview close' }, { 'tabclose' }, { 'quit' } } })
+T['Finish at the close question: the message says how to see the reply']['by'] = function(cmd)
+  local top, dir = setup()
+  child.lua('require("agent-review").setup({ poll_interval_ms = 100, final_comment = false })')
+  child.lua('vim.fn.confirm = function() return 1 end')
+  open(top)
+  child.cmd(cmd)
+  wait_for('require("agent_review.ui.layout").current() == nil')
+  child.lua('vim.wait(50)')
+  eq(notes(), { 'agent-review: finished; 1 unanswered; :AgentReview open ' .. vim.fs.basename(dir) })
+end
+
+T['Finish at the close question, outside the repository: the message has no command'] = function()
+  local top = setup()
+  child.lua('require("agent-review").setup({ poll_interval_ms = 100, final_comment = false })')
+  child.lua('vim.fn.confirm = function() return 1 end')
+  open(top)
+  child.fn.chdir('/')
+  child.cmd('AgentReview close')
+  eq(notes(), { 'agent-review: the review is finished; 1 comment still waits for a reply' })
+end
+
+T['Finish at the question of a quit from another tab: the message says how to see the reply'] = function()
+  local top, dir = setup()
+  child.lua('require("agent-review").setup({ poll_interval_ms = 100, final_comment = false })')
+  child.lua('vim.fn.confirm = function() return 1 end')
+  open(top)
+  child.cmd('tabnew')
+  pcall(child.cmd, 'qa')
+  wait_for('#_G.notes > 0')
+  child.lua('vim.wait(50)')
+  eq(notes(), { 'agent-review: finished; 1 unanswered; :AgentReview open ' .. vim.fs.basename(dir) .. '; quit again' })
+end
+
+T['Finish at the close question, with a final comment: the message says that it was sent'] = function()
+  local top, dir = setup()
+  child.lua('vim.fn.confirm = function() return 1 end')
+  open(top)
+  child.cmd('AgentReview close')
+  child.type_keys('ok', '<Esc>', ':w<CR>')
+  wait_for('#_G.notes > 0')
+  child.lua('vim.wait(50)')
+  eq(notes(), { 'agent-review: finished; 1 unanswered; :AgentReview open ' .. vim.fs.basename(dir)
+    .. '; your final comment was sent' })
+end
+
+T['a Finish at the question of a quit cancelled, then finished and closed: the close says it'] = function()
+  local top, dir = setup()
+  child.lua('vim.fn.confirm = function() return 1 end')
+  open(top)
+  child.cmd('tabnew')
+  pcall(child.cmd, 'qa')
+  wait_for('(require("agent_review.ui.comments").current() or {}).final == true')
+  child.type_keys('<Esc>', 'q')
+  wait_for('require("agent_review.ui.comments").current() == nil')
+  finish_by('keys')
+  notes()
+  child.cmd('AgentReview close')
+  eq(notes(), { 'agent-review: 1 unanswered; :AgentReview open ' .. vim.fs.basename(dir) })
+end
+
+T['a Finish at the close question cancelled, then finished and closed: the close says it'] = function()
+  local top, dir = setup()
+  child.lua('vim.fn.confirm = function() return 1 end')
+  open(top)
+  child.cmd('AgentReview close')
+  child.type_keys('<Esc>', 'q')
+  wait_for('require("agent_review.ui.comments").current() == nil')
+  finish_by('keys')
+  eq(notes(), { 'agent-review: the review is finished; 1 comment still waits for a reply; your final comment was sent' })
+  child.cmd('AgentReview close')
+  eq(notes(), { 'agent-review: 1 unanswered; :AgentReview open ' .. vim.fs.basename(dir) })
+end
+
+T['a finished review closed outside the repository, or where the command does not fit: no command'] =
+  MiniTest.new_set({ parametrize = { { 'in no repository' }, { 'in another repository' }, { 'narrow' } } })
+T['a finished review closed outside the repository, or where the command does not fit: no command']['when'] = function(when)
+  local top, dir = setup()
+  local id = assert(store.add(dir, { kind = 'change', body = 'And?', side = 'new', path = 'a.lua', line = 2, line_end = 2,
+    anchor = anchor.capture(LINES, 2, 2).anchor }))
+  H.send(dir, { id })
+  local other = H.tmpdir()
+  H.git(other, 'init', '-q')
+  open(top)
+  finish_by('keys')
+  notes()
+  if when == 'narrow' then
+    child.o.columns = 60
+  else
+    child.fn.chdir(when == 'in no repository' and '/' or other)
+  end
+  child.cmd('AgentReview close')
+  eq(notes(), { 'agent-review: 2 comments have no reply yet' })
+end
+
+T['a finished review closed: the command goes by the folder of the tab shown then'] = function()
+  local top = setup()
+  open(top)
+  finish_by('keys')
+  notes()
+  child.cmd('tabfirst')
+  child.cmd('tcd /')
+  child.cmd('tablast')
+  child.cmd('tcd ' .. vim.fn.fnameescape(top))
+  child.cmd('AgentReview close')
+  eq(child.fn.getcwd(), '/')
+  eq(notes(), { 'agent-review: 1 comment has no reply yet' })
+end
+
+T['a finished review closed: a reply written just before is not counted'] = function()
+  local top, dir = setup()
+  child.lua('require("agent-review").setup({ poll_interval_ms = 60000 })')
+  open(top)
+  finish_by('keys')
+  notes()
+  answer(dir, 'C1')
+  child.cmd('AgentReview close')
+  eq(notes(), {})
+end
+
+T['guard: closing says nothing of a replaced review, nor of one with an unreadable reply'] =
+  MiniTest.new_set({ parametrize = { { 'replaced' }, { 'unreadable' } } })
+T['guard: closing says nothing of a replaced review, nor of one with an unreadable reply']['it is'] = function(what)
+  local top, dir = setup()
+  open(top)
+  finish_by('keys')
+  if what == 'replaced' then
+    assert(require('agent_review.session').close(dir))
+  else
+    H.write(dir .. '/replies/C1.json', 'x')
+    child.lua('vim.wait(300)')
+  end
+  notes()
+  child.cmd('AgentReview close')
+  eq(notes(), {})
+end
+
+T['a finished review closed: two comments without a reply are counted'] = function()
+  local top, dir = setup()
+  local at = anchor.capture(LINES, 3, 3)
+  assert(store.add(dir, { kind = 'change', body = 'And?', side = 'new', path = 'a.lua',
+    line = at.line, line_end = at.line_end, anchor = at.anchor, fingerprint = at.fingerprint }))
+  H.send(dir, { 'C2' })
+  open(top)
+  finish_by('keys')
+  notes()
+  child.cmd('AgentReview close')
+  eq(notes(), { 'agent-review: 2 unanswered; :AgentReview open ' .. vim.fs.basename(dir) })
+end
+
+T['a finished review closed: the command is given while it fits, to the last column'] = function()
+  local top, dir = setup()
+  open(top)
+  finish_by('keys')
+  notes()
+  local whole = 'agent-review: 1 unanswered; :AgentReview open ' .. vim.fs.basename(dir)
+  for over, said in pairs({ [0] = whole, [1] = 'agent-review: 1 comment has no reply yet' }) do
+    child.cmd('AgentReview open ' .. vim.fs.basename(dir))
+    child.o.columns = 200
+    child.o.columns = 200 - (child.v.echospace - #whole) - over
+    eq({ over, child.v.echospace }, { over, #whole - over })
+    child.cmd('AgentReview close')
+    eq({ over, notes() }, { over, { said } })
+  end
+end
+
+T['guard: closing a review another Neovim holds says nothing'] = function()
+  local top, dir = setup()
+  H.write(dir .. '/nvim.lock', vim.json.encode({ version = 1, pid = vim.fn.getpid(), token = 'other' }))
+  open(top)
+  notes()
+  child.cmd('AgentReview close')
+  eq(notes(), {})
+end
+
+T['status says released once the review\'s tab is closed'] = function()
+  local top, dir = setup()
+  open(top)
+  local function status() return H.run({ H.tool, 'status' }, { cwd = top }).stdout:match('\nNVIM (%a+) ') end
+  eq(status(), 'seen')
+  finish_by('keys')
+  eq(status(), 'seen')
+  child.cmd('AgentReview close')
+  eq({ status(), dir ~= nil }, { 'released', true })
+end
+
 return T

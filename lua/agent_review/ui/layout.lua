@@ -72,6 +72,8 @@ local ICONS = vim.api.nvim_create_namespace('agent_review_panel_icons')
 --   seen               the replies as the last look read them: only a look
 --                      changes it, so a reply another read took in first is
 --                      still new to the next look
+--   finish_closes      whether a Finish under way, or done, closes the tab
+--                      itself: its message says what is unanswered
 --   looks, looking     how many looks ran, and whether one is at work
 --   index, index_at    in a staged review, the path of git's index, and its
 --                      signature when last looked at
@@ -2055,6 +2057,40 @@ local function not_finished(review, why, text)
   tell('this review is already finished')
 end
 
+-- How many comments of `review` have no reply, read afresh and without a
+-- word about what cannot be read.
+local function unanswered(review)
+  local n = 0
+  for _, c in ipairs((store.load(review.dir) or { comments = {} }).comments) do
+    if c.state == 'sent' then
+      local answer, unreadable = reply.load(review.dir, c.id)
+      if not answer and not unreadable then n = n + 1 end
+    end
+  end
+  return n
+end
+
+-- What to say of `n` comments of `review` without a reply as its tab closes:
+-- a later reply has no window to show in, and the command opens the review
+-- again. Nil outside its repository, where the command would not.
+local function unanswered_text(review, n)
+  if git.toplevel(vim.fn.getcwd()) ~= review.top then return nil end
+  return ('%d unanswered; :AgentReview open %s'):format(n, review.id)
+end
+
+-- Says, once the tab of a finished `review` is closed, how many comments have no
+-- reply, and how to see a later one when that fits on one line.
+local function tell_unanswered(review)
+  if review.read_only ~= 'finished' or review.finish_closes then return end
+  local n = unanswered(review)
+  if n == 0 then return end
+  local text = unanswered_text(review, n)
+  if not text or #'agent-review: ' + #text > vim.v.echospace then
+    text = ('%d %s no reply yet'):format(n, n == 1 and 'comment has' or 'comments have')
+  end
+  tell(text)
+end
+
 -- Finishes `review`, its drafts dropped when `what` is 'drop', with `check`
 -- before each write, and the final comment `text` when there is one; turns
 -- it read-only and says how many comments still wait for a reply. Returns
@@ -2082,15 +2118,14 @@ local function complete(review, what, check, text)
     return not_finished(review, err, text)
   end
   if result.repaired then tell_repair(result.repaired) end
-  local waiting = 0
-  for _, c in ipairs(assert(store.load(review.dir)).comments) do
-    if c.state == 'sent' and not (review.replies and review.replies[c.id]) and not review.unread[c.id] then
-      waiting = waiting + 1
-    end
-  end
+  local left = unanswered(review)
   local line = 'the review is finished'
-  if waiting > 0 then
-    line = line .. ('; %d %s for a reply'):format(waiting, waiting == 1 and 'comment still waits' or 'comments still wait')
+  if left > 0 then
+    -- As long as the other, but for an id with a number at its end, so it
+    -- brings up no new hit-enter prompt.
+    local text = review.finish_closes and unanswered_text(review, left)
+    line = text and 'finished; ' .. text
+      or line .. ('; %d %s for a reply'):format(left, left == 1 and 'comment still waits' or 'comments still wait')
   end
   if text then line = line .. '; your final comment was sent' end
   -- A quit that Finish stopped.
@@ -2223,6 +2258,8 @@ end
 -- Closes the tab of `review` and forgets it. Returns what close_tab returns.
 local function shut(review)
   local made = close_tab(review)
+  -- After the close: the command is for the folder of the tab shown then.
+  tell_unanswered(review)
   forget(review)
   return made
 end
@@ -2253,6 +2290,7 @@ local function finish_after(review)
   reviews[review.tab] = nil
   finishing[review.dir] = review
   sync_keys()
+  review.finish_closes = true
   M.finish(review, function(finished, kept)
     local register = kept and '; the final comment is in the unnamed register' or ''
     if not finished then
@@ -2320,7 +2358,9 @@ function M.close(review, after)
   if choice == 2 then return shut(review) end
   if after then return (choice == 1 and finish_after or reopen)(review) end
   if choice ~= 1 then return end
+  review.finish_closes = true
   M.finish(review, function(finished)
+    review.finish_closes = finished or nil
     if finished and reviews[review.tab] == review then shut(review) end
   end)
 end
@@ -2419,8 +2459,10 @@ local function quitting()
             vim.schedule(function()
               if reviews[review.tab] ~= review then return end
               vim.api.nvim_set_current_tabpage(review.tab)
+              review.finish_closes = true
               M.finish(review, function(finished)
                 review.then_say = nil
+                review.finish_closes = finished or nil
                 if finished and reviews[review.tab] == review then shut(review) end
               end)
             end)

@@ -308,7 +308,11 @@ comment of the review in the quickfix list.
     closes the tab, and the agent keeps waiting; Cancel, Enter, Esc and Ctrl-C
     keep the tab. A review that is finished, replaced, or open in another
     Neovim closes without asking. The review stays as it is on disk, and opens
-    again with |:AgentReview-open|. The same as `q` in the file panel. With
+    again with |:AgentReview-open|. When a finished review closes with
+    comments that have no reply yet, a message says how many, and gives the
+    command that opens it again, to see a reply that comes later, when that
+    fits on one line and the current folder is in the repository. The same as
+    `q` in the file panel. With
     |agent-review.ask_on_close| set to `false`, nothing is asked: the tab
     closes as with Leave open, and a message says the review was left open.
 
@@ -716,8 +720,10 @@ agent-review status [--session <id>] [--repo <path>]
         DRAFTS <n>
         UNANSWERED <ids>    or "none"
         NVIM <when>         when a Neovim was last seen holding the review:
-                            "seen <n> seconds ago", or "never"
-        WAIT <when>         the same, for the agent's wait
+                            "seen <n> seconds ago"; "released <n> seconds
+                            ago" when it gave the review up, as when the
+                            review's tab closed; or "never"
+        WAIT <when>         when the agent's wait was last seen, or "never"
 
 agent-review --version                            *agent-review-tool-version*
     Prints VERSION <version>.
