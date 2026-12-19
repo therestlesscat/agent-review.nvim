@@ -529,10 +529,11 @@ takes the version `rc` has then. What changed in each version is in [CHANGELOG.m
 ## Development
 
 `tests/run` runs the whole suite, and `tests/run tests/test_cli.lua` runs
-one file. It runs on a copy of the working tree in the temporary folder, each
-file's cases split over eight Neovims. As many Neovims run at once as half
-the machine's processors, at least four. It prints the output of those with a
-case that failed or has a note, then how many cases ran. The first run fetches
+one file; several can be named. It runs on a copy of the working tree in the
+temporary folder, each file's cases split over eight Neovims. As many Neovims
+run at once as half the machine's processors, at least four. It prints the
+output of those with a case that failed or has a note, then how many cases
+ran. The first run fetches
 [mini.test](https://github.com/nvim-mini/mini.test) into `deps/`, which git
 ignores; the suite never touches the user's own Neovim or git
 configuration. To run it on another Neovim, put that one first on PATH:

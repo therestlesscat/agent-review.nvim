@@ -21,7 +21,8 @@ end
 
 -- Runs tests/run in a folder with two test files: tests/test_small.lua, the
 -- text `small`, and one of the same name in tests/e2e/, with a single case
--- that passes. Only the first is run, unless `all` is set. `init` is added to
+-- that passes. Only the first is run, unless `all` is set, or `files` names
+-- those to run, for which `<top>` is the folder. `init` is added to
 -- the folder's tests/init.lua, and `before` is called with the folder first.
 -- Returns the exit code, what was printed without its colours, and the log.
 local function run(small, opts)
@@ -41,7 +42,11 @@ local function run(small, opts)
   H.write(log, '')
   -- Its temporary folder goes in this run's own, which is removed also when
   -- this run is stopped halfway through the case.
-  local res = H.run({ top .. '/tests/run', not opts.all and 'tests/test_small.lua' or nil },
+  local words = { top .. '/tests/run' }
+  for _, file in ipairs(opts.files or (opts.all and {} or { 'tests/test_small.lua' })) do
+    table.insert(words, (file:gsub('^<top>', top)))
+  end
+  local res = H.run(words,
     { env = H.env({ TMPDIR = vim.fs.dirname(H.root), LOG = log }) })
   local out = (res.stdout .. res.stderr):gsub('\27%[[0-9;]*m', '')
   return res.code, out, vim.fn.readfile(log)
@@ -54,6 +59,22 @@ T['every case of every file runs once, and only their number is printed'] = func
   table.sort(log, function(a, b) return tonumber(a) < tonumber(b) end)
   eq({ code, out, log },
     { 0, 'tests/run: 21 cases, 0 failed\n', vim.tbl_map(tostring, vim.fn.range(1, 20)) })
+end
+
+T['several files named: every case of each runs'] = function()
+  local code, out, log = run(twenty(), { files = { 'tests/test_small.lua', '<top>/tests/e2e/test_small.lua' } })
+  eq({ code, out, #log }, { 0, 'tests/run: 21 cases, 0 failed\n', 20 })
+end
+
+T['several files named, the last one missing: it is named, and the run ends with 1'] = function()
+  -- Named in the copy, not in the folder itself.
+  local code, out = run(twenty(), { files = { 'tests/test_small.lua', '<top>/tests/test_missing.lua' } })
+  eq({ code, has(out, 'cannot open tests/test_missing.lua') }, { 1, true })
+end
+
+T['guard: an empty name runs the whole suite'] = function()
+  local code, out = run(twenty(), { files = { '' } })
+  eq({ code, out }, { 0, 'tests/run: 21 cases, 0 failed\n' })
 end
 
 T['the suite runs on a copy, without the folders that are not part of it'] = function()

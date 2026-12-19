@@ -1,10 +1,10 @@
 #!/bin/sh
-# Runs the test suite: `tests/run` for every test file, or `tests/run <file>`
-# for one. The suite has two minutes (`max` below); a run that needs longer is
-# a bug. Each file's cases are split over eight Neovims (`shares` below), and
-# as many of those run at once as half the machine's processors, at least
-# four: the other half is for a second run or the user's own work, as some
-# cases fail when Neovims wait for a processor.
+# Runs the test suite: `tests/run` for every test file, or
+# `tests/run <file>...` for those named. The suite has two minutes (`max`
+# below); a run that needs longer is a bug. Each file's cases are split over
+# eight Neovims (`shares` below), and as many of those run at once as half the
+# machine's processors, at least four: the other half is for a second run or
+# the user's own work, as some cases fail when Neovims wait for a processor.
 #
 # Shown: the output of each Neovim with a case that failed or has a note
 # (a skipped case has one), then the number of cases.
@@ -85,8 +85,8 @@ run="$run if not ok then io.stderr:write('tests/run: ', tostring(err), '\n') vim
 tree="$suite_home/tree"
 mkdir -p "$tree/deps/mini.test"
 cd "$root"
-file=${1:-}
-file=${file#"$root"/}
+files=
+for f do files="${files:+$files }${f#"$root"/}"; done
 set --
 for entry in * .[!.]*; do
   case $entry in
@@ -137,7 +137,7 @@ k=0
 while [ "$k" -lt "$shares" ]; do
   k=$((k + 1))
   n=100
-  for f in ${file:-tests/test_*.lua tests/e2e/test_*.lua}; do
+  for f in ${files:-tests/test_*.lua tests/e2e/test_*.lua}; do
     n=$((n + 1))
     echo "$k $shares $n $f"
   done
