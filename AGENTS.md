@@ -456,10 +456,25 @@ A proposed item says how it passed each.
 - **"A review, step by step" is written three times: in full in the README
   and in the help page (`agent-review-usage`), and in short at the top of the
   README's Usage (#47).** A change to a step, a key or a command is made in
-  all three. Tests check only that step 1 names OpenCode's command and step
-  2 names `:AgentReview open` in the two full copies, not that the three
+  all three. Tests check only the two full copies: that step 1 names
+  OpenCode's command, and that step 2 names `:AgentReview open`, the whole
+  command, and pressing `:` before pasting it. None checks that the three
   agree (#20's plan missed the help page's copy until its plan review,
   2026-12-05).
+- **The lines `start` prints to open a review, `OPEN` and `COMMAND`, are named
+  in six places besides `cli.lua`:** the skill, the help page twice (what
+  `start` prints, and the setting `agent_terminal.open`), the README's
+  configuration block, and a comment each in `config.lua` and `command.lua`.
+  #6's plan left out the last three, which its build review found
+  (2026-12-20).
+- **Claude Code highlights a command between backticks, or in a fence with no
+  language, but not an indented one; in an `sh` fence only its quoted part had
+  a color.** Agents copy the form of the skill's example: 49 of 484 messages
+  that gave a review to open had the command indented, as the example was from
+  #33 to #6. How a message is drawn is seen with no model called: a session
+  file with a made-up answer, opened with `claude --resume <id>` in tmux, with
+  `CLAUDE_CONFIG_DIR` a folder of its own and `ANTHROPIC_BASE_URL` a port
+  where nothing listens (2.1.353, #6, 2026-12-20).
 - **What the agent does when a review is finished is written in three texts it
   reads: step 5 of the skill, the batch file and `final.md` (`INSTRUCTIONS`
   and `FINAL` in `batch.lua`).** A change to one is read against the other
