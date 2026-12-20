@@ -2,6 +2,14 @@
 
 Every version of agent-review, newest first. A release is tagged on `main`, the default branch (`v0.1.42`). Between releases, `rc` holds development builds: each change to the Neovim plugin, the `agent-review` tool or the skill raises the last number of the version there (`0.1.43`, `0.1.44`, ...), so that the copies in Neovim, Claude Code, Codex and OpenCode, each updated on its own, can be told apart, and a release takes the version `rc` has then. The last number counts builds: before 0.1.42, development builds were 0.1.0-dev.1 to 0.1.0-dev.41. A change that only touches tests or documentation keeps its version and is not listed here.
 
+## 0.7 - Opening a review from any Neovim
+
+*20 December 2026*
+
+A review can be opened in a Neovim that is open in any folder, with a command the agent gives.
+
+- **0.7.61** - The agent also gives the whole command for a Neovim already open in another folder, `:AgentReview open <id> <repository>`, which `agent-review start` prints on a new `COMMAND` line. When several reviews are open, it gives that command for the one you continue. Before, the agent gave only the `nvim -c` line for a terminal and `:AgentReview open`, which looks in the repository of Neovim's own folder. Each command is asked for between backticks, so that Claude Code highlights it; before, the skill's example was indented, and a command copied with its indentation was not highlighted (#6).
+
 ## 0.6 - Commands an allow rule covers
 
 *20 December 2026*

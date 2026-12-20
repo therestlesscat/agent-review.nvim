@@ -75,6 +75,40 @@ T['the OPEN line opens the review from any folder']['in'] = function(name)
   eq({ child.lua_get('_G.notes'), panel_name() }, { {}, 'agent-review://' .. id .. '/files' })
 end
 
+-- Types the command of a COMMAND line in a child Neovim open in another
+-- folder, with : pressed first, as a user who pastes it does: typed, or as
+-- the text a terminal pastes.
+local function run_command(line, pasted)
+  start_child()
+  child.fn.chdir(H.tmpdir())
+  local text = line:gsub('^COMMAND ', '')
+  child.api.nvim_input(':')
+  if pasted then
+    child.api.nvim_paste(text, true, -1)
+  else
+    child.api.nvim_input((text:gsub('<', '<lt>')))
+  end
+  child.api.nvim_input('<CR>')
+  -- The keys are taken in turn, after the calls that gave them.
+  vim.wait(5000, function() return child.fn.tabpagenr('$') > 1 or #child.lua_get('_G.notes') > 0 end, 20)
+end
+
+T['the COMMAND line opens the review in a Neovim open in another folder (#6)'] = MiniTest.new_set({
+  parametrize = {
+    { 'plain' }, { 'a b' }, { "it's" }, { 'back\\slash' }, { 'a\\ b' }, { '100%' }, { 'a|b' }, { 'a<b>' }, { 'tab\there' },
+  },
+})
+T['the COMMAND line opens the review in a Neovim open in another folder (#6)']['in'] = function(name)
+  local top = repo_named(name)
+  local code, out = start(top)
+  local id = out[1]:match('^SESSION (%S+)$')
+  eq({ code, out[5]:match('^COMMAND :AgentReview open ') ~= nil }, { 0, true })
+  for _, pasted in ipairs({ false, true }) do
+    run_command(out[5], pasted)
+    eq({ pasted, child.lua_get('_G.notes'), panel_name() }, { pasted, {}, 'agent-review://' .. id .. '/files' })
+  end
+end
+
 T['the OPEN line of a review still open opens it from any folder'] = function()
   local top = repo_named("it's a")
   local _, out = start(top)
@@ -93,13 +127,15 @@ T['the OPEN line of a review still open opens it from any folder'] = function()
   child.fn.chdir(H.tmpdir())
   child.cmd(args[2])
   eq({ child.lua_get('_G.notes'), panel_name() }, { {}, 'agent-review://' .. id .. '/files' })
+  -- Its COMMAND line is the same words, for a Neovim already open.
+  eq(lines[6], 'COMMAND :' .. args[2])
 end
 
 T['a repository with a line break in its name is left out of OPEN'] = function()
   local top = repo_named('a\nb')
   local _, out = start(top)
   local id = out[1]:match('^SESSION (%S+)$')
-  eq(out[4], "OPEN nvim -c 'AgentReview open " .. id .. "'")
+  eq({ out[4], out[5] }, { "OPEN nvim -c 'AgentReview open " .. id .. "'", 'COMMAND :AgentReview open ' .. id })
   -- It works from inside the repository.
   local args = open_args(out[4])
   start_child()
@@ -121,7 +157,8 @@ T['OPENED: a Neovim with the plugin opens the review in a tab of its own, and st
   child.o.columns = 120
   local code, out = start(top, { NVIM = address })
   local id = out[1]:match('^SESSION (%S+)$')
-  eq({ code, out[4] }, { 0, 'OPENED' })
+  -- Nothing to open it with is printed: NEXT comes right after.
+  eq({ code, #out, out[4], out[5]:match('^%u+') }, { 0, 5, 'OPENED', 'NEXT' })
   eq({ child.fn.tabpagenr('$'), child.fn.tabpagenr(), child.lua_get('_G.notes') }, {
     2, 1, { 'agent-review: the review is ready in tab 2 (:AgentReview open goes there)' },
   })
@@ -815,7 +852,7 @@ T['a Neovim whose plugin does not work with the tool: REFUSED and why, nothing o
   local own = require('agent_review.version').version
   local why = ("update the agent's plugin (README, Updating) and start a new review: %s started this one, "
     .. 'and this Neovim has %s'):format(own, own)
-  eq({ code, out[4], child.fn.tabpagenr('$') }, { 0, 'REFUSED ' .. why, 1 })
+  eq({ code, #out, out[4], out[5]:match('^%u+'), child.fn.tabpagenr('$') }, { 0, 5, 'REFUSED ' .. why, 'NEXT', 1 })
   eq(vim.wait(2000, function() return #child.lua_get('_G.dialogs') > 0 end, 20), true)
   eq({ child.lua_get('_G.dialogs'), child.lua_get('_G.notes') }, { { { 'agent-review: ' .. why .. '\n', '&OK', 'n' } }, {} })
 end

@@ -46,6 +46,7 @@ local function block(top, id, fields)
     if value then table.insert(lines, name .. ' ' .. value) end
   end
   table.insert(lines, "OPEN nvim -c 'AgentReview open " .. id .. ' ' .. top .. "'")
+  table.insert(lines, 'COMMAND :AgentReview open ' .. id .. ' ' .. top)
   table.insert(lines, "NEXT '" .. H.tool .. "' wait --session " .. id .. " --repo '" .. top .. "'")
   return lines
 end
@@ -109,6 +110,7 @@ T['start creates the session and says how to open it'] = function()
     'MODE worktree',
     'FILES 4',
     "OPEN nvim -c 'AgentReview open " .. id .. ' ' .. top .. "'",
+    'COMMAND :AgentReview open ' .. id .. ' ' .. top,
     "NEXT '" .. H.tool .. "' wait --session " .. id .. " --repo '" .. top .. "'",
   })
   eq(H.ls(top .. '/.agent-review'), { '.gitignore', id })
@@ -793,7 +795,7 @@ T['a line break in the base of an open review adds no line'] = function()
   add(dir_of(top, id), 1)
   local code, out = tool(top, 'start')
   eq({ code, #out, out[2] }, {
-    3, 6, ('MODE branch (base main, merge-base 1a2b3c4)\\x0ANEXT agent-review finish, merge-base %s)'):format(
+    3, 7, ('MODE branch (base main, merge-base 1a2b3c4)\\x0ANEXT agent-review finish, merge-base %s)'):format(
       s.base_commit:sub(1, 7)),
   })
 end

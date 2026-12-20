@@ -101,13 +101,16 @@ local function this_tool()
   return { version = require('agent_review.version').version, path = path, on_path = on_path or nil }
 end
 
--- The command that opens the review `id` of the repository `top` in Neovim,
--- from any folder. A space, a tab and a backslash in a word of a command take a
--- backslash; a line break cannot be in one, so such a repository is left out.
-local function open_command(id, top)
+-- Prints how to open the review `id` of the repository `top`, from any folder:
+-- OPEN, a command for a shell, which starts a Neovim, and COMMAND, the same
+-- for the command line of a Neovim already open. A space, a tab and a
+-- backslash in a word of a command take a backslash; a line break cannot be in
+-- one, so such a repository is left out.
+local function say_open(id, top)
   local words = 'AgentReview open ' .. id
   if not top:find('[\r\n]') then words = words .. ' ' .. top:gsub('[ \t\\]', '\\%0') end
-  return 'nvim -c ' .. require('agent_review.batch').quoted(words)
+  say('OPEN %s', 'nvim -c ' .. require('agent_review.batch').quoted(words))
+  say('COMMAND %s', ':' .. words)
 end
 
 -- Asks the Neovim at `address` for its mode, over a socket of its own: a
@@ -232,7 +235,7 @@ local function open_block(dir, id, top)
   else
     table.insert(reasons, unanswered)
   end
-  say('OPEN %s', open_command(id, top))
+  say_open(id, top)
   say('NEXT %s', next_command(id, top))
   return reasons
 end
@@ -348,7 +351,7 @@ commands.start = function(args)
   elseif answer then
     say('REFUSED %s', (answer:gsub('^REFUSED ', '')))
   else
-    say('OPEN %s', open_command(id, top))
+    say_open(id, top)
   end
   say('NEXT %s', next_command(id, top))
   for _, old in ipairs(emptied) do say('CLOSED %s', old) end

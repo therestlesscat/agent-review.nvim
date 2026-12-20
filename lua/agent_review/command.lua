@@ -167,7 +167,8 @@ end
 -- while text is being typed in a file or on the command line, or when the
 -- setting agent_terminal.open is off.
 function M.remote(id, top)
-  -- Turned off, the review is left to the OPEN line that start prints.
+  -- Turned off, the review is left to the OPEN and COMMAND lines that start
+  -- prints.
   if not config.get('agent_terminal.open') then return 'not opened: agent_terminal.open is off' end
   local mode = vim.api.nvim_get_mode().mode
   if mode ~= 'n' and mode ~= 'nt' and mode ~= 't' then return 'busy: mode ' .. mode end

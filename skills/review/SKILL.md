@@ -52,9 +52,10 @@ Act on the lines it printed; its exit code says nothing more.
   sent. A review that cannot be read is named on standard error: say so in
   the question. When several reviews are open, each has a block of its own:
   name each, and ask which to continue. Never choose for the user. To
-  continue, give them its `OPEN` line as in step 3; when several reviews are
-  open, give only that `OPEN` line, as `:AgentReview open` opens the newest
-  review, which may be another. Then wait with its `NEXT` line. To replace,
+  continue, give them its `OPEN` and `COMMAND` lines as in step 3; when several
+  reviews are open, leave out `:AgentReview open` with no id, as it opens the
+  newest review, which may be another, and give the `COMMAND` line for any
+  Neovim already open. Then wait with its `NEXT` line. To replace,
   run `agent-review start --replace` with the tool of step 1 and the same
   options.
 - None of these: it failed. Show the user the error. If it names a review
@@ -64,19 +65,30 @@ Act on the lines it printed; its exit code says nothing more.
 ## 3. Give the user the review
 
 Give the user the `OPEN` line exactly as printed, as a command for them to run
-in a terminal. Then give them the other way, as a choice, not a second step:
+in a terminal. Then give them the other ways, as choices, not further steps:
 or, in a Neovim already open in a folder of the repository under review,
-`:AgentReview open` opens it. Each command stands on a line of its own, after
-the words that say where to type it, so that it can be copied as it is; the
-first is the `OPEN` line as printed, without the word `OPEN`:
+`:AgentReview open` opens it; in one open in another folder, the `COMMAND` line
+does, pasted after the user presses `:`, as it goes into their file as text
+otherwise. Each command stands on a line of its own, after the words that say
+where to type it, so that it can be copied as it is; the first is the `OPEN`
+line as printed, without the word `OPEN`, and the last is the `COMMAND` line as
+printed, without the word `COMMAND`. Put each command between backticks, and do
+not indent it: an indented one is not highlighted. The message looks like this,
+without the fence around it:
 
-    Open it with this in a terminal:
+```text
+Open it with this in a terminal:
 
-    nvim -c 'AgentReview open <id> <repository>'
+`nvim -c 'AgentReview open <id> <repository>'`
 
-    Or, in a Neovim already open in this repository, run:
+Or, in a Neovim already open in this repository, run:
 
-    :AgentReview open
+`:AgentReview open`
+
+Or, in a Neovim open in another folder, press : first, then paste:
+
+`:AgentReview open <id> <repository>`
+```
 
 If the tool printed `OPENED` instead, the review opened in the user's own
 Neovim: say so.

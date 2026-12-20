@@ -193,6 +193,15 @@ T['step 2 of a review, step by step, gives :AgentReview open as the other way'] 
   local two = assert(text:find('\n2%. ', from))
   local three = assert(text:find('\n3%. ', two))
   eq(text:sub(two, three):find('`:AgentReview open`', 1, true) ~= nil, true)
+  -- And the whole command, for a Neovim open in another folder (#6).
+  eq(text:sub(two, three):find('%f[:]:AgentReview open %d+%-%d+ /path/to/project') ~= nil, true)
+  eq(text:sub(two, three):gsub('%s+', ' '):find('Press `:` before you paste it', 1, true) ~= nil, true)
+  -- The line start prints it on, in the list of them and in the setting
+  -- that leaves the opening to the user.
+  eq(text:find('\n        COMMAND <command> ', 1, true) ~= nil, true)
+  local at = assert(text:find('*agent-review.agent_terminal.open*', 1, true))
+  local setting = text:sub(at, assert(text:find('\n====', at, true))):gsub('%s+', ' ')
+  eq(setting:find('type the command of the `COMMAND` line', 1, true) ~= nil, true)
 end
 
 return T

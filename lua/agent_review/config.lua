@@ -125,7 +125,7 @@ local OTHERS = {
   },
   -- In the group agent_terminal, for an agent that runs in a terminal inside
   -- this Neovim: whether agent-review start opens the review here by itself.
-  -- false leaves it to the OPEN line that start prints.
+  -- false leaves it to the OPEN and COMMAND lines that start prints.
   ['agent_terminal.open'] = {
     default = true,
     ok = function(v) return type(v) == 'boolean' end,

@@ -156,7 +156,11 @@ Neovim plugin, the tool or the skill raises the last number of its version
 2. The agent gives you a line to run, such as >
     nvim -c 'AgentReview open 20261127-101530 /path/to/project'
 <   or, in a Neovim already open in a folder of the repository,
-   `:AgentReview open`. When the agent runs in a terminal of your Neovim,
+   `:AgentReview open`. In a Neovim open in another folder, the whole
+   command opens it, which the agent gives too: >
+    :AgentReview open 20261127-101530 /path/to/project
+<   Press `:` before you paste it: pasted in Normal mode, it goes into your
+   file as text. When the agent runs in a terminal of your Neovim,
    unless |agent-review.agent_terminal.open| is off, the review opens there
    instead, in a tab of its own, and a message names the tab; not when
    Codex runs under its default sandbox (|agent-review-limits|).
@@ -584,9 +588,9 @@ agent_terminal.open                         *agent-review.agent_terminal.open*
     full name given flat is refused. Whether `agent-review start`, run
     there, opens the review in this Neovim by itself, in a tab of its own.
     `true` or `false`; default `true`. With `false`, nothing opens and
-    nothing is noted here: `start` prints the `OPEN` line, as for an agent
-    outside Neovim. To open the review in this Neovim, type the words after
-    `nvim -c` in that line as a command: >
+    nothing is noted here: `start` prints the `OPEN` and `COMMAND` lines, as
+    for an agent outside Neovim. To open the review in this Neovim, type the
+    command of the `COMMAND` line: >
         :AgentReview open <id> <repository>
 <   The `OPEN` line itself, run in a terminal of this Neovim, starts a
     second Neovim, which takes the review, and this Neovim then opens it
@@ -649,6 +653,7 @@ agent-review start [--staged | --base <ref>] [--replace] [--repo <path>]
         REFUSED <why>       that Neovim's plugin and this tool do not work
                             together: no review opened, and why; or else:
         OPEN <command>      the command that opens it, for the user
+        COMMAND <command>   the same, for a Neovim already open
         NEXT <command>      the wait command for the agent to run
         CLOSED <id>         an earlier open review this start closed, one
                             line each
@@ -662,9 +667,9 @@ agent-review start [--staged | --base <ref>] [--replace] [--repo <path>]
     up when Finish ends. When
     any other review is open, it starts none: for each such review it
     prints OPEN SESSION <id>, its MODE, DRAFTS <n> (drafts not sent yet),
-    UNANSWERED <ids> (sent and with no reply, or "none"), OPEN and NEXT,
-    and exits 3. When a review's state cannot be read, it starts none,
-    says why on standard error, and exits 1. A start that starts none
+    UNANSWERED <ids> (sent and with no reply, or "none"), OPEN, COMMAND
+    and NEXT, and exits 3. When a review's state cannot be read, it starts
+    none, says why on standard error, and exits 1. A start that starts none
     closes none, not even a review that would lose nothing. `--replace`
     closes every open review, and every one whose state cannot be read,
     starts a new one, and prints no CLOSED line.

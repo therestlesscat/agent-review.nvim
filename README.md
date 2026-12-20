@@ -30,7 +30,9 @@ below):
    OpenCode, or `$agent-review:review` in Codex. Add `--staged` for the
    staged changes only, or `--base main` for a whole branch.
 2. Open it in Neovim: `:AgentReview open` in a Neovim open in the
-   repository, or the `nvim -c '…'` line the agent gives you.
+   repository, or a line the agent gives you: `nvim -c '…'` in a terminal,
+   or `:AgentReview open …` in a Neovim open in another folder (press `:`
+   before you paste it).
 3. Comment on a line or a selection: `<localleader>c` asks for a change,
    `<localleader>q` asks a question, and `<C-s>` saves it as a draft.
 4. Send the drafts with `<localleader>s`. The agent changes the code or
@@ -340,8 +342,8 @@ require('agent-review').setup({
   -- For an agent that runs in a terminal inside this Neovim.
   agent_terminal = {
     -- Whether agent-review start opens the review here by itself, in a tab
-    -- of its own. false: start prints the OPEN line instead, and nothing
-    -- opens here. Read at each start.
+    -- of its own. false: start prints the OPEN and COMMAND lines instead,
+    -- and nothing opens here. Read at each start.
     open = true,
   },
   -- The keys, by the window they work in: a key, a list of keys, or false
@@ -423,7 +425,11 @@ opens, unless it is set already: set your own with `:highlight` or
    branch.
 2. The agent gives you a line to run, such as
    `nvim -c 'AgentReview open 20261127-101530 /path/to/project'`, or, in a
-   Neovim already open in a folder of the repository, `:AgentReview open`.
+   Neovim already open in a folder of the repository, `:AgentReview open`. In
+   a Neovim open in another folder, the whole command opens it, which the
+   agent gives too:
+   `:AgentReview open 20261127-101530 /path/to/project`. Press `:` before you
+   paste it: pasted in Normal mode, it goes into your file as text.
    When the agent runs in a terminal of your Neovim, the review opens there
    instead, unless `agent_terminal.open` is off, or Codex runs under its
    default sandbox (Known limits).

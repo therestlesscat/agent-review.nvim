@@ -205,7 +205,7 @@ end
 local KEYWORDS = {
   'NO CHANGES', 'OPEN SESSION', 'MODE', 'DRAFTS', 'UNANSWERED', 'OPEN', 'OPENED', 'REFUSED', 'NEXT', 'SESSION',
   'EVENT batch', 'FILE', 'COMMENTS', 'AGAIN', 'EVENT none', 'EVENT superseded', 'EVENT closed', 'EVENT finish',
-  'CLOSED', 'FINISHED',
+  'CLOSED', 'FINISHED', 'COMMAND',
 }
 
 -- The source of what the tool prints, cli.lua and wait.lua, without the
@@ -255,15 +255,34 @@ T['the skill gives :AgentReview open as the other way to open a review'] = funct
   -- a line, and one broken across lines pairs the wrong backticks after it.
   eq(step(skill, 3, true):find('`:AgentReview open`', 1, true) ~= nil, true)
   -- Each command on a line of its own, so it can be copied whole (#33): the
-  -- sentence that asks for it, and the example's two lines.
+  -- sentence that asks for it, and the example's three lines.
   eq(step(skill, 3):find('Each command stands on a line of its own', 1, true) ~= nil, true)
   -- The printed line, not the example's placeholders: it escapes the path.
   eq(step(skill, 3):find('the first is the `OPEN` line as printed, without the word `OPEN`', 1, true) ~= nil, true)
-  eq(step(skill, 3, true):find('\n    :AgentReview open\n', 1, true) ~= nil, true)
-  eq(step(skill, 3, true):find("\n    nvim -c 'AgentReview open ", 1, true) ~= nil, true)
+  -- Between backticks and not indented: Claude Code shows an indented
+  -- command in the color of the text around it (#6).
+  eq(step(skill, 3):find('Put each command between backticks, and do not indent it', 1, true) ~= nil, true)
+  eq(step(skill, 3, true):find('\n`:AgentReview open`\n', 1, true) ~= nil, true)
+  -- In a fence, the backticks would show and nothing be highlighted.
+  eq(step(skill, 3):find('The message looks like this, without the fence around it:', 1, true) ~= nil, true)
+  eq(step(skill, 3, true):find("\n`nvim -c 'AgentReview open <id> <repository>'`\n", 1, true) ~= nil, true)
   -- With several reviews open, the newest may be another than the one the
   -- user continues.
-  eq(step(skill, 2):find('when several reviews are open, give only that `OPEN` line', 1, true) ~= nil, true)
+  eq(step(skill, 2):find('when several reviews are open, leave out `:AgentReview open` with no id', 1, true) ~= nil, true)
+end
+
+T['the skill gives the COMMAND line for a Neovim open in another folder (#6)'] = function()
+  local skill = H.read(SKILL)
+  eq(step(skill, 3):find('in one open in another folder, the `COMMAND` line does', 1, true) ~= nil, true)
+  eq(step(skill, 3):find('the last is the `COMMAND` line as printed, without the word `COMMAND`', 1, true) ~= nil, true)
+  eq(step(skill, 3, true):find('\n`:AgentReview open <id> <repository>`\n', 1, true) ~= nil, true)
+  -- Pasted in Normal mode, the command goes into the user's file as text.
+  eq(step(skill, 3):find('press : first, then paste:', 1, true) ~= nil, true)
+  eq(step(skill, 3):find('pasted after the user presses `:`,', 1, true) ~= nil, true)
+  -- Also for a review the user continues, and the only one of the two when
+  -- several are open.
+  eq(step(skill, 2):find('give them its `OPEN` and `COMMAND` lines as in step 3', 1, true) ~= nil, true)
+  eq(step(skill, 2):find('give the `COMMAND` line for any Neovim already open', 1, true) ~= nil, true)
 end
 
 T['the skill tells OpenCode where the options and the tool are, and to wait in the background'] = function()
