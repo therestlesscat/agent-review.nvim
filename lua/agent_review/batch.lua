@@ -190,6 +190,10 @@ local INSTRUCTIONS = [[
   Leave both out when you changed nothing; repeat `--file` for each file.
   Paths are from the top folder of the repository, or absolute.
 
+Run each command of this file as a command of its own, with its values written
+out and not in shell variables: a rule the user set to allow the tool may not
+cover it otherwise.
+
 Reply to each comment like this, with the text on standard input:
 
 ```sh

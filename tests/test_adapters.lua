@@ -286,8 +286,10 @@ T['the skill acts on what start prints, not on its exit code (#45)'] = function(
     '- A line that starts with `OPEN SESSION`:', '- None of these: it failed.' }) do
     eq({ case, step(skill, 2):find(case, 1, true) ~= nil }, { case, true })
   end
-  eq(step(skill, 1):find('Run it as it is, with nothing else on its command line: what it prints says what happened, '
-    .. 'and a rule the user set to allow the tool matches only the command alone.', 1, true) ~= nil, true)
+  eq(step(skill, 1):find('Run it as it is, with nothing else on its command line and its values written out, '
+    .. 'not in shell variables or `$(...)`: what it prints says what happened, '
+    .. 'and a rule the user set to allow the tool may not cover it otherwise.', 1, true) ~= nil, true)
+  eq(step(skill, 1):find('Every later command comes from what the tool prints, and is run in the same way:', 1, true) ~= nil, true)
 end
 
 T['the skill has an agent that waits in the background hear of a finish while it works (#56)'] = function()

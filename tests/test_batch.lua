@@ -91,6 +91,10 @@ Mode: working tree. Old side: commit BASE.
   Leave both out when you changed nothing; repeat `--file` for each file.
   Paths are from the top folder of the repository, or absolute.
 
+Run each command of this file as a command of its own, with its values written
+out and not in shell variables: a rule the user set to allow the tool may not
+cover it otherwise.
+
 Reply to each comment like this, with the text on standard input:
 
 ```sh
@@ -208,6 +212,7 @@ T['render']['the staging lines are only in staged sessions'] = function()
     eq({ mode, has(text, 'git add') }, { mode, staged })
     eq({ mode, has(text, 'staged copy;') }, { mode, staged })
     eq({ mode, has(text, '  Paths are from the top folder of the repository, or absolute.\n') }, { mode, true })
+    eq({ mode, has(text, '\n\nRun each command of this file as a command of its own, with its values written\n') }, { mode, true })
     eq({ mode, has(text, 'git show :<path>') }, { mode, staged })
   end
 end

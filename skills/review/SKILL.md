@@ -16,9 +16,9 @@ Codex and for OpenCode; where they differ, a step names each.
 Run `agent-review start`, with `--staged` or `--base <ref>` if the user asked
 for one, and nothing else from their words. Quote a ref for the shell.
 
-Run it as it is, with nothing else on its command line: what it prints says
-what happened, and a rule the user set to allow the tool matches only the
-command alone.
+Run it as it is, with nothing else on its command line and its values written
+out, not in shell variables or `$(...)`: what it prints says what happened, and
+a rule the user set to allow the tool may not cover it otherwise.
 
 - Claude Code: the user's options are `$ARGUMENTS`, and the tool is
   `agent-review`, on your PATH.
@@ -29,11 +29,12 @@ command alone.
 - OpenCode: the user's options are in the message that asked you to load
   this skill, and the tool is `agent-review`, on your PATH.
 
-Every later command comes from what the tool prints: the `NEXT` line and the
-batch file name the tool as `agent-review`, or by its path when your PATH did
-not find it. Keep the name they use. If that name is not found, because another
-agent started the review, or that path no longer exists, because the plugin was
-updated during the review, run the same command with the tool of this step.
+Every later command comes from what the tool prints, and is run in the same
+way: the `NEXT` line and the batch file name the tool as `agent-review`, or by
+its path when your PATH did not find it. Keep the name they use. If that name is
+not found, because another agent started the review, or that path no longer
+exists, because the plugin was updated during the review, run the same command
+with the tool of this step.
 
 ## 2. Read what it printed
 
