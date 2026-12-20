@@ -428,11 +428,31 @@ A proposed item says how it passed each.
   2026-12-10). A check of a whole review was run with `--input-format
   stream-json` and standard input kept open, so that the end of a background
   wait starts the next turn (`work/trees/live-i56.py`; $0.33, 2026-12-19).
+  The `--allowedTools` of such a run also names what the agent uses to check
+  its own work: #59's left out `python3`, so each of its six runs had a refusal
+  that was not the one looked for. A refusal also comes as an event whose
+  `message` is a string, not an object, which ended that script's reader; the
+  session's own transcript, under `~/.claude/projects/`, held the whole run
+  (2.1.353, 2026-12-20).
   OpenCode's copy comes from GitHub too, into its cache
   (`~/.cache/opencode/npm/<folder>/<time>/node_modules/agent-review`), a new
   `<time>` folder at each `opencode plugin update`, the old ones kept; only
   the paths in `package.json`'s `files` are copied, with `package.json` and
   `README.md` (#48, OpenCode 2.5.0).
+- **Claude Code's rule `Bash(agent-review:*)` does not cover a command that
+  holds a shell variable or `$(...)` outside the text of a here-document, nor
+  one joined with a program that needs a rule of its own.** Refused under
+  `--permission-mode dontAsk`: a variable that is set and never used,
+  `--repo "$PWD"`, a reply followed by `echo "exit $?"`,
+  `--base "$(git rev-parse HEAD)"`, and `git add` joined with a reply. Let
+  through: several `agent-review` commands joined, and one joined with `cd`,
+  `grep` or `echo done`; the text of a reply held backticks, `$HOME` and
+  `$(date)`. #59's issue had blamed the joining. Step 1 of the skill and
+  `INSTRUCTIONS` in `batch.lua` both ask the agent for the form that passes: a
+  change to one is read against the other. What a rule covers is tried with a
+  stand-in `agent-review` script on PATH and a Haiku session for each command,
+  told to run it word for word, at about $0.002 each (`work/trees/i59-probe/`;
+  Claude Code 2.1.353, #59, 2026-12-20).
 - **"A review, step by step" is written three times: in full in the README
   and in the help page (`agent-review-usage`), and in short at the top of the
   README's Usage (#47).** A change to a step, a key or a command is made in
