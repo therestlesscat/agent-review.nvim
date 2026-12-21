@@ -164,7 +164,9 @@ A proposed item says how it passed each.
 - **A child Neovim answers requests while it waits in a plain `vim.wait`,**
   so a test can read its state halfway through a command that waits. Such a
   test waits for the command's effect, such as a message, not for a fixed
-  time. `vim.system():wait()` also calls `vim.wait`, so a test that wraps
+  time. Messages shown before the command are taken off first, or the wait
+  ends on one of them: a case of #43 passed that way with its protection
+  taken out. `vim.system():wait()` also calls `vim.wait`, so a test that wraps
   `vim.wait` filters for its own call; but it waits fast only
   (`vim.wait(ms, fn, nil, true)` in `lua/vim/_system.lua`): no request is
   answered, no `vim.schedule` callback runs and nothing is redrawn until the
@@ -194,6 +196,12 @@ A proposed item says how it passed each.
   lines or more goes to a split that shows no buttons. So `question.confirm`
   breaks each text into lines and stops at 10 (#58, seen in tmux under noice,
   2026-12-19).
+- **With `'clipboard'` set to `unnamed` or `unnamedplus`, a plain `p` pastes
+  the clipboard, not text that a message says is in the unnamed register;
+  `""p` always pastes that text.** A message that offers text there names
+  those keys, and early, as noice cuts its end (above). After a quit the text
+  is there only if `'shada'` keeps it, by default up to 50 lines (#43, seen in
+  tmux on 0.10.0 and 0.12.5, 2026-12-21).
 - **`vim.fn.strdisplaywidth()` measures a text as the current window draws
   it:** `'showbreak'`, the number and fold columns and the window's width
   count when `'wrap'` is on. Text for a dialog or a message is measured with
@@ -267,6 +275,10 @@ A proposed item says how it passed each.
   the same second is refused ("there is a buffer ... already", `scratch` in
   `ui/layout.lua`). The test then passes or fails by the clock: such cases go
   in separate test cases, not behind a sleep.
+- **A test that closes a review answers its question, or sets
+  `ask_on_close = false`:** unanswered, the stub cancels and the tab stays. A
+  case that then opens another review compares `review().dir` too, or it reads
+  the old one: the last step of a case of #43 could not fail (2026-12-21).
 - **A review opens in a new tab right after the current one, and the tabs
   after it move right:** a second review opened from tab 1 is tab 2, and
   the first moves to tab 3. A test that checks a tab number in a message
