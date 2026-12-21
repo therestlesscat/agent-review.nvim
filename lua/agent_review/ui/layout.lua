@@ -59,6 +59,9 @@ local ICONS = vim.api.nvim_create_namespace('agent_review_panel_icons')
 --   texts              by path, the lines of the new side `places` was found in
 --   counts             the threads counted, for the panel (threads.counts)
 --   known              whether comments.json held comments when last read
+--   data, data_token   what it held then, to write it again should it go missing,
+--                      and the lock's token at the time: what was read before
+--                      another Neovim had the review is out of date
 --   ns                 the namespace of its marks
 --   marks              by buffer, the marks drawn there: the `side` and `path`
 --                      it shows, and the marks of each thread by its id (`ids`)
@@ -118,9 +121,15 @@ local opening = {}
 -- final comment window closes.
 local finishing = {}
 
--- Why the review in `dir` cannot be written by its state; nil when it can.
-local function over(dir)
-  local state, err = session.state(dir)
+-- Whether the folder of `review` still holds the review: session.json is written
+-- once, and never replaced.
+local function in_place(review) return vim.uv.fs_stat(review.dir .. '/session.json') ~= nil end
+
+-- Why `review` cannot be written by its state, or as its folder is gone; nil when
+-- it can.
+local function over(review)
+  if not in_place(review) then return 'gone, its folder was deleted' end
+  local state, err = session.state(review.dir)
   if state == 'closed' then return 'replaced by a newer review' end
   if state == 'finished' then return 'finished' end
   return not state and err or nil
@@ -148,7 +157,7 @@ end
 -- Takes the lock of `review`, which does not have it, if it is free, or
 -- whatever holds it when `force` is set, and says in `review.read_only` why it cannot be written, if so.
 local function claim(review, force)
-  review.read_only = over(review.dir)
+  review.read_only = over(review)
   if review.read_only then return end
   review.token = nil
   local _, owner, err = M.owns(review)
@@ -173,7 +182,7 @@ end
 -- review turned read-only when it newly did: news to tell.
 local function look(review)
   local before, could = review.read_only, review.read_only == nil
-  local why = over(review.dir)
+  local why = over(review)
   local mine, owner, err = M.owns(review)
   if why then
     review.read_only = why
@@ -234,11 +243,12 @@ end
 -- count as none, and so does a reply.
 local function load_threads(review)
   -- Missing for a moment, as on a Windows drive while another Neovim replaces
-  -- it: the threads read before stand, and a write waits for the file.
+  -- it: the threads read before stand, and a write waits for the file, or puts
+  -- it back.
   if review.known and not vim.uv.fs_stat(review.dir .. '/comments.json') then return end
   local data, err = store.load(review.dir)
   if data then
-    review.known = #data.comments > 0
+    review.known, review.data, review.data_token = #data.comments > 0, data, review.token
   else
     say(err)
     data = { comments = {} }
@@ -263,22 +273,63 @@ local function load_threads(review)
   for _, id in ipairs(unread) do review.unread[id] = true end
 end
 
+-- Whether comments.json, which held comments, is missing for longer than a
+-- write of another Neovim takes on a Windows drive. Not waited for when the
+-- whole folder is gone.
+local function gone(review)
+  local path = review.dir .. '/comments.json'
+  return review.known and not vim.uv.fs_stat(path)
+    and not (in_place(review) and vim.wait(500, function() return vim.uv.fs_stat(path) ~= nil end, 50))
+end
+
+-- Writes comments.json again from what `review` last read, when it has gone
+-- missing: this review may hold the only copy of its drafts. Only while this
+-- Neovim has the lock it had at that read, as no other wrote the file since.
+-- Called before Send and Finish read the drafts, which would find none, and
+-- before the lock is given up. Returns whether the file is there, or was never
+-- needed; false for a review that is read-only, whose file is not looked at.
+local function bring_back(review)
+  if review.read_only then return false end
+  if not gone(review) then return true end
+  if not in_place(review) then return false end
+  if review.data_token ~= review.token or not M.owns(review) then return false end
+  if not store.restore(review.dir, review.data) then return false end
+  tell('wrote comments.json back, it was missing')
+  return true
+end
+
+-- What to say when the folder of `review` is gone, as after `git clean -fdx`, and
+-- the number of its drafts; nil when it is there. Nothing can be written back,
+-- so the text of the drafts goes to the unnamed register. Not of a review that
+-- another Neovim has: the drafts are that one's.
+local function folder_gone(review)
+  if in_place(review) then return nil end
+  local out = {}
+  for _, thread in ipairs(review.token and review.threads or {}) do
+    for _, c in ipairs(thread.comments) do
+      if c.state == 'draft' then table.insert(out, ('%s:%d\n%s\n'):format(sides.printable(c.path), c.line, c.body)) end
+    end
+  end
+  if not out[1] then return 'the folder of the review is gone', 0 end
+  comments.keep_too(table.concat(out, '\n'))
+  -- With 'clipboard' set, a plain p pastes another register. The keys stand early:
+  -- noice cuts the end of a message, at 80 columns after 30 characters.
+  return ('folder gone; ""p pastes %d %s'):format(#out, #out == 1 and 'draft' or 'drafts'), #out
+end
+
 -- Whether `review` may write now: not over a comments.json that is missing
 -- while it held comments, and only while this Neovim has the review's lock,
 -- asked at this moment. Returns true, or nil and why not.
 local function may_write(review)
   -- On a Windows drive the file is missing for a moment while another Neovim
   -- replaces it; a write then would put a list of one comment over all.
-  local path = review.dir .. '/comments.json'
-  if review.known and not vim.uv.fs_stat(path)
-    and not vim.wait(500, function() return vim.uv.fs_stat(path) ~= nil end, 50) then
-    return nil, path .. ' is missing'
-  end
+  local missing = gone(review)
   -- After the wait: another Neovim may have taken the review over in it.
   if not M.owns(review) then
     local _, news = look(review)
     return nil, 'this review is ' .. (news or review.read_only or 'read-only')
   end
+  if missing then return nil, review.dir .. '/comments.json is missing' end
   return true
 end
 
@@ -288,6 +339,7 @@ end
 -- reads them again. Returns true, or nil after saying why not.
 local function store_write(review, write)
   if review.read_only then return nil end
+  bring_back(review)
   local ok, err = may_write(review)
   if not ok then
     say(err .. '; nothing was written')
@@ -1622,7 +1674,7 @@ show_thread = function()
         if not change_draft(review, c.id, nil) then return end
         -- Unasked, its text is kept in the unnamed register.
         if not ask then
-          vim.fn.setreg('"', c.body)
+          comments.keep(c.body)
           vim.notify(('agent-review: %s was deleted; its text is in the unnamed register'):format(c.id),
             vim.log.levels.INFO)
         end
@@ -1959,9 +2011,16 @@ end
 -- that hold them. Returns what send.send returns, or nil after saying why
 -- not, or when the reviewer cancelled.
 function M.send(review)
+  local folder = folder_gone(review)
+  if folder then return say(folder) end
   if review.read_only then return say(('this review is %s; nothing was sent'):format(review.read_only)) end
   if writing() then return say('save or close the comment window first') end
   if not save_first(review) then return nil end
+  -- Without the file, Send would find no drafts and say that there are none.
+  if not bring_back(review) then
+    local _, why = may_write(review)
+    return say((why or 'comments.json was missing') .. '; nothing was sent')
+  end
   -- By each draft's own text: a follow-up is sent with that, also while its
   -- thread is followed.
   local lost, read = {}, reader(review)
@@ -2107,6 +2166,7 @@ local function complete(review, what, check, text)
     render(review)
   end
   if review.read_only then return not_finished(review, nil, text) end
+  bring_back(review)
   local result, err, repaired = send.finish(review.dir, review.session, what, check, text)
   -- Finished, the review is read-only now.
   if result then look(review) end
@@ -2168,6 +2228,7 @@ function M.finish(review, done, quiet, now)
     if ok then return true end
     return nil, why .. '; it was not finished'
   end
+  bring_back(review)
   -- A repair with nothing to do checks nothing: a review taken over is
   -- refused here, before the reviewer writes in the window.
   local ok, why = check()
@@ -2210,6 +2271,10 @@ end
 
 -- Gives up the lock of `review`. The lock file stays, for `status`.
 local function release(review)
+  if not bring_back(review) then
+    local folder, drafts = folder_gone(review)
+    if folder and drafts > 0 then say(folder) end
+  end
   if review.token then files.release_lock(lock_path(review), review.token) end
   review.token = nil
 end
@@ -2352,6 +2417,8 @@ function M.close(review, after)
         vim.log.levels.INFO)
       return shut(review)
     end
+    -- Before the question: after it, its message would ask for Enter.
+    bring_back(review)
     choice = ask(review)
     if reviews[review.tab] ~= review then return end
   end

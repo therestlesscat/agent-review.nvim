@@ -630,6 +630,20 @@ independently.
   and `vim.version.range()` takes the highest tag inside the range; the
   forms the README's Install gives, each run against a copy with `main`,
   `rc` and two tags.
+  And from its source of `file_fsync` (`src/nvim/os/fileio.c`, 0.11.3): the
+  errors by which a storage says that it cannot wait for the disk, which
+  `to_disk` in `lua/agent_review/files.lua` counts as done, as Neovim does.
+- **The Linux kernel's documentation of ext4** -
+  <https://www.kernel.org/doc/html/latest/admin-guide/ext4.html> (GPL-2.0),
+  and a message by ext4's maintainer -
+  <https://lists.openwall.net/linux-ext4/2022/09/01/26> (no license stated).
+  A program that replaces a file by a rename has to call `fsync()` on the new
+  one first; ext4's own cover for programs that do not is no guarantee. The
+  reason `write_atomic` in `lua/agent_review/files.lua` waits for the disk.
+- **The Old New Thing** -
+  <https://devblogs.microsoft.com/oldnewthing/20190517-00/?p=102500> (no
+  license stated). A blog on Windows by an engineer at Microsoft: the same
+  order there, a temporary name, a flush and then the rename, and its cost.
 - **noice.nvim** - <https://github.com/folke/noice.nvim> (Apache-2.0). A
   Neovim plugin that replaces the message area. Learned from running it:
   it shows a message in a narrow box and cuts its end, the reason the

@@ -46,8 +46,21 @@ function M.read_json(path, max_version)
   return data
 end
 
+-- What fsync says of a storage that has none. Neovim's own writes take the
+-- first three as done, too (file_fsync in src/nvim/os/fileio.c).
+local CANNOT_WAIT = { EINVAL = true, EROFS = true, ENOTSUP = true, ENOSYS = true }
+
+-- Puts what was written to the open file `fd` on the disk. Returns true, or nil
+-- and the reason.
+local function to_disk(fd)
+  local ok, err, name = vim.uv.fs_fsync(fd)
+  if ok or CANNOT_WAIT[name] then return true end
+  return nil, err
+end
+
 -- Writes `text` to `path` so that a reader sees the old file or the new
--- one, never a part: it is written beside it and renamed over it. Returns
+-- one, never a part: it is written beside it, and renamed over it once the disk
+-- has it, as the new name could reach the disk before the text does. Returns
 -- true, or nil and the reason.
 function M.write_atomic(path, text)
   local tmp = ('%s.%d.tmp'):format(path, vim.uv.os_getpid())
@@ -65,10 +78,12 @@ function M.write_atomic(path, text)
     if not n then break end
     done = done + n
   end
+  local synced, sync_err = true, nil
+  if done == #text then synced, sync_err = to_disk(fd) end
   local closed, close_err = vim.uv.fs_close(fd)
-  if done < #text or not closed then
+  if done < #text or not synced or not closed then
     vim.uv.fs_unlink(tmp)
-    return nil, ('cannot write %s: %s'):format(path, err or close_err)
+    return nil, ('cannot write %s: %s'):format(path, err or sync_err or close_err)
   end
   local ok
   ok, err = vim.uv.fs_rename(tmp, path)
@@ -92,7 +107,8 @@ end
 -- none. A last line with no newline is cut off first: its writer stopped
 -- halfway, and no reader has counted it. Returns true, or nil and the
 -- reason. A line that cannot be written whole is cut off again; one that
--- was is left, so a line that a reader saw never goes away.
+-- was is left, so a line that a reader saw never goes away, also when the wait
+-- for the disk fails.
 function M.append_line(path, line)
   local stat, stat_err, name = vim.uv.fs_lstat(path)
   if not stat and name ~= 'ENOENT' then return nil, stat_err end
@@ -128,8 +144,9 @@ function M.append_line(path, line)
     end
     done = done + n
   end
+  local synced, sync_err = to_disk(fd)
   local closed, close_err = vim.uv.fs_close(fd)
-  if not closed then return nil, ('cannot write %s: %s'):format(path, close_err) end
+  if not synced or not closed then return nil, ('cannot write %s: %s'):format(path, sync_err or close_err) end
   return true
 end
 

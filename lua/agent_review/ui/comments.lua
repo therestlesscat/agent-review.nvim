@@ -8,6 +8,24 @@ local sides = require('agent_review.ui.sides')
 
 local M = {}
 
+-- What was put in the unnamed register last, to tell whether it is still there.
+local kept
+
+-- Puts `text` in the unnamed register.
+function M.keep(text)
+  vim.fn.setreg('"', text)
+  kept = vim.fn.getreg('"')
+end
+
+-- The same, but under what was put there before, when that is still there: text
+-- just typed may be waiting there to be pasted. Text that is there already is not
+-- added again.
+function M.keep_too(text)
+  local there = vim.fn.getreg('"')
+  if there ~= kept then return M.keep(text) end
+  if not there:find(text, 1, true) then M.keep(there:gsub('\n*$', '') .. '\n\n' .. text) end
+end
+
 -- The lines a comment is written on are marked in this namespace, which no
 -- draw of the threads clears, so that the comment is saved where they are.
 local NS = vim.api.nvim_create_namespace('agent_review_comment')
@@ -138,7 +156,7 @@ local function save(state, leaving)
     return true
   end
   if leaving then
-    vim.fn.setreg('"', body)
+    M.keep(body)
     say('the text of the comment is in the unnamed register')
   end
 end
@@ -158,7 +176,7 @@ local ACTIONS = {
       if not config.get('ask_on_discard') then
         local lines = vim.api.nvim_buf_get_lines(state.buf, 0, -1, false)
         while #lines > 0 and not lines[#lines]:find('%S') do table.remove(lines) end
-        vim.fn.setreg('"', table.concat(lines, '\n'))
+        M.keep(table.concat(lines, '\n'))
         vim.notify('agent-review: the text of the comment is in the unnamed register', vim.log.levels.INFO)
       elseif question.confirm('Throw away this comment?', '&Yes\n&No', 2) ~= 1 then
         return
@@ -285,7 +303,7 @@ local function final_leave(state)
   state.done = true
   local text = final_text(state)
   if text then
-    vim.fn.setreg('"', text)
+    M.keep(text)
     state.kept = true
     if not state.opts.quiet then
       vim.notify('agent-review: nothing was finished; the final comment is in the unnamed register',

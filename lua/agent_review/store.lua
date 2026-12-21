@@ -133,6 +133,9 @@ local function save(dir, data)
   })) .. '\n')
 end
 
+-- For the review that finds the file gone, and still has what load returned.
+M.restore = save
+
 -- The comment `id` in `data`, and its place in the list; nil and the reason
 -- when there is none.
 local function find(data, id)

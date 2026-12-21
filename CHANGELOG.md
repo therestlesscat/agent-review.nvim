@@ -2,6 +2,14 @@
 
 Every version of agent-review, newest first. A release is tagged on `main`, the default branch (`v0.1.42`). Between releases, `rc` holds development builds: each change to the Neovim plugin, the `agent-review` tool or the skill raises the last number of the version there (`0.1.43`, `0.1.44`, ...), so that the copies in Neovim, Claude Code, Codex and OpenCode, each updated on its own, can be told apart, and a release takes the version `rc` has then. The last number counts builds: before 0.1.42, development builds were 0.1.0-dev.1 to 0.1.0-dev.41. A change that only touches tests or documentation keeps its version and is not listed here.
 
+## 0.8 - Comments that outlast their files
+
+*21 December 2026*
+
+The comments of an open review are kept when its files are deleted.
+
+- **0.8.62** - When `comments.json` is deleted while its review is open, the review writes it back at the next save, Send or Finish, or when it is left, and says so. Before, Send said `no drafts to send` with drafts on screen, and the review had no comments once it was opened again. When the whole folder of the review is deleted, as by `git clean -fdx`, the text of the unsent drafts goes to the unnamed register at Send and when the review is left: `""p` pastes it. Before, the drafts were lost. As a guard against a power cut, each save now waits until the disk has the data, which takes a few milliseconds (#43).
+
 ## 0.7 - Opening a review from any Neovim
 
 *20 December 2026*

@@ -1123,12 +1123,154 @@ T['Finish on a review another Neovim finished before this one looked: already fi
   eq({ asked(), final_window(), log(dir) }, { {}, vim.NIL, { 'finish' } })
 end
 
-T['Finish with comments.json missing says so, as an error'] = function()
+-- Waits for a message: a command waits half a second for comments.json in a
+-- plain vim.wait, answering requests meanwhile.
+local function told() vim.wait(3000, function() return #child.lua_get('_G.notes') > 0 end, 20) end
+
+local BACK = 'agent-review: wrote comments.json back, it was missing'
+
+T['comments.json gone: Send writes it again and sends the drafts'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  comment(dir, 'a.lua', A, 3)
+  open(top)
+  notes()
+  os.remove(dir .. '/comments.json')
+  go('panel')
+  child.type_keys('S')
+  told()
+  eq(notes(), { BACK, 'agent-review: batch 1 sent: C1 C2' })
+  eq({ states(dir), log(dir) }, { { C1 = { 'sent', 1 }, C2 = { 'sent', 1 } }, { 'batch 1' } })
+end
+
+T['comments.json gone: Finish writes it again and asks about the drafts'] = function()
   local top, dir = repo()
   comment(dir, 'a.lua', A, 2)
   open(top)
   notes()
   os.remove(dir .. '/comments.json')
+  go('panel')
+  child.type_keys('F')
+  told()
+  eq({ notes(), #asked(), states(dir), log(dir) }, { { BACK }, 1, { C1 = { 'draft' } }, {} })
+end
+
+T['comments.json gone after a Send: a new comment gets the next id'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  comment(dir, 'a.lua', A, 3)
+  open(top)
+  child.type_keys(',s')
+  notes()
+  local before = H.read(dir .. '/comments.json')
+  os.remove(dir .. '/comments.json')
+  go('new')
+  child.type_keys('gg', ',c', 'New', '<C-s>')
+  told()
+  eq(notes(), { BACK })
+  eq(states(dir), { C1 = { 'sent', 1 }, C2 = { 'sent', 1 }, C3 = { 'draft' } })
+  eq(before:find('"next_id":3', 1, true) ~= nil, true)
+end
+
+T['comments.json gone, and the lock with another Neovim: nothing is written again'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  notes()
+  H.write(dir .. '/nvim.lock', vim.json.encode({ version = 1, pid = vim.fn.getpid(), token = 'other' }))
+  os.remove(dir .. '/comments.json')
+  go('panel')
+  child.type_keys('S')
+  told()
+  local said = notes()
+  eq({ exists(dir .. '/comments.json'), #said, said[1]:find('taken over by another Neovim', 1, true) ~= nil,
+    said[1]:find('; nothing was sent', 1, true) ~= nil }, { false, 1, true, true })
+end
+
+T['comments.json gone after another Neovim had the review: what this one read before is not written'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  -- Another Neovim takes it over, sends C1 and C2, and leaves.
+  H.write(dir .. '/nvim.lock', vim.json.encode({ version = 1, pid = vim.fn.getpid(), token = 'other' }))
+  go('panel')
+  child.type_keys('S')
+  comment(dir, 'a.lua', A, 3)
+  assert(require('agent_review.send').send(dir, assert(require('agent_review.session').load(dir))))
+  H.write(dir .. '/nvim.lock', vim.json.encode({ version = 1, pid = vim.fn.getpid(), token = 'other', released = true }))
+  os.remove(dir .. '/comments.json')
+  child.cmd('AgentReview open')
+  eq(child.lua_get('review().read_only'), vim.NIL)
+  -- Reopening said that the file is missing.
+  notes()
+  go('panel')
+  child.type_keys('S')
+  told()
+  eq({ exists(dir .. '/comments.json'), log(dir) }, { false, { 'batch 1' } })
+end
+
+T['comments.json gone while the final comment window is open: the save writes it back and finishes'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  go('panel')
+  child.type_keys('S', 'F')
+  notes()
+  os.remove(dir .. '/comments.json')
+  child.type_keys('commit', '<Esc>', ':w<CR>')
+  told()
+  local said = notes()
+  eq({ said[1], (said[2] or ''):find('the review is finished', 1, true) ~= nil }, { BACK, true })
+  eq({ states(dir), log(dir) }, { { C1 = { 'sent', 1 } }, { 'batch 1', 'finish' } })
+end
+
+T['comments.json gone, then the review is left: it is written back first'] = MiniTest.new_set({
+  parametrize = { { 'AgentReview close' }, { 'qa!' } },
+})
+T['comments.json gone, then the review is left: it is written back first']['by'] = function(command)
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  child.lua('require("agent-review").setup({ ask_on_close = false })')
+  open(top)
+  os.remove(dir .. '/comments.json')
+  pcall(child.cmd, command)
+  vim.wait(3000, function() return exists(dir .. '/comments.json') end, 20)
+  eq({ exists(dir .. '/comments.json'), exists(dir .. '/comments.json') and states(dir) or 'none' }, { true, { C1 = { 'draft' } } })
+end
+
+T['the folder of the review gone: Send says so, and the draft is in the unnamed register'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  notes()
+  vim.fn.delete(top .. '/.agent-review', 'rf')
+  go('panel')
+  child.type_keys('S')
+  told()
+  eq(notes(), { 'agent-review: folder gone; ""p pastes 1 draft' })
+  eq(child.fn.getreg('"'), 'a.lua:2\nWhy?\n')
+end
+
+T['the folder of the review gone, then the tab is closed: the drafts are in the unnamed register'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  comment(dir, 'a.lua', A, 3, 4, 'Two\nlines')
+  child.lua('require("agent-review").setup({ ask_on_close = false })')
+  open(top)
+  vim.fn.delete(top .. '/.agent-review', 'rf')
+  notes()
+  child.cmd('AgentReview close')
+  told()
+  eq(vim.list_contains(notes(), 'agent-review: folder gone; ""p pastes 2 drafts'), true)
+  eq(child.fn.getreg('"'), 'a.lua:2\nWhy?\n\na.lua:3\nTwo\nlines\n')
+end
+
+T['Finish with the folder of the review gone says that comments.json is missing, as an error'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  notes()
+  vim.fn.delete(dir, 'rf')
   go('panel')
   child.type_keys('F')
   -- Finish waits half a second for the file in a plain vim.wait, answering
@@ -1402,6 +1544,170 @@ T['<localleader>fc and <localleader>ff']['guard: <localleader>f alone still open
   -- Neovim waits for a longer key; the test's own wait lets the time run out.
   vim.uv.sleep(300)
   eq({ asked(), final_window() ~= vim.NIL }, { {}, true })
+end
+
+T['the folder of the review gone, and a look since: Send still saves the draft, and the panel says why'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  vim.fn.delete(top .. '/.agent-review', 'rf')
+  child.lua('require("agent_review.ui.layout").check()')
+  eq(vim.list_contains(panel(), 'Read-only: gone, its folder was deleted'), true)
+  notes()
+  go('panel')
+  child.type_keys('S')
+  eq({ notes(), child.fn.getreg('"') }, { { 'agent-review: folder gone; ""p pastes 1 draft' }, 'a.lua:2\nWhy?\n' })
+  -- Again: it is there once.
+  child.type_keys('S')
+  eq(child.fn.getreg('"'), 'a.lua:2\nWhy?\n')
+end
+
+T['the folder of the review gone while a comment is typed: its text stays in the register, with the draft'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  child.lua('require("agent-review").setup({ ask_on_close = false })')
+  open(top)
+  go('new')
+  child.type_keys('gg', ',c', 'Just typed', '<Esc>')
+  vim.fn.delete(top .. '/.agent-review', 'rf')
+  child.cmd('AgentReview close')
+  vim.wait(3000, function() return child.fn.getreg('"'):find('Why?', 1, true) ~= nil end, 20)
+  eq(child.fn.getreg('"'), 'Just typed\n\na.lua:2\nWhy?\n')
+end
+
+T['the folder of the review gone, then Neovim quits: the draft is in the register before it does'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  child.lua('require("agent-review").setup({ ask_on_close = false })')
+  open(top)
+  vim.fn.delete(top .. '/.agent-review', 'rf')
+  local out = H.tmpdir() .. '/register'
+  child.lua([[local out = ... vim.api.nvim_create_autocmd('VimLeavePre', { callback = function()
+    vim.fn.writefile(vim.split(vim.fn.getreg('"'), '\n'), out) end })]], { out })
+  pcall(child.cmd, 'qa!')
+  vim.wait(3000, function() return exists(out) end, 20)
+  eq(exists(out) and H.read(out) or 'none', 'a.lua:2\nWhy?\n\n')
+end
+
+T['the folder of the review emptied: nothing is written into it, and the draft is in the register'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  child.lua('require("agent-review").setup({ ask_on_close = false })')
+  open(top)
+  for name in vim.fs.dir(dir) do vim.fn.delete(dir .. '/' .. name, 'rf') end
+  child.cmd('AgentReview close')
+  eq({ exists(dir .. '/comments.json'), child.fn.getreg('"') }, { false, 'a.lua:2\nWhy?\n' })
+end
+
+-- The other ways text gets into the register before the drafts do: a comment
+-- cancelled and a draft deleted with ask_on_discard off, and a final comment
+-- that is left.
+T['the folder of the review gone after text was put in the register: the draft is added under it'] = MiniTest.new_set({
+  parametrize = {
+    { 'cancelled', { 'gg', ',c', 'My text', '<Esc>', 'q' } },
+    { 'deleted', { '3G', ',t', 'd' } },
+    { 'final', { ',s', ',fd', 'My text', '<Esc>', '<C-w>w' } },
+  },
+})
+T['the folder of the review gone after text was put in the register: the draft is added under it']['by'] = function(how, keys)
+  local top, dir = repo()
+  if how ~= 'final' then comment(dir, 'a.lua', A, 2) end
+  if how == 'deleted' then comment(dir, 'a.lua', A, 3, 3, 'My text') end
+  child.lua('require("agent-review").setup({ ask_on_close = false, ask_on_discard = false })')
+  if how == 'final' then comment(dir, 'a.lua', A, 1) end
+  open(top)
+  go('new')
+  for _, key in ipairs(keys) do
+    child.type_keys(key)
+    child.lua('vim.wait(30)')
+  end
+  eq(child.fn.getreg('"'), 'My text')
+  if how == 'final' then
+    comment(dir, 'a.lua', A, 2)
+    child.cmd('AgentReview refresh')
+  end
+  vim.fn.delete(top .. '/.agent-review', 'rf')
+  child.cmd('AgentReview close')
+  eq(child.fn.getreg('"'), 'My text\n\na.lua:2\nWhy?\n')
+end
+
+T['the folder of the review gone: only drafts are saved, and with none nothing is'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2, 2, 'Sent')
+  child.lua('require("agent-review").setup({ ask_on_close = false })')
+  open(top)
+  go('panel')
+  child.type_keys('S')
+  child.fn.setreg('"', 'mine')
+  notes()
+  vim.fn.delete(top .. '/.agent-review', 'rf')
+  child.type_keys('S')
+  eq({ notes(), child.fn.getreg('"') }, { { 'agent-review: the folder of the review is gone' }, 'mine' })
+  child.cmd('AgentReview close')
+  eq({ child.fn.getreg('"'), vim.iter(notes()):any(function(note) return note:find('folder', 1, true) ~= nil end) }, { 'mine', false })
+end
+
+T['the folder of the review gone, and another Neovim has it: its drafts are not put in the register'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  H.write(dir .. '/nvim.lock', vim.json.encode({ version = 1, pid = vim.fn.getpid(), token = 'other' }))
+  open(top)
+  eq(child.lua_get('review().read_only'), ('open in another Neovim (process %d)'):format(vim.fn.getpid()))
+  child.fn.setreg('"', 'mine')
+  vim.fn.delete(top .. '/.agent-review', 'rf')
+  child.cmd('AgentReview close')
+  eq(child.fn.getreg('"'), 'mine')
+end
+
+T['the folder of the review emptied, then a comment saved: nothing is written into it'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  notes()
+  for name in vim.fs.dir(dir) do vim.fn.delete(dir .. '/' .. name, 'rf') end
+  go('new')
+  child.type_keys('gg', ',c', 'New', '<C-s>')
+  told()
+  eq({ exists(dir .. '/comments.json'), notes() },
+    { false, { 'agent-review: ' .. dir .. '/comments.json is missing; nothing was written' } })
+end
+
+T['comments.json gone, and it cannot be written back: Send says that it is missing'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  notes()
+  child.lua([[require('agent_review.store').restore = function() return nil, 'no space' end]])
+  os.remove(dir .. '/comments.json')
+  go('panel')
+  child.type_keys('S')
+  told()
+  eq(notes(), { 'agent-review: ' .. dir .. '/comments.json is missing; nothing was sent' })
+end
+
+T['comments.json gone, then the tab is closed: it is back before the question is asked'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  notes()
+  os.remove(dir .. '/comments.json')
+  child.lua([[local path, real = ..., vim.fn.confirm
+    vim.fn.confirm = function(...) _G.there = vim.uv.fs_stat(path) ~= nil return real(...) end]], { dir .. '/comments.json' })
+  answer(2)
+  child.cmd('AgentReview close')
+  told()
+  eq({ child.lua_get('_G.there'), notes()[1] }, { true, BACK })
+end
+
+T['a finished review is closed at once, also with comments.json gone'] = function()
+  local top, dir = repo()
+  comment(dir, 'a.lua', A, 2)
+  open(top)
+  child.type_keys(',s', ',ff')
+  eq(child.lua_get('review().read_only'), 'finished')
+  os.remove(dir .. '/comments.json')
+  local ms = child.lua([[local t = vim.uv.hrtime() vim.cmd('AgentReview close') return (vim.uv.hrtime() - t) / 1e6]])
+  eq({ ms < 400, exists(dir .. '/comments.json') }, { true, false })
 end
 
 return T

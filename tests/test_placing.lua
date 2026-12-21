@@ -240,7 +240,7 @@ T['a review that takes its lock again by open places and writes'] = function()
   eq({ child.lua_get('review().read_only'), record(dir, 'C1').line }, { vim.NIL, 5 })
 end
 
-T['a comments.json missing for a moment is waited for; missing for longer, nothing is written'] = function()
+T['a comments.json missing for a moment is waited for; missing for longer, it is written again'] = function()
   local top, dir = setup()
   comment(dir, LINES, 3, 3)
   comment(dir, LINES, 1, 1, { path = 'b.lua', side = 'old' })
@@ -257,7 +257,9 @@ T['a comments.json missing for a moment is waited for; missing for longer, nothi
   vim.uv.fs_rename(path, path .. '.away')
   H.write(top .. '/a.lua', '-- more\n' .. MOVED)
   child.cmd('AgentReview refresh')
-  eq({ vim.uv.fs_stat(path), notes() }, { nil, { 'agent-review: ' .. path .. ' is missing; nothing was written' } })
+  eq(vim.uv.fs_stat(path) ~= nil, true)
+  eq({ record(dir, 'C1').line, record(dir, 'C2') ~= nil, notes() },
+    { 6, true, { 'agent-review: wrote comments.json back, it was missing' } })
 end
 
 T['a review taken over while a write waits for comments.json writes nothing'] = function()

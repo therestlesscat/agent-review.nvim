@@ -101,6 +101,39 @@ T['write_atomic']['does not write through a link left at its temporary name'] = 
   eq(H.ls(dir), { 'a' })
 end
 
+-- Replaces vim.uv.fs_fsync and fs_close for this case: each call goes in
+-- `calls` as 'sync' or 'close', and a sync gives what `sync` returns, by
+-- default what the real one does.
+local function recorded(sync)
+  local real_sync, real_close, calls = vim.uv.fs_fsync, vim.uv.fs_close, {}
+  MiniTest.finally(function() vim.uv.fs_fsync, vim.uv.fs_close = real_sync, real_close end)
+  vim.uv.fs_fsync = function(fd)
+    table.insert(calls, 'sync')
+    if sync then return sync() end
+    return real_sync(fd)
+  end
+  vim.uv.fs_close = function(fd)
+    table.insert(calls, 'close')
+    return real_close(fd)
+  end
+  return calls
+end
+
+T['write_atomic']['waits until the disk has the file before it closes and renames it'] = function()
+  local dir = H.tmpdir()
+  local calls = recorded()
+  eq(F().write_atomic(dir .. '/a', 'one'), true)
+  eq({ calls, H.read(dir .. '/a') }, { { 'sync', 'close' }, 'one' })
+end
+
+T['write_atomic']['a wait for the disk that fails is an error; the file stays as it was, and no other file is left'] = function()
+  local dir = H.tmpdir()
+  H.write(dir .. '/a', 'old')
+  local calls = recorded(function() return nil, 'EIO: i/o error', 'EIO' end)
+  eq({ F().write_atomic(dir .. '/a', 'new') }, { nil, 'cannot write ' .. dir .. '/a: EIO: i/o error' })
+  eq({ calls, H.read(dir .. '/a'), H.ls(dir) }, { { 'sync', 'close' }, 'old', { 'a' } })
+end
+
 T['complete_lines'] = MiniTest.new_set()
 
 T['complete_lines']['leaves out a last line with no newline yet'] = function()
@@ -223,6 +256,31 @@ T['append_line']['a line that was written whole stays, even when closing fails']
   end
   eq({ F().append_line(path, 'new') }, { nil, 'cannot write ' .. path .. ': EIO: i/o error' })
   eq(H.read(path), 'new\n')
+end
+
+T['append_line']['waits until the disk has the line before it closes the file'] = function()
+  local path = H.tmpdir() .. '/log'
+  H.write(path, 'one\n')
+  local calls = recorded()
+  eq({ F().append_line(path, 'new') }, { true })
+  eq({ calls, H.read(path) }, { { 'sync', 'close' }, 'one\nnew\n' })
+end
+
+T['append_line']['a line that was written whole stays, even when the wait for the disk fails'] = function()
+  local path = H.tmpdir() .. '/log'
+  local calls = recorded(function() return nil, 'EIO: i/o error', 'EIO' end)
+  eq({ F().append_line(path, 'new') }, { nil, 'cannot write ' .. path .. ': EIO: i/o error' })
+  eq({ calls, H.read(path) }, { { 'sync', 'close' }, 'new\n' })
+end
+
+T['a storage that cannot be waited for: what was written counts as done'] = MiniTest.new_set({
+  parametrize = { { 'EINVAL' }, { 'EROFS' }, { 'ENOTSUP' }, { 'ENOSYS' } },
+})
+T['a storage that cannot be waited for: what was written counts as done']['on'] = function(name)
+  local dir = H.tmpdir()
+  recorded(function() return nil, name .. ': no', name end)
+  eq({ F().write_atomic(dir .. '/a', 'one'), F().append_line(dir .. '/log', 'two') }, { true, true })
+  eq({ H.read(dir .. '/a'), H.read(dir .. '/log') }, { 'one', 'two\n' })
 end
 
 T['append_line']['writes only to a regular file, not through a link'] = function()

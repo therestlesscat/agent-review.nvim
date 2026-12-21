@@ -195,16 +195,16 @@ T['a save that failed is tried again when the window is left later'] = function(
   write('new', 1, ',c', 'One')
   child.type_keys(':w<CR>')
   settle()
-  -- comments.json is away for longer than the write waits for it.
+  -- The review's folder is away for longer than the write waits for it.
   local path = dir .. '/comments.json'
-  vim.uv.fs_rename(path, path .. '.away')
+  vim.uv.fs_rename(dir, dir .. '.away')
   write('new', 2, ',c', 'Two')
   child.type_keys(':w<CR>')
   settle()
   -- The write waits half a second for the file, and answers meanwhile.
   vim.wait(3000, function() return #child.lua_get('_G.notes') > 0 end, 50)
   eq({ floats(), notes() }, { 1, { 'agent-review: ' .. path .. ' is missing; nothing was written' } })
-  vim.uv.fs_rename(path .. '.away', path)
+  vim.uv.fs_rename(dir .. '.away', dir)
   child.type_keys('<C-w>w')
   settle()
   eq({ vim.tbl_map(function(c) return c.body end, saved(dir)), floats(), notes() }, { { 'One', 'Two' }, 0, {} })
