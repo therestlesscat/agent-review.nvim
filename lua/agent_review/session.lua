@@ -244,6 +244,21 @@ function M.load(dir)
   return session
 end
 
+-- The repository the review in `dir` was started in, as `data`, its
+-- session.json, says, when that is another folder here that holds the review
+-- too: `dir` is then in a copy of it, and the agent waits in the original. A
+-- repository that is not here is not: an agent in a container names it by the
+-- path it has there.
+function M.original(dir, data)
+  -- A path is cut at a NUL byte, and would name another folder.
+  if type(data.repo) ~= 'string' or data.repo:find('%z') then return nil end
+  local first = root(data.repo) .. '/' .. vim.fs.basename(dir)
+  if not vim.uv.fs_stat(first .. '/session.json') then return nil end
+  local own, there = vim.uv.fs_stat(dir), vim.uv.fs_stat(first)
+  -- Not by path: on a Windows drive one folder has several, by letter case.
+  if own and there and (own.ino ~= there.ino or own.dev ~= there.dev) then return data.repo end
+end
+
 -- Whether the event log in `dir` holds the finish event.
 local function finished(dir)
   local list, _, err = events.read(dir)

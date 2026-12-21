@@ -21,7 +21,7 @@ end
 
 T['load: the reply to a comment'] = function()
   local dir = dir_with('{"version":1,"comment":"C1","verdict":"fixed","body":"done","location":null}')
-  eq({ R().load(dir, 'C1') }, { { version = 1, comment = 'C1', verdict = 'fixed', body = 'done' } })
+  eq({ R().load(dir, 'C1') }, { { version = 1, comment = 'C1', verdict = 'fixed', body = 'done', files = {} } })
 end
 
 T['load: no reply is nil without an error'] = function()
@@ -702,6 +702,15 @@ T['the command']['the reply example of a batch runs as printed, from any folder'
     eq({ data.body, data.files, data.location },
       { 'What you did, or the answer.', { 'a.txt' }, located('a.txt', 2, 3, H.read(top .. '/a.txt')) })
   end
+end
+
+T['load gives a list of names, whatever a file written by hand holds in files'] = MiniTest.new_set({
+  parametrize = { { '"a.lua"', {} }, { '3', {} }, { '[{}, true, "a.lua"]', { 'a.lua' } }, { '{"a": "a.lua"}', {} } },
+})
+T['load gives a list of names, whatever a file written by hand holds in files']['as'] = function(files, names)
+  local dir = H.tmpdir()
+  H.write(dir .. '/replies/C1.json', '{"version":1,"verdict":"fixed","body":"Done.","files":' .. files .. '}')
+  eq(assert(require('agent_review.reply').load(dir, 'C1')).files, names)
 end
 
 return T

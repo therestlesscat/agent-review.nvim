@@ -401,4 +401,21 @@ T['a field of a newer kind is kept'] = function()
   })
 end
 
+T['load leaves out a batch, a time and a thread that cannot be right, and keeps the comment'] = function()
+  local S, dir = require('agent_review.store'), H.tmpdir()
+  local function with(fields)
+    return vim.tbl_extend('force', { kind = 'change', side = 'new', state = 'sent', path = 'a.lua', body = 'x',
+      line = 1, line_end = 1, anchor = { before = {}, lines = { 'x' }, after = {} } }, fields)
+  end
+  H.write(dir .. '/comments.json', vim.json.encode({ version = 1, next_id = 9, comments = {
+    with({ id = 'C1', batch = 1, sent = '2026-12-21T00:00:00Z' }), with({ id = 'C2', batch = 'x', sent = 5 }),
+    with({ id = 'C3', batch = 1.5, in_reply_to = 'C1' }), with({ id = 'C4', in_reply_to = 'C7' }),
+    with({ id = 'C5', in_reply_to = 'C5' }), with({ id = 'C6', in_reply_to = 5 }), with({ id = 'C8', in_reply_to = 'C3' }),
+  } }))
+  eq(vim.tbl_map(function(c) return { c.id, c.batch or '-', c.sent or '-', c.in_reply_to or '-' } end, assert(S.load(dir)).comments), {
+    { 'C1', 1, '2026-12-21T00:00:00Z', '-' }, { 'C2', '-', '-', '-' }, { 'C3', '-', '-', 'C1' }, { 'C4', '-', '-', '-' },
+    { 'C5', '-', '-', '-' }, { 'C6', '-', '-', '-' }, { 'C8', '-', '-', '-' },
+  })
+end
+
 return T

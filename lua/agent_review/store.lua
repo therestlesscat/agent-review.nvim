@@ -92,6 +92,21 @@ local function wrong_in(data)
   end
 end
 
+-- Takes out of the comments of `data` what a file written by hand may hold in
+-- the fields that may be null, so that whatever reads a comment finds a value it
+-- can use, or none. A follow-up to a comment that does not start a thread would
+-- be sent without being shown: it becomes a comment of its own.
+local function clean(data)
+  local starts = {}
+  for _, comment in ipairs(data.comments) do starts[comment.id] = comment.in_reply_to == nil end
+  for _, comment in ipairs(data.comments) do
+    if not whole(comment.batch) then comment.batch = nil end
+    if type(comment.sent) ~= 'string' then comment.sent = nil end
+    if not starts[comment.in_reply_to] then comment.in_reply_to = nil end
+  end
+  return data
+end
+
 -- The comments of the session in `dir`, as `comments`, and the number of the
 -- next one, as `next_id`. Returns nil and the reason when they cannot be
 -- read.
@@ -112,7 +127,7 @@ function M.load(dir)
   end
   local reason = wrong_in(data)
   if reason then return nil, ('%s is damaged: %s'):format(path, reason) end
-  return data
+  return clean(data)
 end
 
 -- Writes `data`, as load returns it, if it can be read back. Returns true, or

@@ -1710,4 +1710,67 @@ T['a finished review is closed at once, also with comments.json gone'] = functio
   eq({ ms < 400, exists(dir .. '/comments.json') }, { true, false })
 end
 
+T['a review in a copy of its repository opens read-only, and says where it was started'] = function()
+  local top, dir, id = repo()
+  comment(dir, 'a.lua', A, 2)
+  local copy = H.tmpdir() .. '/copy'
+  eq(vim.system({ 'cp', '-r', top, copy }):wait().code, 0)
+  open(copy)
+  local from = 'a copy from ' .. vim.fn.fnamemodify(top, ':~')
+  eq(child.lua_get('review().read_only'), from)
+  notes()
+  go('panel')
+  child.type_keys('S')
+  eq(notes(), { ('agent-review: this review is %s; nothing was sent'):format(from) })
+  -- The original is as it was.
+  child.cmd('AgentReview close')
+  open(top, id)
+  eq({ child.lua_get('review().dir'), child.lua_get('review().read_only') }, { dir, vim.NIL })
+  answer(2)
+  child.cmd('AgentReview close')
+  -- With the original's review gone, its folder still there, the copy is
+  -- written in once it is opened again, also from its own tab.
+  open(copy, id)
+  eq(child.lua_get('review().read_only'), from)
+  os.remove(dir .. '/session.json')
+  child.cmd('AgentReview open ' .. id)
+  eq({ child.lua_get('review().dir'), child.lua_get('review().read_only') }, { copy .. '/.agent-review/' .. id, vim.NIL })
+end
+
+T['guard: a repository in session.json that is no text, holds no such review or is a link to this one opens as any other'] = MiniTest.new_set({
+  parametrize = { { '5' }, { '{}' }, { '""' }, { '"NUL"' }, { 'other' }, { 'link' } },
+})
+T['guard: a repository in session.json that is no text, holds no such review or is a link to this one opens as any other']['as'] = function(value)
+  local top, dir = repo()
+  local data = vim.json.decode(H.read(dir .. '/session.json'))
+  if value == 'other' then
+    data.repo = H.repo()
+  elseif value == 'link' then
+    data.repo = H.tmpdir() .. '/link'
+    vim.uv.fs_symlink(top, data.repo)
+  else
+    data.repo = vim.json.decode(value)
+    -- The system cuts a path at a NUL byte: this one names a folder there is.
+    if data.repo == 'NUL' then data.repo = H.tmpdir() .. '\0' end
+  end
+  H.write(dir .. '/session.json', vim.json.encode(data))
+  open(top)
+  eq({ child.lua_get('review().read_only'), notes() }, { vim.NIL, {} })
+end
+
+T['a copy of a review says that it is finished first, and the path of the original on one line'] = function()
+  local top, dir, id = repo()
+  local first = H.tmpdir() .. '/x\ny'
+  eq(vim.system({ 'cp', '-r', top, first }):wait().code, 0)
+  local data = vim.json.decode(H.read(dir .. '/session.json'))
+  data.repo = first
+  H.write(dir .. '/session.json', vim.json.encode(data))
+  open(top, id)
+  eq(child.lua_get('review().read_only'), 'a copy from ' .. vim.fn.fnamemodify(first, ':~'):gsub('\n', '^J'))
+  child.cmd('AgentReview close')
+  finish_elsewhere(dir)
+  open(top, id)
+  eq(child.lua_get('review().read_only'), 'finished')
+end
+
 return T

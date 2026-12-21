@@ -373,4 +373,20 @@ T['ask_on_discard off: d deletes the draft unasked, and its text is in the unnam
   eq({ notes(), child.lua_get('_G.level') }, { { 'agent-review: C2 was deleted; its text is in the unnamed register' }, vim.log.levels.INFO })
 end
 
+T['a follow-up to no thread, from a file written by hand, is shown, and r answers it'] = function()
+  local top, dir = repo()
+  local data = vim.json.decode(H.read(dir .. '/comments.json'))
+  data.comments[1].in_reply_to = 'C99'
+  H.write(dir .. '/comments.json', vim.json.encode(data))
+  open(top)
+  thread_at(2)
+  eq({ notes(), (float() or vim.NIL) ~= vim.NIL }, { {}, true })
+  child.type_keys('r')
+  settle()
+  child.type_keys('More', '<C-s>')
+  settle()
+  local last = saved(dir)[3]
+  eq({ last[3], last[4] }, { 'More', 'C1' })
+end
+
 return T

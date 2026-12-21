@@ -62,6 +62,7 @@ local ICONS = vim.api.nvim_create_namespace('agent_review_panel_icons')
 --   data, data_token   what it held then, to write it again should it go missing,
 --                      and the lock's token at the time: what was read before
 --                      another Neovim had the review is out of date
+--   original           the repository it was started in, when this is a copy of it
 --   ns                 the namespace of its marks
 --   marks              by buffer, the marks drawn there: the `side` and `path`
 --                      it shows, and the marks of each thread by its id (`ids`)
@@ -125,13 +126,14 @@ local finishing = {}
 -- once, and never replaced.
 local function in_place(review) return vim.uv.fs_stat(review.dir .. '/session.json') ~= nil end
 
--- Why `review` cannot be written by its state, or as its folder is gone; nil when
--- it can.
+-- Why `review` cannot be written by its state, or by where it is; nil when it
+-- can.
 local function over(review)
   if not in_place(review) then return 'gone, its folder was deleted' end
   local state, err = session.state(review.dir)
   if state == 'closed' then return 'replaced by a newer review' end
   if state == 'finished' then return 'finished' end
+  if review.original then return 'a copy from ' .. sides.printable(vim.fn.fnamemodify(review.original, ':~')) end
   return not state and err or nil
 end
 
@@ -157,6 +159,8 @@ end
 -- Takes the lock of `review`, which does not have it, if it is free, or
 -- whatever holds it when `force` is set, and says in `review.read_only` why it cannot be written, if so.
 local function claim(review, force)
+  -- Not at each look: the original may be on a drive that is slow to answer.
+  review.original = session.original(review.dir, review.session)
   review.read_only = over(review)
   if review.read_only then return end
   review.token = nil

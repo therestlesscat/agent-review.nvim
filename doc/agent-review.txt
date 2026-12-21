@@ -186,7 +186,8 @@ Neovim plugin, the tool or the skill raises the last number of its version
      replies and follow-ups. Empty when there are none.
    - "Read-only: " and why, when the review cannot be written: it is
      finished, it was replaced by a newer review, another Neovim has it
-     open, or its folder was deleted.
+     open, its folder was deleted, or it is in a copy of the repository it
+     was started in, where the agent does not look.
    - The changed files as a tree of folders. A folder's row is ▾ (open) or
      ▸ (closed) and its name; the folders and files in it are below it,
      two spaces further in. A folder that holds one folder and no file is

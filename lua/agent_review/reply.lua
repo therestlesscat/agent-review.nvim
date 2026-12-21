@@ -26,6 +26,10 @@ function M.load(dir, id)
   if type(reply.verdict) ~= 'string' or type(reply.body) ~= 'string' then
     return nil, path .. ' is damaged: no verdict or no text'
   end
+  -- A reply written by hand may hold anything here. What reads a reply finds a
+  -- list of names, without asking.
+  local names = vim.islist(reply.files) and reply.files or {}
+  reply.files = vim.tbl_filter(function(name) return type(name) == 'string' end, names)
   return reply
 end
 

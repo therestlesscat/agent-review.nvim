@@ -6,8 +6,9 @@ Every version of agent-review, newest first. A release is tagged on `main`, the 
 
 *21 December 2026*
 
-The comments of an open review are kept when its files are deleted.
+The comments of an open review are kept when its files are deleted, and a mistake in a field that can be left out hides no comment.
 
+- **0.8.63** - A wrong value in a field that a comment or a reply can do without, as in a file written by hand, is left out when the file is read, and the rest is shown: the files a reply names, a comment's batch, and the comment a follow-up belongs to. Before, it stopped the thread window with a Lua error, or the comment was not shown. A follow-up to a comment that is not there is now a comment of its own; before, Send sent it though it was not shown. A review in a copy of its repository opens read-only and says where it was started. Before, comments could be sent there, and the agent's replies to them were refused (#43).
 - **0.8.62** - When `comments.json` is deleted while its review is open, the review writes it back at the next save, Send or Finish, or when it is left, and says so. Before, Send said `no drafts to send` with drafts on screen, and the review had no comments once it was opened again. When the whole folder of the review is deleted, as by `git clean -fdx`, the text of the unsent drafts goes to the unnamed register at Send and when the review is left: `""p` pastes it. Before, the drafts were lost. As a guard against a power cut, each save now waits until the disk has the data, which takes a few milliseconds (#43).
 
 ## 0.7 - Opening a review from any Neovim
