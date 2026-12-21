@@ -576,7 +576,7 @@ independently.
   heading per minor version with its dates and a paragraph, and a line per
   version under it.
 - **reverse-ponytail** - <https://github.com/therestlesscat/reverse-ponytail>
-  (no license file). The same owner's development loop for Claude Code and
+  (MIT). The same owner's development loop for Claude Code and
   Codex, combined from model-manager's loop and this repository's own. Its
   core, copied into `.reverse-ponytail/core/`, holds the loop this
   repository follows from an issue to a commit; `.reverse-ponytail/WORKFLOW.md`
