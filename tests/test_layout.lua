@@ -1312,6 +1312,20 @@ T['where no tab can be made, nothing is left'] = function()
   eq({ notes(), child.lua_get('wins().count') }, { {}, 3 })
 end
 
+-- From Neovim 0.13 the cursor can leave the command-line window open.
+if vim.fn.has('nvim-0.13') == 1 then
+  T['with the command-line window left open in another window, open makes the review'] = function()
+    local top = repo(TWO, TWO_AFTER)
+    session(top)
+    child.fn.chdir(top)
+    child.type_keys('q:')
+    child.cmd('wincmd p')
+    eq({ child.fn.getcmdwintype(), child.fn.win_gettype() }, { ':', '' })
+    child.cmd('AgentReview open')
+    eq({ notes(), tabs(), child.lua_get('wins().count') }, { {}, 2, 3 })
+  end
+end
+
 T['a failure opens no tab'] = function()
   local top = repo(TWO, TWO_AFTER)
   local id = session(top)
@@ -2557,6 +2571,30 @@ T['a resize while the command-line window is open is made up for once it closes'
   eq({ child.fn.getcmdwintype(), widths(), child.v.errmsg }, { '', { 32, 83, 83 }, '' })
 end
 
+if vim.fn.has('nvim-0.13') == 1 then
+  T['a resize while the cursor is in the command-line window is made up for once it leaves it'] = function()
+    opened_wide()
+    child.type_keys('q:')
+    child.o.columns = 200
+    eq(child.v.errmsg, '')
+    -- Back to the review, with the command-line window left open.
+    child.cmd('wincmd k')
+    child.lua('vim.wait(20)')
+    eq({ child.fn.getcmdwintype(), child.fn.win_gettype(), widths() }, { ':', '', { 32, 83, 83 } })
+  end
+
+  T['with the command-line window left open in another window, the layout key lays the windows out again'] = function()
+    opened_wide()
+    child.type_keys('q:')
+    child.cmd('wincmd p')
+    by_hand()
+    eq({ child.fn.getcmdwintype(), child.fn.win_gettype() }, { ':', '' })
+    child.type_keys('\\=')
+    eq(child.api.nvim_get_mode(), { mode = 'n', blocking = false })
+    eq({ widths(), child.v.errmsg }, { { 32, 103, 103 }, '' })
+  end
+end
+
 T['a file shown alone takes the width after a resize, and the next one has equal sides'] = function()
   opened_wide(FOUR, FOUR_AFTER)
   child.type_keys('\\]')
@@ -3454,6 +3492,16 @@ T['the panel key']['from Insert mode, the panel opens in Normal mode'] = functio
   child.type_keys('i', '<C-o>\\e')
   child.lua('vim.wait(20)')
   eq({ where(), child.fn.mode(1), child.v.errmsg }, { 'panel', 'n', '' })
+end
+
+if vim.fn.has('nvim-0.13') == 1 then
+  T['the panel key']['with the command-line window left open in another window, hides the panel'] = function()
+    opened_wide()
+    child.type_keys('q:')
+    child.cmd('wincmd p')
+    eq({ child.fn.getcmdwintype(), child.fn.win_gettype() }, { ':', '' })
+    eq({ panel_key(), child.v.errmsg }, { { false, 'new' }, '' })
+  end
 end
 
 

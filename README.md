@@ -11,8 +11,8 @@ Status: 0.1.42, the first release. What changed in each version is in
 ## Requirements
 
 - Neovim 0.10 or later. The test suite passes on Neovim 0.10.0, 0.10.4,
-  0.11.2, 0.11.3, 0.12.5 and 0.12.7, the newest release on 8 December
-  2026, each on Linux with git 2.43.
+  0.11.2, 0.11.3, 0.12.5 and 0.13.0, the newest release on 21 December
+  2026, each on Linux with git 2.56.1.
 - git 2.22 or later. On Neovim 0.12.5 the test suite passes on git 2.22,
   2.23, 2.24, 2.25 and 2.43; its SHA-256 repository case runs only on git
   2.29 or later, the first that can make one, and its case of a repository
@@ -531,6 +531,11 @@ takes the version `rc` has then. What changed in each version is in [CHANGELOG.m
   the folders already there. Another `agent-review` earlier on your PATH,
   such as one linked from a clone of this repository, is the one the agent
   runs.
+- From Neovim 0.13, Neovim watches the files it has loaded. When the agent
+  changes a file whose new side holds unsaved changes, Neovim asks about it
+  by itself with its `W12` question, about two seconds later, with no key
+  pressed. Enter or `O` keeps your text; `L` loads the agent's version, and
+  `u` then brings your text back.
 
 ## Development
 

@@ -1,6 +1,6 @@
 -- The agent-review command-line tool. bin/agent-review runs this file as a
--- script with `nvim --clean -l`; it can also be loaded as a module, which
--- only defines the functions below.
+-- script with `nvim --clean -l`, with no runtime plugin loaded; it can also
+-- be loaded as a module, which only defines the functions below.
 --
 -- Output: every line on standard output starts with a keyword (VERSION, ...)
 -- that an agent can read without guessing. Errors go to standard error,

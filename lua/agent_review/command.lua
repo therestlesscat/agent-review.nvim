@@ -172,8 +172,10 @@ function M.remote(id, top)
   if not config.get('agent_terminal.open') then return 'not opened: agent_terminal.open is off' end
   local mode = vim.api.nvim_get_mode().mode
   if mode ~= 'n' and mode ~= 'nt' and mode ~= 't' then return 'busy: mode ' .. mode end
-  -- Its mode is n, but Neovim makes no tab there and changes none (E11).
-  if vim.fn.getcmdwintype() ~= '' then return 'busy: command-line window' end
+  -- Its mode is n, but a command is being typed there; and before Neovim
+  -- 0.13, Neovim makes no tab and changes none while that window is open
+  -- (E11).
+  if layout.in_cmdwin() then return 'busy: command-line window' end
   -- Going back to the tab takes the cursor back to its window.
   local tab = vim.api.nvim_get_current_tabpage()
   -- The version notice joins the one message below.

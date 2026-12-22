@@ -91,7 +91,7 @@ function M.help(win, groups)
     width = math.max(1, math.min(width, vim.o.columns - 4)), height = math.max(1, math.min(#lines, vim.o.lines - 5)),
   })
   local function close()
-    -- Neovim closes none from the command-line window.
+    -- Before Neovim 0.13, Neovim closes none from the command-line window.
     if vim.api.nvim_win_is_valid(float) then pcall(vim.api.nvim_win_close, float, true) end
   end
   for _, lhs in ipairs({ 'q', '?', '<Esc>' }) do

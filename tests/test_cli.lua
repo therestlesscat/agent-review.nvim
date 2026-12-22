@@ -177,13 +177,14 @@ T['no server socket is left']['by an exit with code 2'] = function()
   eq(H.ls(env.XDG_RUNTIME_DIR), {})
 end
 
-T['no server socket is left']['guard: the check sees one left by os.exit()'] = function()
-  -- Shows the three checks above can fail: os.exit() leaves the socket.
+T['no server socket is left']['guard: the check sees one left by a Neovim that is killed'] = function()
+  -- Shows the three checks above can fail: a Neovim killed with SIGKILL
+  -- leaves the socket, as os.exit() did before Neovim 0.13.
   local env = H.env()
-  local script = H.tmpdir() .. '/osexit.lua'
-  H.write(script, 'os.exit(0)\n')
+  local script = H.tmpdir() .. '/kill.lua'
+  H.write(script, "vim.uv.kill(vim.uv.os_getpid(), 'sigkill')\n")
   local res = H.run({ 'nvim', '--clean', '-l', script }, { env = env })
-  eq(res.code, 0)
+  eq(res.signal, 9)
   eq(#H.ls(env.XDG_RUNTIME_DIR), 1)
 end
 

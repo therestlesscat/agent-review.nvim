@@ -394,8 +394,39 @@ T['of the other files a reply names, a clean one is reloaded, one with unsaved t
   eq({ buf_lines(top, 'b.lua'), buf_lines(top, 'c.lua') }, { { 'b = 2' }, { 'mine' } })
 end
 
+T['guard: while the cursor is in the command-line window, no look runs; the reply is shown once it closes'] = function()
+  local top, dir = setup()
+  open(top)
+  child.type_keys('q:')
+  eq({ child.fn.getcmdwintype(), child.fn.win_gettype() }, { ':', 'command' })
+  local looks = child.lua_get('review().looks')
+  answer(dir, 'C1')
+  -- Six looks' time.
+  child.lua('vim.wait(600)')
+  eq({ child.lua_get('review().looks'), child.lua_get('review().threads[1].state'), child.v.errmsg }, { looks, 'waiting', '' })
+  child.cmd('quit')
+  wait_for('review().threads[1].state == "fixed"')
+  eq(child.v.errmsg, '')
+end
+
+-- From Neovim 0.13 the cursor can leave the command-line window open.
+if vim.fn.has('nvim-0.13') == 1 then
+  T['with the command-line window left open, a reply is shown'] = function()
+    local top, dir = setup()
+    open(top)
+    child.type_keys('q:')
+    child.cmd('wincmd p')
+    eq({ child.fn.getcmdwintype(), child.fn.win_gettype() }, { ':', '' })
+    answer(dir, 'C1')
+    wait_for('review().threads[1].state == "fixed"')
+  end
+end
+
 T['a deleted file a reply names is not checked: no E211'] = function()
   local top, dir = setup()
+  -- Neovim 0.13 watches a loaded file itself, and gives E211 when it is
+  -- deleted: its watcher is left out, so that only the review is checked.
+  if child.fn.has('nvim-0.13') == 1 then child.api.nvim_del_augroup_by_name('nvim.autoread') end
   open(top)
   load(top, 'b.lua')
   vim.fn.delete(top .. '/b.lua')
@@ -830,7 +861,9 @@ T['folds of code for the file type: with folding off in the old side, no fold is
   go('old')
   child.cmd('setlocal nofoldenable')
   change(top, dir, AFTER)
-  eq(folds(), { old = 'diff ', new = KEPT.new })
+  -- From Neovim 0.13, 'foldenable' set in one side of a diff is set in the
+  -- other too.
+  eq(folds(), { old = 'diff ', new = child.fn.has('nvim-0.13') == 1 and 'diff ' or KEPT.new })
   child.cmd('setlocal foldenable')
   eq(folds(), KEPT)
 end

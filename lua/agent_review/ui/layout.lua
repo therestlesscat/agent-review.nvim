@@ -571,8 +571,16 @@ local function file_buf(path)
   return buf
 end
 
+-- Whether the cursor is in the command-line window: the user is typing a
+-- command there. Before Neovim 0.13 it cannot leave that window, and Neovim
+-- makes no tab and changes no window while it is open (E11). From 0.13 the
+-- window can stay open while the user works in others.
+function M.in_cmdwin() return vim.fn.win_gettype() == 'command' end
+
 -- Whether diff mode leaves 'wrap' alone, as 'diffopt' can ask.
-local function follows_wrap() return vim.tbl_contains(vim.opt.diffopt:get(), 'followwrap') end
+-- Read from the text: on Neovim 0.13, vim.opt.diffopt:get() gives a table by
+-- name, where it gave a list.
+local function follows_wrap() return vim.tbl_contains(vim.split(vim.o.diffopt, ','), 'followwrap') end
 
 -- Puts back diff mode's 'nowrap' in each window of `wins` that is still in
 -- diff mode. :diffoff turns 'wrap' on again, when it was on before
@@ -1262,11 +1270,12 @@ end
 
 -- Whether the windows of `review` can be laid out now. Not while another tab
 -- is the current one: Neovim gives a tab its new size once it is. Nor while
--- the command-line window is open: Neovim changes no window then. What
--- watches for a resize tries again after both. And not once a window of the
--- review was closed: the review is closing.
+-- the cursor is in the command-line window: a command is being typed, and
+-- before Neovim 0.13, Neovim changes no window while that window is open.
+-- What watches for a resize tries again after both. And not once a window
+-- of the review was closed: the review is closing.
 local function changeable(review)
-  return vim.api.nvim_get_current_tabpage() == review.tab and vim.fn.getcmdwintype() == ''
+  return vim.api.nvim_get_current_tabpage() == review.tab and not M.in_cmdwin()
     and #side_wins(review) == (review.hidden and 1 or 2)
     and (review.panel_hidden or vim.api.nvim_win_is_valid(review.panel_win))
 end
@@ -2747,12 +2756,13 @@ local function index_changed(review)
 end
 
 -- One look of the timer at `review`: whether the folder of replies, or the
--- index of a staged review, changed since the last, and if so the work on it. Not while the review's tab is
--- closed, the command-line window is open (Neovim changes no window then),
--- or another look is at work; the next look tries again.
+-- index of a staged review, changed since the last, and if so the work on
+-- it. Not while the review's tab is closed, the cursor is in the
+-- command-line window (`M.in_cmdwin`), or another look is at work; the next
+-- look tries again.
 local function poll(review)
   -- While it is asked whether to finish it, a side may be gone.
-  if reviews[review.tab] ~= review or review.looking or review.asking or vim.fn.getcmdwintype() ~= '' then return end
+  if reviews[review.tab] ~= review or review.looking or review.asking or M.in_cmdwin() then return end
   review.looks = review.looks + 1
   local now = watch.signature(review.dir .. '/replies')
   local index = review.index and watch.signature(review.index)
@@ -2824,6 +2834,10 @@ local function watch_windows(review)
   local function again() resized(review) end
   vim.api.nvim_create_autocmd({ 'VimResized', 'TabEnter' }, { group = review.group, callback = again })
   vim.api.nvim_create_autocmd('CmdwinLeave', { group = review.group, callback = function() vim.schedule(again) end })
+  -- From Neovim 0.13 the cursor can leave that window and leave it open.
+  vim.api.nvim_create_autocmd('WinLeave', { group = review.group, callback = function()
+    if M.in_cmdwin() then vim.schedule(again) end
+  end })
   vim.api.nvim_create_autocmd('BufEnter', { group = review.group, callback = function()
     tidy('BufEnter')
     check_sides(review)
@@ -2885,8 +2899,9 @@ end
 -- goes in the tab line (`place`), the file it shows first (`path`), and
 -- whether its panel is hidden as with the key (`panel_off`).
 function M.open(top, dir, force, quiet, wait, at)
-  -- Neovim makes no tab and deletes no buffer there.
-  if vim.fn.getcmdwintype() ~= '' then return nil, 'close the command-line window first' end
+  -- A command is being typed there; and before Neovim 0.13, Neovim makes no
+  -- tab and deletes no buffer while that window is open.
+  if M.in_cmdwin() then return nil, 'close the command-line window first' end
   if finishing[dir] then return nil, 'the review is being finished' end
   for tab, review in pairs(reviews) do
     if not vim.api.nvim_tabpage_is_valid(tab) then

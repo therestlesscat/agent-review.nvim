@@ -2,6 +2,14 @@
 
 Every version of agent-review, newest first. A release is tagged on `main`, the default branch (`v0.1.42`). Between releases, `rc` holds development builds: each change to the Neovim plugin, the `agent-review` tool or the skill raises the last number of the version there (`0.1.43`, `0.1.44`, ...), so that the copies in Neovim, Claude Code, Codex and OpenCode, each updated on its own, can be told apart, and a release takes the version `rc` has then. The last number counts builds: before 0.1.42, development builds were 0.1.0-dev.1 to 0.1.0-dev.41. A change that only touches tests or documentation keeps its version and is not listed here.
 
+## 0.9 - Neovim 0.13
+
+*22 December 2026*
+
+The review works on Neovim 0.13.0 as on the Neovims before it.
+
+- **0.9.64** - On Neovim 0.13, the help window and every list of keys name `\` and `|` as before, such as `\f`; before, they showed `<Bslash>f` and `<Bar>`. With the command-line window left open in another window, a reply from the agent is shown, `:AgentReview open` opens the review, the agent's `start` opens it in this Neovim, the keys that hide or show the file panel and lay the windows out again work, and a resize is laid out once the cursor leaves that window. Before, a reply and a resize waited until that window was closed, `:AgentReview open` was refused, `start` opened nothing in this Neovim, and the keys did nothing. On 0.13, `:AgentReview open` typed in Ex mode opens the review; before, it was refused. With `followwrap` in `'diffopt'`, a file keeps its `'wrap'` on 0.13 once the review shows another file or closes; before, it lost it. The `agent-review` tool starts Neovim with none of its runtime plugins, on every version; before, on 0.13 each command printed an error from Neovim's file watcher, with a stack trace, where Neovim's state folder could not be made. Known limits names Neovim 0.13's `W12` question, which comes by itself when the agent changes a file with unsaved changes (#61).
+
 ## 0.8 - Comments that outlast their files
 
 *21 December 2026*

@@ -79,6 +79,12 @@ T['setting one key leaves the others'] = function()
   eq(keys('input'), INPUT)
 end
 
+-- Neovim 0.13 names them <Bslash> and <Bar>.
+T['a backslash and a bar are named as they are typed'] = function()
+  eq(setup([[{ keys = { panel = { close = { "|", "<Bslash>x", "<Bar>\\y", "<M-\\>" } } } }]]), {})
+  eq(keys('panel').close, { '| n', '\\x n', '|\\y n', '<M-Bslash> n' })
+end
+
 T['a list gives two keys, and the same key twice is one'] = function()
   eq(setup('{ keys = { input = { save = { "ZZ", "<c-s>", "<C-s>" } } } }'), {})
   eq(keys('input'), but(INPUT, { save = { 'ZZ ni', '<C-S> ni' } }))

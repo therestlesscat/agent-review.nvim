@@ -36,4 +36,9 @@ esac
 # under review. Set even if it is set already: every Neovim passes its own to
 # what runs in its terminal.
 export NVIM_LOG_FILE=/dev/null
-exec "$nvim" --clean -l "$root/lua/agent_review/cli.lua" "$@"
+# No runtime plugin of Neovim's is loaded: the tool opens no buffer, so none
+# has anything to do there, and one can fail as it loads. Neovim 0.13's file
+# watcher, runtime/plugin/autoread.lua, makes a folder for its log, and
+# prints an error where that cannot be made. 'noloadplugins' is set with
+# --cmd: --clean turns plugin loading back on, also after --noplugin.
+exec "$nvim" --clean --cmd 'set noloadplugins' -l "$root/lua/agent_review/cli.lua" "$@"

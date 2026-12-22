@@ -159,7 +159,9 @@ end
 -- and keytrans does not know them inside a letter.
 local function normalised(key)
   local raw = vim.api.nvim_replace_termcodes(key, true, true, true):gsub('\128\254X', '\128')
-  return vim.fn.keytrans(raw)
+  -- Neovim 0.13 writes \ and | as <Bslash> and <Bar>: they are written as
+  -- before, as they show in the help window and every list of keys.
+  return (vim.fn.keytrans(raw):gsub('<Bslash>', '\\'):gsub('<Bar>', '|'))
 end
 
 -- The keys in `value`, the setting of an action: a list, which is empty for

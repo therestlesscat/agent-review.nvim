@@ -303,14 +303,15 @@ T['a Neovim where text is being typed opens nothing']['in'] = function(keys)
   eq({ vim.startswith(out[4], 'OPEN nvim'), child.fn.tabpagenr('$') }, { true, 1 })
 end
 
--- Its mode is n, as outside it, but Neovim makes no tab there and changes
--- none: a switch back to the user's own tab raised E11. It also opens with
--- Ctrl-F from input() and from an expression typed after Ctrl-R =.
-T['in the command-line window, remote says busy and tries nothing'] = MiniTest.new_set({
-  parametrize = {
-    { 'q:', ':' }, { 'q/', '/' }, { 'q?', '?' }, { ':call input("x")<CR><C-f>', '@' }, { 'i<C-r>=<C-f>', '=' },
-  },
-})
+-- Its mode is n, as outside it, but a command is being typed there; and
+-- before Neovim 0.13, Neovim makes no tab there and changes none: a switch
+-- back to the user's own tab raised E11. Before 0.13 it also opens with Ctrl-F
+-- from input() and from an expression typed after Ctrl-R =.
+local cmdwins = { { 'q:', ':' }, { 'q/', '/' }, { 'q?', '?' } }
+if vim.fn.has('nvim-0.13') == 0 then
+  vim.list_extend(cmdwins, { { ':call input("x")<CR><C-f>', '@' }, { 'i<C-r>=<C-f>', '=' } })
+end
+T['in the command-line window, remote says busy and tries nothing'] = MiniTest.new_set({ parametrize = cmdwins })
 T['in the command-line window, remote says busy and tries nothing']['in'] = function(keys, kind)
   local top = repo_named('window')
   local _, out = start(top)
@@ -333,6 +334,22 @@ T['in the command-line window, remote says busy and tries nothing']['in'] = func
   eq(child.lua('return require("agent_review.command").remote(...)', { id, top }), 'busy: command-line window')
   eq({ child.lua_get('_G.opens'), child.fn.tabpagenr('$'), child.lua_get('_G.notes'), child.api.nvim_get_current_win() },
     { 0, 2, {}, win })
+end
+
+-- From Neovim 0.13 the cursor can leave the command-line window open.
+if vim.fn.has('nvim-0.13') == 1 then
+  T['with the command-line window left open in another window, remote opens the review'] = function()
+    local top = repo_named('left')
+    local _, out = start(top)
+    local id = out[1]:match('^SESSION (%S+)$')
+    start_child()
+    child.type_keys('q:')
+    child.cmd('wincmd p')
+    local win = child.api.nvim_get_current_win()
+    eq({ child.fn.getcmdwintype(), child.fn.win_gettype() }, { ':', '' })
+    eq(child.lua('return require("agent_review.command").remote(...)', { id, top }), 'OPENED')
+    eq({ child.fn.tabpagenr('$'), child.api.nvim_get_current_win() }, { 2, win })
+  end
 end
 
 T['keys typed to a terminal just after OPENED stay in the terminal'] = MiniTest.new_set({

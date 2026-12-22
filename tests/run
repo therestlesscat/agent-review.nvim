@@ -36,7 +36,7 @@ mini="$root/deps/mini.test"
 mini_rev=e0ef84ad615f8348f451ee29b1d220cb93f6946c
 # The released versions, v0.1.42 and on: tests/e2e runs a review with the tool
 # of each and this plugin, and with this tool and the plugin of each.
-released="1062de48bea2e48c8c419821948d41a77251bf78"
+released="1062de48bea2e48c8c419821948d41a77251bf78 b1725b4e2b53323955a63b5fc0fbc0ce42ca450a"
 
 if [ ! -d "$mini/.git" ]; then
   mkdir -p "$root/deps"
@@ -62,6 +62,10 @@ export XDG_CONFIG_HOME="$suite_home/.config"
 export XDG_DATA_HOME="$suite_home/.local/share"
 export XDG_STATE_HOME="$suite_home/.local/state"
 export XDG_CACHE_HOME="$suite_home/.cache"
+# Neovim 0.13 makes its log folder, stdpath('log'), as its file watcher loads.
+# The Neovims started at once on this new folder race to make it, and one
+# that loses prints E739. It is made here first.
+mkdir -p "$XDG_STATE_HOME/nvim/logs"
 # A Neovim that cannot write its usual log writes one in the current folder,
 # then the repository. Two empty ones were found there once after runs of
 # this script; what caused it was not found.

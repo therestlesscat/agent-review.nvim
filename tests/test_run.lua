@@ -104,18 +104,22 @@ T['a file that does not load: the error is shown, and the run ends with 1'] = fu
   eq({ code, has(out, 'tests/test_small.lua:1:') }, { 1, true })
 end
 
--- Run with the other file, whose case still runs and passes.
+-- Run with the other file, whose case still runs and passes. From Neovim
+-- 0.13, os.exit() ends Neovim as :qall does: the cases it ran are written,
+-- and the one it was in is named as not run.
+local early = 'tests/run: tests/test_small.lua: share 1 of 8 ended early, or the file has no case\n'
 for name, small in vim.spairs({
-  ['ends while it loads'] = 'os.exit(0)',
-  ['quits while it loads'] = 'vim.cmd("qall!")',
-  ['ends Neovim in its only case'] =
+  ['ends while it loads'] = { 'os.exit(0)', early },
+  ['quits while it loads'] = { 'vim.cmd("qall!")', early },
+  ['ends Neovim in its only case'] = {
     'local T = MiniTest.new_set() T["only"] = function() os.exit(0) end return T',
-  ['has no case'] = 'return MiniTest.new_set()',
+    vim.fn.has('nvim-0.13') == 1 and 'tests/run: did not run: tests/test_small.lua | only\n' or early,
+  },
+  ['has no case'] = { 'return MiniTest.new_set()', early },
 }) do
   T['a file that ' .. name .. ' fails the run, with no error of its own'] = function()
-    local code, out = run(small, { all = true })
-    eq({ code, has(out, 'tests/run: tests/test_small.lua: share 1 of 8 ended early, or the file has no case\n') },
-      { 1, true })
+    local code, out = run(small[1], { all = true })
+    eq({ code, has(out, small[2]) }, { 1, true })
   end
 end
 
