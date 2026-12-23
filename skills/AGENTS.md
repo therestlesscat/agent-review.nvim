@@ -1,0 +1,83 @@
+# The skill and the agents that run it
+
+Facts about how Claude Code, Codex and OpenCode install, load and run the
+skill and the tool, learned the hard way. They hold for `opencode/` and
+`.claude-plugin/` too.
+
+- **Claude Code's copy of the plugin, the skill with it, comes from GitHub,
+  not from the working copy:** from `main` for an install that follows
+  releases, from `rc` for one added with `#rc`. A change to the skill
+  reaches an agent only once it is pushed to the branch its install follows
+  and the plugin updated, and a session follows the installed skill
+  (`~/.claude/plugins/cache/agent-review/agent-review/<version>`). A skill
+  commit's ask says so: on 2026-12-05 an update after #20's two commits, both
+  unpushed, installed 0.1.0-dev.25, and the agent gave the old message. A
+  session can load the working copy instead, for a live check before a push:
+  `claude -p '/agent-review:review' --plugin-dir <copy>`, with the installed
+  plugin turned off for that session
+  (`--settings '{"enabledPlugins":{"agent-review@agent-review":false}}'`), the
+  `/plugins/cache/` entries taken off PATH, and `NVIM` unset: `start` opens
+  its review in the Neovim that variable names, the owner's own when the
+  session runs in a Neovim terminal. The session's init message
+  (`--output-format stream-json --verbose`) lists each plugin with its path,
+  which shows the copy is the one used. With `--permission-mode dontAsk`, a
+  command that would ask is denied instead and listed in the result's
+  `permission_denials` (Claude Code 2.1.341; #45's six runs, about $0.20 each,
+  2026-12-10). A check of a whole review was run with `--input-format
+  stream-json` and standard input kept open, so that the end of a background
+  wait starts the next turn (`work/trees/live-i56.py`; $0.33, 2026-12-19).
+  The `--allowedTools` of such a run also names what the agent uses to check
+  its own work: #59's left out `python3`, so each of its six runs had a refusal
+  that was not the one looked for. A refusal also comes as an event whose
+  `message` is a string, not an object, which ended that script's reader; the
+  session's own transcript, under `~/.claude/projects/`, held the whole run
+  (2.1.353, 2026-12-20).
+  OpenCode's copy comes from GitHub too, into its cache
+  (`~/.cache/opencode/npm/<folder>/<time>/node_modules/agent-review`), a new
+  `<time>` folder at each `opencode plugin update`, the old ones kept; only
+  the paths in `package.json`'s `files` are copied, with `package.json` and
+  `README.md` (#48, OpenCode 2.5.0).
+- **Claude Code's rule `Bash(agent-review:*)` does not cover a command that
+  holds a shell variable or `$(...)` outside the text of a here-document, nor
+  one joined with a program that needs a rule of its own.** Refused under
+  `--permission-mode dontAsk`: a variable that is set and never used,
+  `--repo "$PWD"`, a reply followed by `echo "exit $?"`,
+  `--base "$(git rev-parse HEAD)"`, and `git add` joined with a reply. Let
+  through: several `agent-review` commands joined, and one joined with `cd`,
+  `grep` or `echo done`; the text of a reply held backticks, `$HOME` and
+  `$(date)`. #59's issue had blamed the joining. Step 1 of the skill and
+  `INSTRUCTIONS` in `batch.lua` both ask the agent for the form that passes: a
+  change to one is read against the other. What a rule covers is tried with a
+  stand-in `agent-review` script on PATH and a Haiku session for each command,
+  told to run it word for word, at about $0.002 each (`work/trees/i59-probe/`;
+  Claude Code 2.1.353, #59, 2026-12-20).
+- **Claude Code highlights a command between backticks, or in a fence with no
+  language, but not an indented one; in an `sh` fence only its quoted part had
+  a color.** Agents copy the form of the skill's example: 49 of 484 messages
+  that gave a review to open had the command indented, as the example was from
+  #33 to #6. How a message is drawn is seen with no model called: a session
+  file with a made-up answer, opened with `claude --resume <id>` in tmux, with
+  `CLAUDE_CONFIG_DIR` a folder of its own and `ANTHROPIC_BASE_URL` a port
+  where nothing listens (2.1.353, #6, 2026-12-20).
+- **Claude Code tells a working agent that a background command ended between
+  two of its steps, not during one:** a review finished 3 seconds into a
+  25-second command was heard of when that command ended (2.1.353, #56,
+  2026-12-19). OpenCode was not tried.
+- **An install check runs each agent in an empty folder of its own:**
+  `CLAUDE_CONFIG_DIR=<folder> claude plugin marketplace add ...` and
+  `claude plugin install`, `CODEX_HOME=<folder> codex plugin marketplace add
+  ...` and `codex plugin add`. Neither needs a login for the plugin
+  commands, and the owner's own setup is untouched (Claude Code 2.1.339,
+  Codex 0.174.0, 2026-12-09). OpenCode's plugins load in its background
+  service, so its check sets `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and
+  `XDG_STATE_HOME` to folders of its own, with a `service.json` there on
+  another port than the owner's; the data folder stays the owner's, for the
+  model's login, and keeps the check's sessions. The scratch service is
+  stopped by the process id whose environment names that configuration.
+  The first `opencode plugin list` after a `plugin add` starts the service
+  and says `No plugins found`; the next lists the plugin (OpenCode 2.5.0,
+  #48, 2026-12-09). An agent started from inside a Claude Code
+  session inherits that session's PATH, which holds the session's own
+  plugin `bin/`, an older `agent-review`, before the new one: a live run
+  strips the `/plugins/cache/` entries from PATH first (a live run used
+  0.1.0-dev.37 until it did, 2026-12-08).
