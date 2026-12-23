@@ -89,6 +89,14 @@ A proposed item says how it passed each.
   `commented` in `tests/test_watch.lua` does. A hidden file is checked only
   by `:checktime <buffer>` (0.10.0, 0.11.3, 0.12.5 and 0.12.7, #53,
   2026-12-15).
+- **From Neovim 0.13, Neovim watches each file it has loaded and checks it
+  by itself when it changes on disk** (`runtime/plugin/autoread.lua`,
+  augroup `nvim.autoread`), with no `:checktime`: a test Neovim gave E211
+  for a loaded file a case deleted, and its `W12` question comes about two
+  seconds after the agent changes a file with unsaved text (Known limits in
+  the README). A case that must see only the review's own checks deletes
+  that augroup in the child on 0.13, as the E211 case in
+  `tests/test_watch.lua` does (#61, 2026-12-22).
 - **A `vim.system` call that may wait on another process is ended with
   `SystemObj:wait(ms)`, not the `timeout` option.** The option sends TERM,
   which a Neovim that never answers ignores; `wait(ms)` sends KILL
