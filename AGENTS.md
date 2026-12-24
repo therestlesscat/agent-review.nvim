@@ -1,10 +1,10 @@
 ## reverse-ponytail
 
-If your session-start text already holds the reverse-ponytail core (Claude Code imports it, and Codex's plugin hook hands it), skip this block.
+If your session-start text already holds the reverse-ponytail core's `LOOP.md` (Claude Code imports it, and Codex's plugin hook hands it), skip this block.
 
 Otherwise, before any task, and again after a compaction, read these whole, in this order:
 
-1. `.reverse-ponytail/core/WORKFLOW.md`: the core's rules. The cases each rule was learned from are in `.reverse-ponytail/core/WORKFLOW-BACKGROUND.md`: read a rule's background there when its edge is unclear, not at the start.
+1. `.reverse-ponytail/core/LOOP.md`: the loop's steps, which says when each step's rules, in `.reverse-ponytail/core/WORKFLOW.md`, are read. The cases each rule was learned from are in `.reverse-ponytail/core/WORKFLOW-BACKGROUND.md`: read a rule's background there when its edge is unclear, not at the start.
 2. Each file in `.reverse-ponytail/core/adapters/`: the procedures this project chose.
 3. `.reverse-ponytail/WORKFLOW.md`: this project's local workflow.
 4. `.reverse-ponytail/settings.json`, and `.reverse-ponytail/settings.local.json` if it exists: the values the adapters use.
@@ -20,7 +20,9 @@ the question or changes the code.
 
 **Every change goes through reverse-ponytail's loop, as the block above
 names it: its core in `.reverse-ponytail/core/` and this repository's local
-workflow, `.reverse-ponytail/WORKFLOW.md`. Read them before any task.** They
+workflow, `.reverse-ponytail/WORKFLOW.md`. Before any task, read the core's
+`LOOP.md`, which says when each step's rules are read, and the local
+workflow.** They
 hold the steps from taking an issue to committing, each with its rules and
 where they come from. This file holds the rest: what spans the whole
 repository. The facts about the code and its tests that were learned the
