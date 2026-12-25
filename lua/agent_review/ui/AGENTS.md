@@ -46,19 +46,20 @@ Those about the rest of the code, messages and questions among them, are in
   not, but an autocommand's own `pcall` no longer sees errors.** Neovim runs
   `pcall(vim.cmd, …)` and `pcall(vim.fn.bufload, …)` as inside a `:try`. When
   a `BufReadPre` autocommand fails, or a swap file's `E325` meets any
-  `BufReadPre` autocommand, the file opens empty. A failed reload puts the
-  old text back with two empty lines after it and leaves `changedtick` as it
-  was, which is how `mend` in `ui/layout.lua` tells it (384 combinations on
-  each of the six Neovims, none missed). It fires no event after the error,
-  and no later `:checktime` finds the change. Any Lua code that runs
-  `:checktime` does this, `pcall` or not, as Neovim 0.13's file watcher does
-  (#63). Under `silent!` the file is read, but
-  `pcall(vim.cmd, 'nosuchcommand')` in an autocommand returns true (0.10.0
-  and 0.12.5). So a command that runs the user's autocommands is first run
-  without `silent!`, and so is the command in a test or probe of one that
-  fails: #54's first probe for lost text ran `silent! AgentReview refresh`,
-  and missed that the prototype threw away unsaved text (0.12.5,
-  2026-12-16).
+  `BufReadPre` autocommand, the file opens empty. A failed reload puts the old
+  text back with two empty lines after it and leaves `changedtick` as it was,
+  which is how `mend` in `ui/layout.lua` tells it (384 combinations on each of
+  the six Neovims, none missed). It fires no event after the error, and no
+  later `:checktime` finds the change. Any Lua code that runs `:checktime`
+  does this, `pcall` or not, as Neovim 0.13's file watcher does, except under
+  `silent!`. A typed `:checktime` does it after an uncaught `:throw`, or an
+  error inside the autocommand's own `:try` (#63; reported as
+  neovim/neovim#43484). Under `silent!` the file is read, but `pcall(vim.cmd,
+  'nosuchcommand')` in an autocommand returns true (0.10.0 and 0.12.5). So a
+  command that runs the user's autocommands is first run without `silent!`,
+  and so is the command in a test or probe of one that fails: #54's first
+  probe for lost text ran `silent! AgentReview refresh`, and missed that the
+  prototype threw away unsaved text (0.12.5, 2026-12-16).
 - **On Neovim 0.11 and later, `confirm()` runs scheduled callbacks and timers
   while it waits for a key; 0.10 runs them after.** After `:tabclose`, each of
   a review's three `WinClosed` callbacks asked its own close question, nested
@@ -73,10 +74,11 @@ Those about the rest of the code, messages and questions among them, are in
   2026-12-01 and 02). `:wqa` and `:xa` write after `ExitPre`, so a stopped one
   has written nothing; `:wq` and `:x` write before it. `:cq` fires only
   `VimLeavePre`.
-- **`BufModifiedSet` does not fire during `:s`,** so a buffer's modified
-  flag cannot be reset between the change and an `:x` on the same command
-  line: `:s/a/b/ | x` writes the buffer (measured on 0.10.0 and 0.12.5,
-  2026-12-01). The final comment window's `:x` is left saving in that case.
+- **`BufModifiedSet` does not fire during `:s`,** so a buffer's modified flag
+  cannot be reset between the change and an `:x` on the same command line:
+  `:s/a/b/ | x` writes the buffer (measured on 0.10.0 and 0.12.5, 2026-12-01).
+  The final comment window's `:x` is left saving in that case. Neovim 0.13.0
+  has no such event: an autocommand on it is refused.
 - **Replacing every line of a buffer with `nvim_buf_set_lines` keeps each
   window's cursor line and top line, and a manual fold stays on its line
   numbers. `nvim_win_set_cursor` on a window that is not current scrolls it

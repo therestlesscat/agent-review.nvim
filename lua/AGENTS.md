@@ -125,3 +125,15 @@ and what spans the repository in the top folder's `AGENTS.md`.
   message another plugin gave during the open, and two guards in
   `tests/test_loading.lua` failed. Run through `<C-o>`, `-- INSERT --` draws
   over such a message anyway (0.10.0 and 0.12.5, #39, 2026-12-07).
+- **Under a request from another process, an option set with `vim.bo` keeps an
+  autocommand's error for a later call.** The agent's `start` opens a review
+  that way. With a failing `FileType` autocommand, `pcall` round
+  `vim.bo[buf].filetype = …` returned true, and the next `vim.cmd`, or the
+  request itself, failed. `pcall(vim.fn.setbufvar, buf, '&filetype', …)` gives
+  the error at once. It also ends the event's other autocommands, such as the
+  one that sets the syntax, so `text_buf` (`ui/layout.lua`) then sets the type
+  once more under `silent!` (0.10.0 and 0.13.0, #63, 2026-12-25).
+- **`vim.fs.dir` reads a `$NAME` in a path as a variable:** in a folder named
+  `lrn$HOME` it listed nothing, and gave no error. A folder of the user's is
+  listed with `vim.uv.fs_scandir` (0.10.0, 0.12.5 and 0.13.0; #62's first
+  version missed every such repository, 2026-12-24).

@@ -29,7 +29,10 @@ way.
   own `Fails (N)` line, so those are not the run's result; a file that does
   not load prints none. The output keeps its ANSI colour codes, also in a
   file: a grep for `FAIL` runs after `sed 's/\x1b\[[0-9;]*m//g'` (#4's first
-  break run counted no failing case for any of its 11 breaks, 2026-12-02).
+  break run counted no failing case for any of its 11 breaks, 2026-12-02). A
+  run killed at its time limit prints no `FAIL` line either: two of #63's
+  breaks made the review read a file without end, and were first counted as
+  noticed by no case (2026-12-25).
 - **The suite runs on a copy of the working tree in the temporary folder,
   without `.git`, `work/`, `deps/`, `.agent-review/` and `.claude/`** (#46):
   `H.root` is the copy, not a git repository, and an error trace names files
@@ -173,3 +176,20 @@ way.
   `VIMRUNTIME` and `NVIM` taken off the child's environment: the parent's
   `VIMRUNTIME` gives an older Neovim the newer one's files, and the review
   does not open (#7, 2026-12-17).
+- **`child.cmd` and `child.lua` run as a request from another process, under
+  which an autocommand's error becomes an exception; what a user types does
+  not.** With a failing `BufReadPost` autocommand, a file opened by a request
+  has its `:w` refused with E13, and one opened by typing is written. #63's
+  plan said that a review shows no file on 0.10.0 when a `FileType`
+  autocommand fails: typed, it always did. A case for what the user types uses
+  `child.api.nvim_input`, and waits for its effect (0.10.0 and 0.13.0,
+  2026-12-25).
+- **A case sets an autocommand of the user's configuration before it opens the
+  review.** Autocommands run in the order they were made, and one that fails
+  keeps the later ones from running. Set after the review opened, it ran
+  behind the review's own, and with the code that repairs a file at once taken
+  out, no case failed (#63, 2026-12-25).
+- **A live check ends its Neovim with `:qa!`, and reads a saved file only once
+  the screen says `written`.** One ended by `tmux kill-server` leaves a swap
+  file, which changes what the next run on that file shows. And a file read
+  0.4 s after `:w` still had its old bytes in 1 of 6 runs (2026-12-25).
