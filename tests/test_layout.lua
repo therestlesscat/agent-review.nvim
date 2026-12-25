@@ -1176,7 +1176,7 @@ T['a file shows its text when a BufReadPre autocommand fails, as another decodes
   eq(child.fn.execute('messages'):find('from another', 1, true) ~= nil, true)
 end
 
-T['guard: an autocommand that fails once the file is read runs once'] = function()
+T['an autocommand that fails once the file is read runs again, once'] = function()
   local top = repo(TWO, TWO_AFTER)
   session(top)
   child.fn.chdir(top)
@@ -1185,7 +1185,71 @@ T['guard: an autocommand that fails once the file is read runs once'] = function
     vim.api.nvim_create_autocmd('BufReadPost', { callback = function() _G.runs = _G.runs + 1 error('oops') end })
   ]])
   child.cmd('AgentReview open')
-  eq({ child.lua_get('_G.runs'), look('new').lines }, { 1, { 'one', 'TWO', 'three' } })
+  eq({ child.lua_get('_G.runs'), look('new').lines }, { 2, { 'one', 'TWO', 'three' } })
+end
+
+T['an autocommand that fails as a review opens: :w in the new side writes the file'] = MiniTest.new_set({
+  parametrize = { { 'BufReadPost' }, { 'FileType' } },
+})
+T['an autocommand that fails as a review opens: :w in the new side writes the file']['on'] = function(event)
+  local top = repo(TWO, TWO_AFTER)
+  session(top)
+  child.fn.chdir(top)
+  child.lua([[local event = ...
+    vim.api.nvim_create_autocmd(event, { pattern = { '*.lua', 'lua' }, callback = function() error('oops') end })]], { event })
+  pcall(child.cmd, 'AgentReview open')
+  go('new')
+  pcall(child.fn.setline, 1, 'mine')
+  local ok, err = pcall(child.cmd, 'silent write')
+  eq({ ok or tostring(err):match('E%d+[^\n]*'), H.read(top .. '/a.lua') }, { true, 'mine\nTWO\nthree\n' })
+end
+
+-- As the agent's `start` opens it: a request from another process, under which
+-- Neovim keeps an error of an autocommand for the next call.
+T['a FileType autocommand that fails: a review opened from outside shows its file, with no error'] = MiniTest.new_set({
+  parametrize = { { 'an error' }, { ':throw' } },
+})
+T['a FileType autocommand that fails: a review opened from outside shows its file, with no error']['by'] = function(how)
+  local top = repo(TWO, TWO_AFTER)
+  session(top)
+  child.fn.chdir(top)
+  if how == ':throw' then
+    child.cmd('autocmd FileType lua throw "oops"')
+  else
+    child.lua([[vim.api.nvim_create_autocmd('FileType', { pattern = 'lua', callback = function() error('oops') end })]])
+  end
+  local ok = pcall(child.cmd, 'AgentReview open')
+  eq({ ok, notes(), look('old').lines, look('new').lines }, { true, {}, { 'one', 'two', 'three' }, { 'one', 'TWO', 'three' } })
+end
+
+T['a FileType autocommand of the configuration that fails: both sides have their colours'] = MiniTest.new_set({
+  parametrize = { { 'lua vim.api.nvim_create_autocmd("FileType", { pattern = "python", callback = function() error("oops") end })' },
+    { 'autocmd FileType python call NoSuchFunction()' } },
+})
+T['a FileType autocommand of the configuration that fails: both sides have their colours']['as'] = function(autocommand)
+  -- Set before Neovim's own, which sets the syntax.
+  child.restart({ '--cmd', 'set runtimepath^=' .. vim.fn.fnameescape(H.root), '--cmd', autocommand })
+  H.leave_open(child)
+  child.o.columns = 200
+  local top = repo({ ['a.py'] = 'one = 1\n' }, { ['a.py'] = 'one = 2\n' })
+  session(top)
+  child.fn.chdir(top)
+  pcall(child.cmd, 'AgentReview open')
+  eq(child.lua([[local review = require('agent_review.ui.layout').current()
+    return vim.tbl_map(function(win) return vim.bo[vim.api.nvim_win_get_buf(win)].syntax end, { review.old_win, review.new_win })]]),
+    { 'python', 'python' })
+end
+
+T['guard: a file with a swap file, outside the repository, that Lua code loads shows its text'] = function()
+  local other = swapped()
+  local top = repo(TWO, TWO_AFTER)
+  session(top)
+  child.fn.chdir(top)
+  child.cmd('AgentReview open')
+  eq(child.lua([[local buf = vim.fn.bufadd(...)
+    pcall(vim.fn.bufload, buf)
+    vim.wait(50)
+    return vim.api.nvim_buf_get_lines(buf, 0, -1, false)]], { other .. '/a.lua' }), { 'one', 'TWO', 'three' })
 end
 
 T['guard: an autocommand that runs as a file is opened can tell that its own command failed'] = MiniTest.new_set({

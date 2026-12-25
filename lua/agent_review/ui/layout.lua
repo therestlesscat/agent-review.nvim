@@ -69,6 +69,8 @@ local ICONS = vim.api.nvim_create_namespace('agent_review_panel_icons')
 --   new_own            whether the new side is the user's own file
 --   holding, held      the autocommand that keeps that side's options over a
 --                      reload of its file, and the options while it runs
+--   reloads            by buffer, the autocommand that has a file mended when its
+--                      reload fails (mend_file)
 --   empty              by side, the label of the side shown when it has nothing
 --                      in it, which takes no comments
 --   poll               the timer that looks for new replies (watch.start)
@@ -393,29 +395,85 @@ local function has_text(buf) return not vim.deep_equal(vim.api.nvim_buf_get_line
 -- error as one that ends the command (#54). `silent!` keeps it from that, and
 -- `unsilent` keeps the messages that the autocommands show. Only after such an
 -- error: under `silent!`, an autocommand that catches the error of a command of
--- its own does not see it.
-local function read_again(buf)
+-- its own does not see it. `as` is what to give :edit, such as an encoding.
+local function read_again(buf, as)
   if vim.fn.filereadable(vim.api.nvim_buf_get_name(buf)) == 0 then return end
   local shortmess = vim.o.shortmess
   -- Neovim told of a swap file at the first read: it does not ask about it now.
   vim.o.shortmess = shortmess .. 'A'
-  pcall(vim.api.nvim_buf_call, buf, function() vim.cmd('silent! unsilent edit!') end)
-  -- Vimscript's :throw ends the read all the same: then with no autocommands.
-  if not has_text(buf) then pcall(vim.api.nvim_buf_call, buf, function() vim.cmd('noautocmd edit!') end) end
+  pcall(vim.api.nvim_buf_call, buf, function()
+    local view = vim.fn.winsaveview()
+    local ok = pcall(vim.cmd, 'silent! unsilent edit! ' .. (as or ''))
+    -- Vimscript's :throw ends the read all the same: then with no autocommands.
+    -- With no error, an autocommand may show the file with no text, as a picture.
+    if not ok and not has_text(buf) then pcall(vim.cmd, 'noautocmd edit! ' .. (as or '')) end
+    vim.fn.winrestview(view)
+  end)
   vim.o.shortmess = shortmess
 end
+
+-- By buffer, what `state` gave when `mend` last looked at it.
+local noted = {}
+
+local function state(buf)
+  return { tick = vim.api.nvim_buf_get_changedtick(buf), count = vim.api.nvim_buf_line_count(buf), readonly = vim.bo[buf].readonly }
+end
+
+-- Whether `buf` is as a reload cut short leaves it, with two empty lines at its
+-- end, or empty and read-only, and is not what its file holds. nil when the file
+-- cannot be read.
+local function differs(buf)
+  local last = vim.api.nvim_buf_get_lines(buf, -3, -1, false)
+  if last[1] ~= '' or last[#last] ~= '' or #last == 1 and not vim.bo[buf].readonly then return false end
+  local ok, disk = pcall(vim.fn.readfile, vim.api.nvim_buf_get_name(buf))
+  if not ok then return nil end
+  return not vim.deep_equal(#disk > 0 and disk or { '' }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+end
+
+-- Reads the file of `buf` again when an error of an autocommand cut its reload
+-- short, whoever began it: the review, Neovim's own file watcher (from 0.13), or
+-- any Lua code that runs :checktime. Neovim then puts the old text back with two
+-- empty lines after it, or leaves an empty file empty and read-only. It fires no
+-- event after that, and takes the file as read: no :checktime finds the change
+-- again, and :w writes the old text over it (#63). What tells it is that Neovim
+-- counts no change: there are more lines, and the changedtick is the same. An
+-- empty file has no more, and turned read-only. A buffer not seen before is told
+-- by its file alone. Returns whether it was read again.
+local function mend(buf)
+  local was, now = noted[buf], state(buf)
+  local cut = not was
+  if was and was.tick == now.tick then
+    cut = now.count > was.count or now.readonly and not was.readonly and not vim.bo[buf].modified and not has_text(buf)
+  end
+  if cut then cut = differs(buf) end
+  if not cut then
+    -- One whose file cannot be read now is tried again at a later look.
+    noted[buf] = cut == false and now or was or now
+    return false
+  end
+  -- As Neovim's own reload: in the encoding and with the line ends it has, and
+  -- not listed when it was not.
+  local bo = vim.bo[buf]
+  local listed = bo.buflisted
+  read_again(buf, (bo.fileencoding ~= '' and '++enc=' .. bo.fileencoding .. ' ' or '') .. '++ff=' .. bo.fileformat)
+  -- Refused, as while a mapping waits for a key: tried again at a later look.
+  if not vim.api.nvim_buf_is_valid(buf) or vim.api.nvim_buf_get_changedtick(buf) == now.tick then return false end
+  bo.buflisted = listed
+  if was and was.readonly then bo.readonly = true end
+  noted[buf] = state(buf)
+  return true
+end
+
+-- Whether Neovim reloads `buf` without a question: it has 'autoread', and no
+-- unsaved text. Not vim.bo: it reads nil when the buffer has no value of its own.
+local function autoreads(buf) return not vim.bo[buf].modified and vim.fn.getbufvar(buf, '&autoread') == 1 end
 
 -- Has Neovim check whether the file of `buf` changed on disk, and reload it
 -- as the user's options and autocommands say.
 local function checktime(buf)
-  local readonly, count, tick = vim.bo[buf].readonly, vim.api.nvim_buf_line_count(buf), vim.api.nvim_buf_get_changedtick(buf)
+  if autoreads(buf) then mend(buf) else noted[buf] = state(buf) end
   if pcall(vim.cmd, 'checktime ' .. buf) or not vim.api.nvim_buf_is_valid(buf) then return end
-  -- A reload that an error ended puts the old text back with empty lines after
-  -- it, and counts no change. Without that, Neovim kept the text, as with
-  -- unsaved text or 'noautoread', or the reload was whole: nothing is read.
-  if vim.api.nvim_buf_line_count(buf) <= count or vim.api.nvim_buf_get_changedtick(buf) ~= tick then return end
-  read_again(buf)
-  if readonly then vim.bo[buf].readonly = true end
+  mend(buf)
 end
 
 -- Reloads `buf`, the user's buffer of a file with no unsaved text, when the
@@ -552,7 +610,13 @@ local function text_buf(review, place, path, side)
   local filetype, on_detect = vim.filetype.match({ buf = buf, filename = path })
   if filetype and vim.bo[buf].filetype ~= filetype then
     if on_detect then on_detect(buf) end
-    vim.bo[buf].filetype = filetype
+    -- Not vim.bo: while another process has the review opened, it keeps an error
+    -- of an autocommand for the next call, whatever that is.
+    if not pcall(vim.fn.setbufvar, buf, '&filetype', filetype) then
+      -- The error kept the autocommands after it from running, such as the one
+      -- that sets the syntax: once more, as read_again does.
+      pcall(vim.cmd, ('silent! unsilent call setbufvar(%d, "&filetype", %s)'):format(buf, vim.fn.string(filetype)))
+    end
   end
   return buf
 end
@@ -566,8 +630,9 @@ local function file_buf(path)
   if not ok and tostring(err):find('E325:', 1, true) then
     say(sides.printable(vim.fs.basename(path)) .. ' has a swap file: another Neovim has it open, or left unsaved text')
   end
-  -- An error that comes after the read leaves the text there.
-  if not ok and not has_text(buf) then read_again(buf) end
+  -- Also when the text is there: Neovim takes it for a file that was not read
+  -- well, and refuses :w (E13).
+  if not ok then read_again(buf) end
   vim.bo[buf].buflisted = true
   return buf
 end
@@ -2756,6 +2821,26 @@ local function index_changed(review)
   refill_thread(review)
 end
 
+-- Mends `buf` when it holds a file of the repository of `review`, and places its
+-- comments: an autocommand that fails can keep the review's own from running.
+-- From then on it is mended at once, not at the next look, when the error comes
+-- after BufReadPre: Neovim lets :w write the old text then. Only a loaded file
+-- gets that autocommand: with any on BufReadPre, a file with a swap file that Lua
+-- code loads opens empty.
+local function mend_file(review, buf)
+  if not vim.api.nvim_buf_is_loaded(buf) or vim.bo[buf].buftype ~= '' then return end
+  if not vim.startswith(vim.api.nvim_buf_get_name(buf), review.top .. '/') then return end
+  review.reloads[buf] = review.reloads[buf] or vim.api.nvim_create_autocmd('BufReadPre', {
+    group = review.group, buffer = buf, callback = function() vim.schedule(function() mend_file(review, buf) end) end,
+  })
+  if not (autoreads(buf) and mend(buf)) then return end
+  for _, each in pairs(reviews) do reloaded(each, buf) end
+end
+
+local function mend_files(review)
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do mend_file(review, buf) end
+end
+
 -- One look of the timer at `review`: whether the folder of replies, or the
 -- index of a staged review, changed since the last, and if so the work on
 -- it. Not while the review's tab is closed, the cursor is in the
@@ -2764,6 +2849,7 @@ end
 local function poll(review)
   -- While it is asked whether to finish it, a side may be gone.
   if reviews[review.tab] ~= review or review.looking or review.asking or M.in_cmdwin() then return end
+  mend_files(review)
   review.looks = review.looks + 1
   local replies = review.dir .. '/replies'
   local now, writing = watch.signature(replies), review.writing
@@ -2788,7 +2874,6 @@ end
 
 -- Watches the windows of `review`.
 local function watch_windows(review)
-  review.group = vim.api.nvim_create_augroup('agent_review_' .. review.tab, {})
   vim.api.nvim_create_autocmd('WinClosed', { group = review.group, callback = function(event)
     local win = tonumber(event.match)
     if win ~= review.panel_win and win ~= review.old_win and win ~= review.new_win then return end
@@ -2859,11 +2944,17 @@ local function watch_windows(review)
   vim.api.nvim_create_autocmd('WinLeave', { group = review.group, callback = keys.detach })
   vim.api.nvim_create_autocmd('BufWritePost', { group = review.group, callback = function(event)
     saved(review, event.buf, event.file)
+    -- Its text is what the file holds now.
+    if not vim.bo[event.buf].modified and vim.fn.fnamemodify(event.file, ':p') == vim.api.nvim_buf_get_name(event.buf) then
+      noted[event.buf] = state(event.buf)
+    end
   end })
   -- FileChangedShellPost is not watched as well: a reload by :checktime
   -- fires BufReadPost first, and would place everything twice.
   vim.api.nvim_create_autocmd('BufReadPost', { group = review.group, callback = function(event)
     reloaded(review, event.buf)
+    -- Once the read is over: a file just loaded is looked after from now on.
+    vim.schedule(function() mend_file(review, event.buf) end)
   end })
 end
 
@@ -2951,7 +3042,7 @@ function M.open(top, dir, force, quiet, wait, at)
   local review = {
     top = top, dir = dir, id = vim.fs.basename(dir), session = data, rows = rows,
     keys = {}, items = {}, closed = {}, bufs = {}, olds = {}, opened = {}, threads = {}, places = {}, texts = {}, marks = {}, empty = {},
-    ns = marks.namespace(dir),
+    ns = marks.namespace(dir), reloads = {},
     -- Whether both sides wrap long lines: nil until the key or the setting
     -- says, so that nothing sets 'wrap' otherwise.
     wrap = config.get('wrap') or nil,
@@ -2978,6 +3069,10 @@ function M.open(top, dir, force, quiet, wait, at)
   marks.colours()
   claim(review, force)
   review.replies_at, review.writing, review.index, review.index_at = replies_at, writing, index, index_at
+  review.group = vim.api.nvim_create_augroup('agent_review_' .. review.tab, {})
+  -- Not what an earlier review saw: the text may have changed since.
+  noted = {}
+  mend_files(review)
   reread(review)
   review.seen = review.replies or {}
   review.looks = 0

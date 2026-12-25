@@ -89,7 +89,8 @@ local OTHERS = {
     ok = function(v) return type(v) == 'boolean' end,
     must = 'true or false',
   },
-  -- How often a review looks for new replies, in milliseconds.
+  -- How often a review looks for new replies, and for files whose reload an
+  -- error cut short, in milliseconds.
   poll_interval_ms = {
     default = 1000,
     ok = function(n) return type(n) == 'number' and n >= 100 and n < math.huge and n == math.floor(n) end,

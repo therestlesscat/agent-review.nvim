@@ -2,6 +2,14 @@
 
 Every version of agent-review, newest first. A release is tagged on `main`, the default branch (`v0.1.42`). Between releases, `rc` holds development builds: each change to the Neovim plugin, the `agent-review` tool or the skill raises the last number of the version there (`0.1.43`, `0.1.44`, ...), so that the copies in Neovim, Claude Code, Codex and OpenCode, each updated on its own, can be told apart, and a release takes the version `rc` has then. The last number counts builds: before 0.1.42, development builds were 0.1.0-dev.1 to 0.1.0-dev.41. A change that only touches tests or documentation keeps its version and is not listed here.
 
+## 0.11 - Reloads that an autocommand breaks off
+
+*25 December 2026*
+
+An open review shows the agent's change also when an autocommand fails while Neovim reads the file again.
+
+- **0.11.66** - When an autocommand fails while a changed file is read again, by Neovim 0.13's own file watcher or by any plugin, an open review shows the agent's text at once, or within a second. Before, the new side kept the old text with two empty lines after it, and `:w` wrote that over the agent's change. When one fails as a review opens, `:w` writes the file, where it was refused with E13, both sides have their colours, and a review that the agent's `start` opens shows its file. After one that uses Vimscript's `:throw`, `:w` is still refused, and the colours can be missing (#63).
+
 ## 0.10 - Replies still being written
 
 *24 December 2026*

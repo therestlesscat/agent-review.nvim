@@ -69,6 +69,9 @@ function H.git(dir, ...)
     '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
     '-c', 'init.defaultBranch=main', '-c', 'commit.gpgsign=false',
     '-c', 'protocol.file.allow=always',
+    -- After a commit, git goes on in the background, and a file it makes under
+    -- .git is gone again while a case lists that folder.
+    '-c', 'maintenance.auto=false',
     ...,
   }
   local res = vim.system(cmd, { text = true }):wait()

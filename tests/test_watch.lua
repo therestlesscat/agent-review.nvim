@@ -402,6 +402,478 @@ T['a BufReadPre autocommand that fails: a refresh still reloads a commented file
   eq({ child.lua_get('review().row.path'), state(top, 'a.lua') }, { 'b.lua', RELOADED })
 end
 
+-- Reloads `path` of `top` as Neovim 0.13's file watcher does, or any Lua code that runs :checktime.
+local function reload_elsewhere(top, path)
+  -- A time of its own: :checktime does not see a second write in one tick of
+  -- the clock.
+  local at = os.time() + 2
+  vim.uv.fs_utime(top .. '/' .. path, at, at)
+  child.lua('pcall(vim.cmd.checktime, vim.fn.bufnr(...))', { top .. '/' .. path })
+end
+
+-- As `failing`, with an error of Vimscript's :throw when `how` is 'throw'.
+local function failing_by(event, how)
+  if how == 'throw' then child.cmd('autocmd ' .. event .. ' * throw "oops"') else failing(event) end
+end
+
+-- Only the looks a case asks for: none comes by itself.
+local function no_looks() child.lua('require("agent-review").setup({ poll_interval_ms = 60000 })') end
+
+T['a reload that is not the review\'s and fails: the file and its comment are right at the next look'] = MiniTest.new_set({
+  parametrize = { { 'BufReadPre' }, { 'BufReadPost' }, { 'FileType' }, { 'BufReadPre', 'throw' }, { 'BufReadPost', 'throw' } },
+})
+T['a reload that is not the review\'s and fails: the file and its comment are right at the next look']['on'] = function(event, how)
+  local top = setup()
+  unwatched()
+  open(top)
+  failing_by(event, how)
+  H.write(top .. '/a.lua', MOVED)
+  reload_elsewhere(top, 'a.lua')
+  child.lua('vim.wait(250)')
+  eq({ state(top, 'a.lua'), child.lua_get('review().places.C1.line'), notes_drawn()[1][1] }, { RELOADED, 4, 4 })
+  eq(notes(), {})
+end
+
+T['a reload that is not the review\'s and fails: :w right after it keeps the agent\'s change'] = MiniTest.new_set({
+  parametrize = { { 'BufReadPost' }, { 'FileType' } },
+})
+T['a reload that is not the review\'s and fails: :w right after it keeps the agent\'s change']['on'] = function(event)
+  no_looks()
+  local top = setup()
+  unwatched()
+  -- As in a user's configuration, before the review's own autocommands, and the
+  -- file opened by typing: Neovim then lets :w write it.
+  failing(event)
+  child.fn.chdir(top)
+  child.api.nvim_input(':silent! edit a.lua<CR>')
+  wait_for('vim.fn.expand("%:t") == "a.lua"')
+  pcall(child.cmd, 'AgentReview open')
+  H.write(top .. '/a.lua', MOVED)
+  reload_elsewhere(top, 'a.lua')
+  child.lua('vim.api.nvim_set_current_win(wins().new) pcall(vim.cmd, "silent write")')
+  eq(H.read(top .. '/a.lua'), MOVED)
+end
+
+T['a reload that is not the review\'s and fails: a refresh brings the agent\'s text, before any look'] = function()
+  no_looks()
+  local top = setup()
+  unwatched()
+  -- Before the review's own autocommands, as in a user's configuration.
+  failing()
+  open(top)
+  H.write(top .. '/a.lua', MOVED)
+  reload_elsewhere(top, 'a.lua')
+  child.lua('vim.wait(50)')
+  child.cmd('AgentReview refresh')
+  eq({ state(top, 'a.lua'), child.lua_get('review().places.C1.line') }, { RELOADED, 4 })
+end
+
+T['a reload that failed before the review opened: the review opens with the agent\'s text'] = MiniTest.new_set({
+  parametrize = { { 'BufReadPre' }, { 'BufReadPost' } },
+})
+T['a reload that failed before the review opened: the review opens with the agent\'s text']['on'] = function(event)
+  no_looks()
+  local top, dir = setup()
+  vim.uv.fs_unlink(dir .. '/comments.json')
+  unwatched()
+  child.fn.chdir(top)
+  child.cmd('edit a.lua')
+  failing(event)
+  H.write(top .. '/a.lua', MOVED)
+  reload_elsewhere(top, 'a.lua')
+  child.cmd('AgentReview open')
+  eq({ state(top, 'a.lua'), child.lua('return vim.api.nvim_win_get_cursor(wins().new)[1]') }, { RELOADED, 1 })
+end
+
+T['a reload that is not the review\'s and fails: a loaded file with no comment, not shown, is right too'] = MiniTest.new_set({
+  parametrize = { { 'c = 1\n', 'new\nc = 1\n' }, { '', 'new\n' }, { 'c = 1\n', '' } },
+})
+T['a reload that is not the review\'s and fails: a loaded file with no comment, not shown, is right too']['from'] = function(before, after)
+  local top = setup()
+  H.write(top .. '/c.lua', before)
+  unwatched()
+  open(top)
+  load(top, 'c.lua')
+  child.lua('vim.wait(250)')
+  failing()
+  H.write(top .. '/c.lua', after)
+  reload_elsewhere(top, 'c.lua')
+  child.lua('vim.wait(250)')
+  eq(state(top, 'c.lua'), { vim.split(after, '\n', { trimempty = after ~= '' }), 0 })
+end
+
+T['Neovim 0.13\'s own reload that fails: the agent\'s text comes with no reply'] = function()
+  if child.fn.has('nvim-0.13') == 0 then return MiniTest.skip('this Neovim does not watch files') end
+  local top = setup()
+  open(top)
+  failing('BufReadPost')
+  H.write(top .. '/a.lua', MOVED)
+  wait_for('review().places.C1.line == 4')
+  eq(state(top, 'a.lua'), RELOADED)
+end
+
+T['a reload that is not the review\'s and fails: a file the user made read-only stays so'] = MiniTest.new_set({
+  parametrize = { { 'BufReadPre' }, { 'BufReadPost' } },
+})
+T['a reload that is not the review\'s and fails: a file the user made read-only stays so']['on'] = function(event)
+  local top = setup()
+  unwatched()
+  open(top)
+  child.fn.setbufvar(top .. '/a.lua', '&readonly', 1)
+  child.lua('vim.wait(250)')
+  failing(event)
+  H.write(top .. '/a.lua', MOVED)
+  reload_elsewhere(top, 'a.lua')
+  child.lua('vim.wait(250)')
+  eq(state(top, 'a.lua'), { RELOADED[1], 1 })
+end
+
+T['a reload that is not the review\'s and fails: a file that cannot be read for a while is right once it can'] = function()
+  local top = setup()
+  MiniTest.finally(function() vim.uv.fs_chmod(top .. '/a.lua', 420) end)
+  unwatched()
+  open(top)
+  failing('BufReadPost')
+  H.write(top .. '/a.lua', MOVED)
+  child.lua('pcall(vim.cmd.checktime, vim.fn.bufnr(...)) vim.uv.fs_chmod(..., 0) vim.wait(250)', { top .. '/a.lua' })
+  local before = #buf_lines(top, 'a.lua')
+  vim.uv.fs_chmod(top .. '/a.lua', 420)
+  child.lua('vim.wait(250)')
+  eq({ before, state(top, 'a.lua') }, { 7, RELOADED })
+end
+
+T['guard: a reload that is not the review\'s and fails: text typed since stays'] = function()
+  local top = setup()
+  unwatched()
+  open(top)
+  failing('BufReadPost')
+  H.write(top .. '/a.lua', MOVED)
+  child.lua([[local buf = vim.fn.bufnr(...)
+    pcall(vim.cmd.checktime, buf)
+    vim.api.nvim_buf_set_lines(buf, 0, 1, false, { 'typed' })
+    vim.wait(250)]], { top .. '/a.lua' })
+  child.cmd('AgentReview refresh')
+  eq(buf_lines(top, 'a.lua'), { 'typed', 'local b = 2', 'local c = 3', 'local d = 4', '-- end', '', '' })
+end
+
+T['a reload that is not the review\'s and fails: right too when the file was saved just before'] = function()
+  no_looks()
+  local top = setup()
+  unwatched()
+  failing()
+  open(top)
+  child.lua('vim.api.nvim_set_current_win(wins().new)')
+  child.fn.setline(1, 'mine')
+  child.cmd('silent write')
+  H.write(top .. '/a.lua', MOVED)
+  reload_elsewhere(top, 'a.lua')
+  child.cmd('AgentReview refresh')
+  eq(state(top, 'a.lua'), RELOADED)
+end
+
+T['a reload that is not the review\'s and fails: right too when the buffer was written to another file since'] = function()
+  no_looks()
+  local top = setup()
+  unwatched()
+  failing()
+  open(top)
+  H.write(top .. '/a.lua', MOVED)
+  reload_elsewhere(top, 'a.lua')
+  child.lua('vim.api.nvim_set_current_win(wins().new)')
+  child.cmd('silent write other.lua')
+  child.cmd('AgentReview refresh')
+  eq(state(top, 'a.lua'), RELOADED)
+end
+
+T['a reload that failed after the text changed, between two reviews: the second opens with the agent\'s text'] = function()
+  no_looks()
+  local top = setup()
+  unwatched()
+  open(top)
+  child.cmd('AgentReview close')
+  child.cmd('edit ' .. top .. '/a.lua')
+  child.fn.setline(1, 'mine')
+  child.cmd('silent write')
+  failing('BufReadPost')
+  H.write(top .. '/a.lua', MOVED)
+  reload_elsewhere(top, 'a.lua')
+  child.cmd('AgentReview open')
+  eq(state(top, 'a.lua'), RELOADED)
+end
+
+T['a reload that is not the review\'s and fails: right after a mapping that waited for a key, which gets it'] = function()
+  local top = setup()
+  unwatched()
+  failing()
+  open(top)
+  child.lua('vim.api.nvim_set_current_win(wins().panel)')
+  child.lua([[vim.keymap.set('n', 'gz', function() _G.got = { pcall(vim.fn.getcharstr) } return '' end, { expr = true })]])
+  H.write(top .. '/a.lua', MOVED)
+  reload_elsewhere(top, 'a.lua')
+  -- Until its key comes, Neovim lets no text change.
+  child.api.nvim_input('gz')
+  vim.uv.sleep(350)
+  child.api.nvim_input('x')
+  wait_for('_G.got ~= nil')
+  child.lua('vim.wait(250)')
+  eq({ child.lua_get('_G.got'), state(top, 'a.lua') }, { { true, 'x' }, RELOADED })
+end
+
+T['a reload that is not the review\'s and fails: the encoding and line ends the user chose, the view and an unlisted buffer stay'] = function()
+  local top, lines = setup(), {}
+  -- "Привет" in cp1251, which Neovim takes for latin1 by itself.
+  for i = 1, 100 do lines[i] = '\207\240\232\226\229\242 ' .. i end
+  H.write(top .. '/n.txt', table.concat(lines, '\r\n') .. '\r\n')
+  unwatched()
+  open(top)
+  child.cmd('tabnew')
+  child.cmd('edit ++enc=cp1251 ++ff=unix ' .. top .. '/n.txt')
+  child.lua('vim.bo.buflisted = false vim.fn.winrestview({ topline = 40, lnum = 45 }) vim.cmd.redraw() vim.wait(250)')
+  child.cmd('autocmd BufReadPost * throw "oops"')
+  lines[1] = 'new'
+  H.write(top .. '/n.txt', table.concat(lines, '\r\n') .. '\r\n')
+  reload_elsewhere(top, 'n.txt')
+  child.lua('vim.wait(250)')
+  eq({ child.fn.getline(1), child.fn.getline(2), child.bo.buflisted, child.fn.line('w0'), child.fn.line('.') },
+    { 'new\r', 'Привет 2\r', false, 40, 45 })
+end
+
+-- What a failed reload also leaves: two empty lines at the end.
+for _, event in ipairs({ 'FileChangedShell', 'FileChangedShellPost' }) do
+  for _, why in ipairs({ 'unsaved text', 'noautoread' }) do
+    T['guard: a ' .. event .. ' autocommand that fails: text that ends in two empty lines stays, with ' .. why] = function()
+      local top = setup()
+      H.write(top .. '/a.lua', FILE .. '\n\n')
+      child.o.autoread = why ~= 'noautoread'
+      unwatched()
+      open(top)
+      if why == 'unsaved text' then child.fn.setbufline(top .. '/a.lua', 1, 'unsaved') end
+      failing(event)
+      H.write(top .. '/a.lua', MOVED)
+      local before = buf_lines(top, 'a.lua')
+      child.lua([[pcall(vim.cmd, 'AgentReview refresh')]])
+      eq(buf_lines(top, 'a.lua'), before)
+    end
+  end
+end
+
+T['guard: a FileChangedShell autocommand that changes the buffer, then fails: unsaved text stays'] = MiniTest.new_set({
+  parametrize = {
+    { 'vim.bo[...].readonly = true', { 'typed', '', '' }, { 'typed', '', '' } },
+    { 'vim.bo[...].readonly = true', { '' }, { '' } },
+    { 'vim.api.nvim_buf_set_lines(..., -1, -1, false, { "", "" })', { 'typed' }, { 'typed', '', '' } },
+  },
+})
+T['guard: a FileChangedShell autocommand that changes the buffer, then fails: unsaved text stays']['by'] = function(change, typed, want)
+  local top = setup()
+  unwatched()
+  open(top)
+  child.lua('vim.api.nvim_buf_set_lines(vim.fn.bufnr(...), 0, -1, false, select(2, ...))', { top .. '/a.lua', typed })
+  child.lua([[local change = loadstring(...)
+    vim.api.nvim_create_autocmd('FileChangedShell', { callback = function(event)
+      change(event.buf)
+      error('oops')
+    end })]], { change })
+  H.write(top .. '/a.lua', MOVED)
+  child.lua([[pcall(vim.cmd, 'AgentReview refresh')]])
+  eq({ buf_lines(top, 'a.lua'), child.fn.getbufvar(top .. '/a.lua', '&modified') }, { want, 1 })
+end
+
+T['guard: unsaved text that ends in two empty lines stays as a review opens'] = function()
+  local top = setup()
+  unwatched()
+  child.cmd('edit ' .. top .. '/a.lua')
+  child.fn.append(5, { 'unsaved', '', '' })
+  child.fn.chdir(top)
+  child.cmd('AgentReview open')
+  child.lua('vim.wait(250)')
+  eq({ vim.list_slice(buf_lines(top, 'a.lua'), 6), child.fn.getbufvar(top .. '/a.lua', '&modified') }, { { 'unsaved', '', '' }, 1 })
+end
+
+T['guard: a file in latin1 that ends in two empty lines is not read again after a save, and keeps its folds'] = function()
+  local top = setup()
+  H.write(top .. '/n.txt', '\233\ntwo\nthree\n\n\n')
+  unwatched()
+  open(top)
+  child.cmd('tabnew')
+  child.cmd('edit ' .. top .. '/n.txt')
+  child.lua('vim.wait(250)')
+  child.cmd('let g:reads = 0 | autocmd BufReadPost n.txt let g:reads += 1')
+  child.cmd('setlocal foldmethod=manual | 1,2fold')
+  child.fn.setline(3, 'edited')
+  child.cmd('silent write')
+  child.lua('vim.wait(250)')
+  eq({ child.g.reads, child.fn.foldclosed(1) }, { 0, 1 })
+end
+
+T['guard: a file in latin1 that ends in two empty lines, made read-only: it stays so, and is not read again'] = MiniTest.new_set({
+  parametrize = { { 'once' }, { 'after each read' } },
+})
+T['guard: a file in latin1 that ends in two empty lines, made read-only: it stays so, and is not read again']['by'] = function(when)
+  local top = setup()
+  H.write(top .. '/n.txt', '\233\ntwo\n\n\n')
+  unwatched()
+  open(top)
+  child.cmd('edit ' .. top .. '/n.txt')
+  child.lua('vim.wait(250)')
+  -- It stops at the twentieth read, or a review that goes on reading never ends.
+  child.lua([[
+    local when, buf = ..., vim.api.nvim_get_current_buf()
+    _G.reads = 0
+    local function readonly() vim.bo[buf].readonly = true end
+    vim.api.nvim_create_autocmd('BufReadPost', { buffer = buf, callback = function()
+      _G.reads = _G.reads + 1
+      if when ~= 'once' and _G.reads < 20 then vim.schedule(readonly) end
+    end })
+    readonly()
+  ]], { when })
+  child.lua('vim.wait(250)')
+  eq({ child.lua_get('_G.reads'), child.bo.readonly }, { 0, true })
+end
+
+T['guard: a file in latin1 with unsaved text as the review opened: its first save does not read it again'] = function()
+  local top = setup()
+  H.write(top .. '/n.txt', '\233\ntwo\nthree\n\n\n')
+  unwatched()
+  child.fn.chdir(top)
+  child.cmd('edit n.txt')
+  child.cmd('setlocal foldmethod=manual | 1,2fold')
+  child.fn.setline(3, 'edited')
+  child.cmd('AgentReview open')
+  child.cmd('let g:reads = 0 | autocmd BufReadPost n.txt let g:reads += 1')
+  child.cmd('tabprevious | silent write')
+  child.lua('vim.wait(250)')
+  eq({ child.fn.expand('%:t'), child.g.reads, child.fn.foldclosed(1) }, { 'n.txt', 0, 1 })
+end
+
+T['guard: a file that an autocommand shows with no text of its own, such as a picture, stays so'] = MiniTest.new_set({
+  parametrize = { { 'before', '' }, { 'after', '' }, { 'before', 'readonly' } },
+})
+T['guard: a file that an autocommand shows with no text of its own, such as a picture, stays so']['opened'] = function(when, readonly)
+  local top = setup()
+  H.write(top .. '/p.png', 'PNG\nbytes\n')
+  child.cmd('let g:reads = 0 | autocmd BufReadCmd *.png let g:reads += 1 | setlocal nomodified ' .. readonly)
+  if when == 'before' then load(top, 'p.png') end
+  open(top)
+  if when == 'after' then load(top, 'p.png') end
+  child.lua('vim.wait(450)')
+  -- Read-only and empty is also what a failed reload leaves: once more, then no more.
+  eq({ buf_lines(top, 'p.png'), child.g.reads <= (readonly == '' and 1 or 2) }, { { '' }, true })
+end
+
+T['guard: an empty buffer that Lua code named as a file, and has not filled, stays empty'] = function()
+  local top = setup()
+  open(top)
+  child.lua([[_G.buf = vim.api.nvim_create_buf(true, false) vim.api.nvim_buf_set_name(_G.buf, ...) vim.wait(250)]], { top .. '/c.lua' })
+  eq(child.lua('return vim.api.nvim_buf_get_lines(_G.buf, 0, -1, false)'), { '' })
+end
+
+T['an autocommand that closes the file\'s buffer as it is read again gives no error'] = function()
+  local top = setup()
+  unwatched()
+  open(top)
+  load(top, 'c.lua')
+  child.lua('vim.wait(250)')
+  child.lua([[_G.reads = 0
+    vim.api.nvim_create_autocmd('BufReadPost', { pattern = 'c.lua', callback = function(event)
+      _G.reads = _G.reads + 1
+      if _G.reads == 2 then vim.cmd('bwipeout! ' .. event.buf) end
+      error('oops')
+    end })]])
+  child.cmd('messages clear')
+  H.write(top .. '/c.lua', 'new\nc = 1\n')
+  reload_elsewhere(top, 'c.lua')
+  child.lua('vim.wait(250)')
+  eq({ child.lua_get('_G.reads'), child.fn.bufexists(top .. '/c.lua'), notes(), child.fn.execute('messages') }, { 2, 0, {}, '' })
+end
+
+T['guard: a buffer that is no file, named as one, keeps its text'] = function()
+  local top = setup()
+  child.lua([[local buf = vim.api.nvim_create_buf(true, true)
+    vim.api.nvim_buf_set_name(buf, ... .. '/c.lua')
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'mine', '', '' })
+    vim.bo[buf].modified = false]], { top })
+  open(top)
+  child.lua('vim.wait(250)')
+  eq(buf_lines(top, 'c.lua'), { 'mine', '', '' })
+end
+
+T['guard: with noautoread, a file that ends in two empty lines, changed before the review opened, keeps its text'] = function()
+  local top = setup()
+  H.write(top .. '/a.lua', FILE .. '\n\n')
+  child.o.autoread = false
+  child.cmd('edit ' .. top .. '/a.lua')
+  H.write(top .. '/a.lua', MOVED)
+  open(top)
+  child.lua('vim.wait(250)')
+  eq(buf_lines(top, 'a.lua')[1], 'local a = 1')
+end
+
+T['guard: with noautoread, a file made read-only that an autocommand has Neovim reload stays read-only'] = function()
+  local top = setup()
+  child.o.autoread = false
+  child.cmd('autocmd FileChangedShell * let v:fcs_choice = "reload"')
+  open(top)
+  child.fn.setbufvar(top .. '/a.lua', '&readonly', 1)
+  failing()
+  H.write(top .. '/a.lua', MOVED)
+  child.cmd('AgentReview refresh')
+  eq(state(top, 'a.lua'), { RELOADED[1], 1 })
+end
+
+T['guard: a file that ends in empty lines, or is empty, is read once'] = MiniTest.new_set({
+  -- The last two are in latin1, and have one empty line at their end, or a
+  -- line after it: neither ends as a failed reload leaves a file.
+  parametrize = { { FILE .. '\n\n' }, { 'one\r\n\r\n\r\n' }, { '' }, { '', 292 }, { '\233\n\n' }, { '\233\n\nx\n' } },
+})
+T['guard: a file that ends in empty lines, or is empty, is read once']['with'] = function(text, mode)
+  local top = setup()
+  H.write(top .. '/a.lua', text)
+  -- 292 is 444, which nobody can write to.
+  if mode then vim.uv.fs_chmod(top .. '/a.lua', mode) end
+  child.cmd('let g:reads = 0 | autocmd BufReadPost a.lua let g:reads += 1')
+  open(top)
+  child.lua('vim.wait(350)')
+  eq(child.g.reads, 1)
+end
+
+T['guard: a file that an autocommand shows as another text, ending in two empty lines, is not read at every look'] = MiniTest.new_set({
+  parametrize = { { 'at once' }, { 'later' } },
+})
+T['guard: a file that an autocommand shows as another text, ending in two empty lines, is not read at every look']['set'] = function(when)
+  local top = setup()
+  H.write(top .. '/a.lua', FILE .. '\n\n')
+  -- It stops at the twentieth read, or a review that goes on reading never ends.
+  child.lua([[
+    local when = ...
+    _G.reads = 0
+    vim.api.nvim_create_autocmd('BufReadPost', { pattern = 'a.lua', callback = function(event)
+      _G.reads = _G.reads + 1
+      local function decode()
+        vim.api.nvim_buf_set_lines(event.buf, 0, 1, false, { 'decoded' })
+        vim.bo[event.buf].modified = false
+      end
+      if _G.reads < 20 then if when == 'later' then vim.schedule(decode) else decode() end end
+    end })
+  ]], { when })
+  open(top)
+  child.lua('vim.wait(550)')
+  eq({ child.lua_get('_G.reads') <= 2, buf_lines(top, 'a.lua')[1] }, { true, 'decoded' })
+end
+
+T['guard: a reload that fails, of a file outside the repository, is left alone'] = function()
+  local top, other = setup(), H.tmpdir()
+  unwatched()
+  open(top)
+  H.write(other .. '/z.lua', 'z\n')
+  load(other, 'z.lua')
+  failing('BufReadPost')
+  H.write(other .. '/z.lua', 'new\nz\n')
+  reload_elsewhere(other, 'z.lua')
+  child.lua('vim.wait(250)')
+  eq(buf_lines(other, 'z.lua'), { 'z', '', '' })
+end
+
 -- The retry of a reload that failed must not take the text that Neovim kept.
 for _, event in ipairs({ 'FileChangedShell', 'FileChangedShellPost' }) do
   for _, why in ipairs({ 'unsaved text', 'noautoread', 'its file deleted' }) do
@@ -1015,17 +1487,18 @@ T['folds of code for the file type: the diff\'s folds stay in a file shown again
   eq(child.lua_get('review().row.path'), 'f.lua')
   change(top, dir, AFTER)
   eq(folds(), KEPT)
-  -- One hold, on the file shown, and none once a deleted one is shown.
+  -- One hold, on the file shown, and none once a deleted one is shown, besides
+  -- the one of each loaded file, for a reload that fails.
   local function holds()
     return child.lua([[return vim.tbl_map(function(name)
       return #vim.api.nvim_get_autocmds({ event = 'BufReadPre', buffer = vim.fn.bufnr(name) })
     end, { 'f.lua', 'z.lua' })]])
   end
-  eq(holds(), { 1, 0 })
+  eq(holds(), { 2, 1 })
   child.type_keys(',]')
-  eq(holds(), { 0, 1 })
+  eq(holds(), { 1, 2 })
   child.type_keys(',]')
-  eq({ child.lua_get('review().row.path'), holds() }, { 'zz.lua', { 0, 0 } })
+  eq({ child.lua_get('review().row.path'), holds() }, { 'zz.lua', { 1, 1 } })
 end
 
 T['folds of code for the file type: the diff\'s folds stay after another file could not be shown'] = function()

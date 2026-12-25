@@ -46,10 +46,13 @@ Those about the rest of the code, messages and questions among them, are in
   not, but an autocommand's own `pcall` no longer sees errors.** Neovim runs
   `pcall(vim.cmd, …)` and `pcall(vim.fn.bufload, …)` as inside a `:try`. When
   a `BufReadPre` autocommand fails, or a swap file's `E325` meets any
-  `BufReadPre` autocommand, the file opens empty. A failed reload keeps the
-  old text with lines added and `changedtick` unchanged, which is how
-  `checktime` in `ui/layout.lua` tells it (384 combinations on each of the
-  six Neovims, none missed). Under `silent!` the file is read, but
+  `BufReadPre` autocommand, the file opens empty. A failed reload puts the
+  old text back with two empty lines after it and leaves `changedtick` as it
+  was, which is how `mend` in `ui/layout.lua` tells it (384 combinations on
+  each of the six Neovims, none missed). It fires no event after the error,
+  and no later `:checktime` finds the change. Any Lua code that runs
+  `:checktime` does this, `pcall` or not, as Neovim 0.13's file watcher does
+  (#63). Under `silent!` the file is read, but
   `pcall(vim.cmd, 'nosuchcommand')` in an autocommand returns true (0.10.0
   and 0.12.5). So a command that runs the user's autocommands is first run
   without `silent!`, and so is the command in a test or probe of one that

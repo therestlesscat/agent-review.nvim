@@ -320,7 +320,8 @@ require('agent-review').setup({
   -- Whether a review starts with long lines wrapped in both sides, as
   -- <localleader>w does. Read when a review opens.
   wrap = false,
-  -- How often a review looks for the agent's replies, in milliseconds: a
+  -- How often a review looks for the agent's replies, and for files that an
+  -- error of an autocommand kept from being read again, in milliseconds: a
   -- whole number of 100 or more. Read when a review opens.
   poll_interval_ms = 1000,
   -- Whether closing a review's tab, or quitting Neovim, asks whether to
