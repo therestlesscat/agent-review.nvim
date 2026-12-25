@@ -2,6 +2,14 @@
 
 Every version of agent-review, newest first. A release is tagged on `main`, the default branch (`v0.1.42`). Between releases, `rc` holds development builds: each change to the Neovim plugin, the `agent-review` tool or the skill raises the last number of the version there (`0.1.43`, `0.1.44`, ...), so that the copies in Neovim, Claude Code, Codex and OpenCode, each updated on its own, can be told apart, and a release takes the version `rc` has then. The last number counts builds: before 0.1.42, development builds were 0.1.0-dev.1 to 0.1.0-dev.41. A change that only touches tests or documentation keeps its version and is not listed here.
 
+## 0.10 - Replies still being written
+
+*24 December 2026*
+
+An open review shows a reply that was being written when it looked for replies.
+
+- **0.10.65** - A reply that the agent's `reply` was still writing when the open review looked for replies is shown at the review's next look. Before, on a Linux disk, such a reply now and then stayed unshown, its comment at `waiting`, until another reply arrived (#62).
+
 ## 0.9 - Neovim 0.13
 
 *22 December 2026*

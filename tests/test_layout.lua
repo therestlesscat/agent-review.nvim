@@ -1136,6 +1136,8 @@ end
 
 T['a file with a swap file is reloaded when a BufReadPre autocommand fails, and Neovim asks nothing'] = function()
   local top = swapped()
+  -- Neovim 0.13's own check of loaded files can reload it ahead of the review.
+  if child.fn.has('nvim-0.13') == 1 then child.api.nvim_del_augroup_by_name('nvim.autoread') end
   child.cmd('AgentReview open')
   eq(notes(), { SWAP })
   failing()

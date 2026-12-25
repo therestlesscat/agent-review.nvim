@@ -73,6 +73,7 @@ local ICONS = vim.api.nvim_create_namespace('agent_review_panel_icons')
 --                      in it, which takes no comments
 --   poll               the timer that looks for new replies (watch.start)
 --   replies_at         the signature of the replies folder when last looked at
+--   writing            the temporary files in it then (watch.unfinished)
 --   seen               the replies as the last look read them: only a look
 --                      changes it, so a reply another read took in first is
 --                      still new to the next look
@@ -2764,12 +2765,18 @@ local function poll(review)
   -- While it is asked whether to finish it, a side may be gone.
   if reviews[review.tab] ~= review or review.looking or review.asking or M.in_cmdwin() then return end
   review.looks = review.looks + 1
-  local now = watch.signature(review.dir .. '/replies')
+  local replies = review.dir .. '/replies'
+  local now, writing = watch.signature(replies), review.writing
   local index = review.index and watch.signature(review.index)
   local replies_new = not vim.deep_equal(now, review.replies_at)
+  -- The clock that sets the folder's time can stand still for milliseconds, so
+  -- the rename that ends a write may leave the signature as it is: a write the
+  -- last look met is told by its temporary file, which is then gone.
+  if replies_new or writing ~= '' then writing = watch.unfinished(replies) end
+  replies_new = replies_new or writing ~= review.writing
   local index_new = review.index ~= nil and not vim.deep_equal(index, review.index_at)
   if not (replies_new or index_new) then return end
-  review.replies_at, review.index_at = now, index
+  review.replies_at, review.writing, review.index_at = now, writing, index
   review.looking = true
   local ok, err = pcall(function()
     if index_new then index_changed(review) end
@@ -2929,7 +2936,7 @@ function M.open(top, dir, force, quiet, wait, at)
   if not data then return nil, err end
   -- Before the file list is asked, and the comments and replies read: a file
   -- staged, or a reply that lands, in between is new to the first look.
-  local replies_at = watch.signature(dir .. '/replies')
+  local replies_at, writing = watch.signature(dir .. '/replies'), watch.unfinished(dir .. '/replies')
   local index = data.mode == 'staged' and git.index_path(top) or nil
   local index_at = index and watch.signature(index)
   -- While `wait` waits, Neovim runs other work, such as a request to open
@@ -2970,7 +2977,7 @@ function M.open(top, dir, force, quiet, wait, at)
   marks.scope(review.level_ns, { review.old_win, review.new_win })
   marks.colours()
   claim(review, force)
-  review.replies_at, review.index, review.index_at = replies_at, index, index_at
+  review.replies_at, review.writing, review.index, review.index_at = replies_at, writing, index, index_at
   reread(review)
   review.seen = review.replies or {}
   review.looks = 0

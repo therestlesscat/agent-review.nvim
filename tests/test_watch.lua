@@ -155,6 +155,114 @@ T['a replaced reply is seen too; with nothing changed, looks read no reply again
   eq(child.lua_get('_G.reads'), 0)
 end
 
+-- Has a reply to C1 written during the child's next look, or its open. Its
+-- temporary file comes between the look's two first steps, the folder's
+-- signature and the list of temporary files, and the child's land() renames
+-- it. The time of the folder is the same after each, as when the clock that
+-- sets it stands still. _G.read is whether the replies were read.
+local function write_halfway(dir)
+  local replies, rename = dir .. '/replies', vim.uv.fs_rename
+  local from, to
+  vim.uv.fs_rename = function(a, b) from, to = a, b return true end
+  local ok, err = pcall(answer, dir, 'C1')
+  vim.uv.fs_rename = rename
+  assert(ok, err)
+  assert(vim.uv.fs_rename(from, dir .. '/reply'))
+  assert(vim.uv.fs_utime(replies, 1e9, 1e9))
+  child.lua([[
+    local replies, held, from, to = ...
+    local function step(a, b)
+      if not vim.uv.fs_stat(a) then return end
+      assert(vim.uv.fs_rename(a, b))
+      assert(vim.uv.fs_utime(replies, 1e9, 1e9))
+    end
+    function _G.land() step(from, to) end
+    -- Has `fn` run after each call of `module`[name], and `before` before it.
+    function _G.hook(module, name, fn, before)
+      local call = require(module)[name]
+      require(module)[name] = call and function(...)
+        if before then before() end
+        local a, b = call(...)
+        fn()
+        return a, b
+      end
+    end
+    for _, name in ipairs({ 'signature', 'unfinished' }) do
+      hook('agent_review.ui.watch', name, function() step(held, from) end)
+    end
+    hook('agent_review.reply', 'load', function() _G.read = true end)
+  ]], { replies, dir .. '/reply', from, to })
+end
+
+T['a reply that lands right after a look read the replies shows, though the time of its folder stays'] = function()
+  local top, dir = setup()
+  open(top)
+  child.lua('review().looking = true')
+  write_halfway(dir)
+  child.lua([[
+    hook('agent_review.reply', 'load', land)
+    review().looking = false
+  ]])
+  wait_for('review().threads[1].state == "fixed"')
+end
+
+T['a reply that lands right after the review opened shows, though the time of its folder stays'] = function()
+  local top, dir = setup()
+  write_halfway(dir)
+  child.fn.chdir(top)
+  -- Before a list made after the replies are read, which would not see it.
+  child.lua([[
+    hook('agent_review.ui.watch', 'unfinished', function() end, function() if _G.read then land() end end)
+    vim.cmd('AgentReview open')
+    land()
+  ]])
+  wait_for('review().threads[1].state == "fixed"')
+end
+
+T['the temporary files are found in a folder with the name of a variable in its path'] = function()
+  local folder = H.tmpdir() .. '/a$HOME'
+  H.write(folder .. '/C1.json.1.tmp', '{')
+  H.write(folder .. '/C1.json', '{}')
+  local unfinished = require('agent_review.ui.watch').unfinished
+  eq({ unfinished(folder), unfinished(folder .. '/none') }, { 'C1.json.1.tmp', '' })
+end
+
+T['a first reply that lands right after a look met its folder empty shows, though the time of the folder stays'] = function()
+  local top, dir = setup()
+  open(top)
+  local replies = dir .. '/replies'
+  child.lua([[
+    assert(vim.uv.fs_mkdir(..., 493))
+    assert(vim.uv.fs_utime(..., 1e9, 1e9))
+    _G.from = review().looks
+  ]], { replies })
+  wait_for('review().looks > _G.from')
+  child.lua('review().looking = true')
+  answer(dir, 'C1')
+  assert(vim.uv.fs_utime(replies, 1e9, 1e9))
+  child.lua('review().looking = false')
+  wait_for('review().threads[1].state == "fixed"')
+end
+
+T['a temporary file left behind does not have the replies read at every look'] = function()
+  local top, dir = setup()
+  open(top)
+  answer(dir, 'C1')
+  wait_for('review().threads[1].state == "fixed"')
+  H.write(dir .. '/replies/C1.json.1.tmp', '{')
+  child.lua('_G.from = review().looks')
+  wait_for('review().looks >= _G.from + 3')
+  child.lua([[
+    local reply = require('agent_review.reply')
+    local load = reply.load
+    _G.reads = 0
+    reply.load = function(...) _G.reads = _G.reads + 1 return load(...) end
+    _G.from = review().looks
+  ]])
+  wait_for('review().looks >= _G.from + 3')
+  eq(child.lua_get('_G.reads'), 0)
+end
+
 T['a review open read-only in a second Neovim shows the reply, and writes nothing'] = function()
   local top, dir = setup()
   -- Another Neovim, alive, holds the lock: this one opens the review read-only.
@@ -208,6 +316,13 @@ T['the file a reply names is reloaded, and its thread moves with the code'] = fu
   eq(notes(), {})
 end
 
+-- Neovim 0.13 also checks a loaded file by itself when it changes on disk, and
+-- reloads it, ahead of the review now and then. Called before the review opens,
+-- which loads the files, so that only the review checks them.
+local function unwatched()
+  if child.fn.has('nvim-0.13') == 1 then child.api.nvim_del_augroup_by_name('nvim.autoread') end
+end
+
 -- From now on, each `event` (BufReadPre when nil) in the child runs an
 -- autocommand that fails.
 local function failing(event)
@@ -222,6 +337,7 @@ local RELOADED = { vim.split(MOVED, '\n', { trimempty = true }), 0 }
 
 T['a BufReadPre autocommand that fails: a reply still reloads its file'] = function()
   local top, dir = setup()
+  unwatched()
   open(top)
   failing()
   H.write(top .. '/a.lua', MOVED)
@@ -236,6 +352,7 @@ T['an autocommand that fails: a refresh still reloads the file shown'] = MiniTes
 T['an autocommand that fails: a refresh still reloads the file shown']['on'] = function(event)
   local top, dir = setup()
   vim.uv.fs_unlink(dir .. '/comments.json')
+  unwatched()
   open(top)
   failing(event)
   child.cmd('autocmd BufReadPost * echomsg "from another"')
@@ -250,6 +367,7 @@ T['a BufReadPre autocommand that throws: a file is still reloaded, its comment w
 })
 T['a BufReadPre autocommand that throws: a file is still reloaded, its comment with it']['by a'] = function(by)
   local top, dir = setup()
+  unwatched()
   open(top)
   child.cmd('autocmd BufReadPre * throw "oops"')
   H.write(top .. '/a.lua', MOVED)
@@ -261,6 +379,7 @@ end
 
 T['a BufReadPre autocommand that fails: a file the user made read-only is reloaded, and stays so'] = function()
   local top = setup()
+  unwatched()
   open(top)
   child.fn.setbufvar(top .. '/a.lua', '&readonly', 1)
   failing()
@@ -272,6 +391,7 @@ end
 T['a BufReadPre autocommand that fails: a refresh still reloads a commented file not shown'] = function()
   local top = setup()
   H.write(top .. '/b.lua', 'b = 2\n')
+  unwatched()
   open(top)
   child.lua('vim.api.nvim_set_current_win(wins().new)')
   child.type_keys(',]')
@@ -289,6 +409,7 @@ for _, event in ipairs({ 'FileChangedShell', 'FileChangedShellPost' }) do
       local top = setup()
       H.write(top .. '/b.lua', 'b = 2\n')
       child.o.autoread = why ~= 'noautoread'
+      unwatched()
       open(top)
       if why == 'unsaved text' then
         child.fn.setbufline(top .. '/a.lua', 1, 'unsaved')
@@ -321,6 +442,7 @@ end
 T['guard: an autocommand that closes the file\'s buffer, then fails: a refresh gives no error'] = function()
   local top = setup()
   H.write(top .. '/b.lua', 'b = 2\n')
+  unwatched()
   open(top)
   child.lua('vim.api.nvim_set_current_win(wins().new)')
   child.type_keys(',]')
@@ -335,6 +457,7 @@ end
 
 T['guard: an autocommand that fails once the file is reloaded: the file is read once'] = function()
   local top = setup()
+  unwatched()
   open(top)
   child.cmd('let g:reads = 0 | autocmd BufReadPost * let g:reads += 1')
   failing('FileChangedShellPost')
@@ -424,9 +547,8 @@ end
 
 T['a deleted file a reply names is not checked: no E211'] = function()
   local top, dir = setup()
-  -- Neovim 0.13 watches a loaded file itself, and gives E211 when it is
-  -- deleted: its watcher is left out, so that only the review is checked.
-  if child.fn.has('nvim-0.13') == 1 then child.api.nvim_del_augroup_by_name('nvim.autoread') end
+  -- Neovim 0.13's own check gives E211 for a deleted file.
+  unwatched()
   open(top)
   load(top, 'b.lua')
   vim.fn.delete(top .. '/b.lua')
