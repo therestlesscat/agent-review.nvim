@@ -206,3 +206,9 @@ way.
   same way with `os.time` set 2 s back between the two reviews.
   `journalctl | grep 'Time jumped backwards'` shows it. A probe measures time
   with `vim.uv.hrtime()`, which does not step (2026-12-25).
+- **A Neovim that ends with exit code 139 or 134 now and then may be the
+  processor's fault, not the code's.** On an Intel Core i9-14900KF, every
+  Neovim from 0.10.0 to 0.13.0 that was tried crashed while it only parsed
+  text, with no plugin. Before such a crash is looked into, the file it
+  showed is parsed alone, in a loop, with `nvim --clean -l`: if that crashes
+  too, the plugin is not the cause (#55, 2026-12-26).
