@@ -115,6 +115,11 @@ A proposed item says how it passed each.
   written, and the file time of an `nvim.lock` marked `released` is when
   Neovim gave the review up. #57's text had the tab open; these showed it was
   closed 67 seconds before the reply (2026-12-19).
+  `session.json` has the kind of review, its files and its repository. #66's
+  first times were taken in a review of the working tree on a Linux disk, and
+  showed no lag; the last review before the report was of 16 staged files, and
+  rebuilt under a full configuration it showed the lag in its first run on
+  0.13.0 (2026-12-25).
 - **Leave nothing running.** Kill any server, watcher, headless Neovim or
   background job you start, in the turn you use it.
 

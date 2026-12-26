@@ -198,3 +198,11 @@ way.
   copy keeps `core.fileMode` true. A probe's review of 31 files listed 103
   there. The copy gets `git config core.fileMode false` before a review is
   started in it (2026-12-25).
+- **Under WSL the clock can step back again and again, and a case that needs
+  the second of two reviews to be the newest then fails.** A review is named
+  by its start time. On one evening the clock stepped back by 10.7 s about
+  every 6 s, and "open with no id says why when the newest review cannot be
+  looked into" failed once in a full run on 0.11.3. The old code fails the
+  same way with `os.time` set 2 s back between the two reviews.
+  `journalctl | grep 'Time jumped backwards'` shows it. A probe measures time
+  with `vim.uv.hrtime()`, which does not step (2026-12-25).

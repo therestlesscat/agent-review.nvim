@@ -141,3 +141,8 @@ Those about the rest of the code, messages and questions among them, are in
   `VimResized`, as in any autocommand that is not nested,
   `nvim_set_current_win` fires no `WinEnter`, so the code calls `sync_keys`
   itself, or the side has no review keys (#7).
+- **`ui/layout.lua` has two local functions named `release`.** The first lets
+  go of the file whose options are held over a reload; from the second on, the
+  name means the one that gives up the review's lock. `forget`, which runs
+  when a review closes, calls the second: a cleanup put in the first does not
+  run then (#66, 2026-12-25).
