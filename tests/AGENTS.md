@@ -193,3 +193,8 @@ way.
   the screen says `written`.** One ended by `tmux kill-server` leaves a swap
   file, which changes what the next run on that file shows. And a file read
   0.4 s after `:w` still had its old bytes in 1 of 6 runs (2026-12-25).
+- **A git repository copied to the Windows drive shows its files as
+  changed:** the drive gives each file mode 755 where git has 644, and the
+  copy keeps `core.fileMode` true. A probe's review of 31 files listed 103
+  there. The copy gets `git config core.fileMode false` before a review is
+  started in it (2026-12-25).
