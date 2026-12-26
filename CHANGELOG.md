@@ -2,6 +2,14 @@
 
 Every version of agent-review, newest first. A release is tagged on `main`, the default branch (`v0.1.42`). Between releases, `rc` holds development builds: each change to the Neovim plugin, the `agent-review` tool or the skill raises the last number of the version there (`0.1.43`, `0.1.44`, ...), so that the copies in Neovim, Claude Code, Codex and OpenCode, each updated on its own, can be told apart, and a release takes the version `rc` has then. The last number counts builds: before 0.1.42, development builds were 0.1.0-dev.1 to 0.1.0-dev.41. A change that only touches tests or documentation keeps its version and is not listed here.
 
+## 0.12 - Going from file to file
+
+*25 December 2026*
+
+Going from one file of a review to another no longer stops Neovim for up to a second.
+
+- **0.12.67** - Neovim's bracket matcher, which highlights the partner of the bracket under the cursor, may search for 30 ms in the sides of a review, or for the user's own limit when that is lower. Before, it searched for up to 300 ms, several times as a file was shown, and Neovim stopped for up to a second at a long markdown file with the cursor on a bracket. A bracket whose partner takes longer to find is not highlighted there. In a review of staged changes, a file gone back to is shown without asking git for it again, unless git's index changed since: on a Windows drive under WSL that took 20 to 40 ms each time. The refresh key still asks (#66).
+
 ## 0.11 - Reloads that an autocommand breaks off
 
 *25 December 2026*

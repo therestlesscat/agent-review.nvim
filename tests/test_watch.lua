@@ -2014,4 +2014,281 @@ T['status says released once the review\'s tab is closed'] = function()
   eq({ status(), dir ~= nil }, { 'released', true })
 end
 
+-- A staged review of a.lua and b.lua, open, whose timer does not look: what is
+-- seen comes from the change of file alone. `counted` in the child is how often
+-- git was asked for a staged copy.
+local function two_staged()
+  local top = H.repo()
+  H.write(top .. '/a.lua', FILE)
+  H.write(top .. '/b.lua', FILE)
+  H.commit_all(top)
+  H.write(top .. '/a.lua', FILE .. '-- end\n')
+  H.write(top .. '/b.lua', FILE .. '-- end\n')
+  H.git(top, 'add', 'a.lua', 'b.lua')
+  local git = require('agent_review.git')
+  assert(require('agent_review.session').create(top, {
+    mode = 'staged', base_commit = git.base_commit(top, 'staged'), files = {},
+  }))
+  child.lua([[
+    require('agent-review').setup({ poll_interval_ms = 600000 })
+    local git = require('agent_review.git')
+    local staged = git.staged_lines
+    _G.counted = 0
+    git.staged_lines = function(...) _G.counted = _G.counted + 1 return staged(...) end
+  ]])
+  open(top)
+  return top
+end
+
+local function shown() return child.lua_get('review().row.path') end
+
+T['in a staged review, a file gone back to is not written again'] = function()
+  two_staged()
+  local ticks = [[{ vim.api.nvim_buf_get_changedtick(review().old_buf), vim.api.nvim_buf_get_changedtick(review().new_buf) }]]
+  eq(shown(), 'a.lua')
+  local before = child.lua_get(ticks)
+  child.type_keys(',]')
+  eq(shown(), 'b.lua')
+  child.type_keys(',[')
+  eq({ shown(), child.lua_get(ticks) }, { 'a.lua', before })
+end
+
+T['in a staged review, a file gone back to is not asked of git again'] = function()
+  two_staged()
+  child.type_keys(',]')
+  eq({ shown(), child.lua_get('_G.counted') }, { 'b.lua', 2 })
+  child.type_keys(',[')
+  eq({ shown(), child.lua_get('_G.counted') }, { 'a.lua', 2 })
+end
+
+T['guard: in a staged review, a file staged again since it was shown shows the new staged copy'] = function()
+  local top = two_staged()
+  child.type_keys(',]')
+  H.write(top .. '/a.lua', MOVED)
+  H.git(top, 'add', 'a.lua')
+  child.type_keys(',[')
+  eq({ shown(), new_side() }, { 'a.lua', vim.split(MOVED, '\n', { trimempty = true }) })
+end
+
+T['guard: in a staged review, a refresh asks git for the staged copy again'] = function()
+  two_staged()
+  local before = child.lua_get('_G.counted')
+  child.cmd('AgentReview refresh')
+  eq({ shown(), child.lua_get('_G.counted') > before }, { 'a.lua', true })
+end
+
+T['guard: in a staged review, a side the user emptied with :edit has its text again once gone back to'] = function()
+  two_staged()
+  child.lua('vim.api.nvim_win_call(wins().new, function() vim.cmd("setlocal buftype= | silent! edit!") end)')
+  child.type_keys(',]')
+  child.type_keys(',[')
+  eq({ shown(), new_side() }, { 'a.lua', vim.split(FILE .. '-- end\n', '\n', { trimempty = true }) })
+end
+
+-- The limits of Neovim's bracket matcher in the old and the new side.
+local LIMITS = [[{ vim.b[review().old_buf].matchparen_timeout or 'none', vim.b[review().new_buf].matchparen_timeout or 'none' }]]
+
+T['Neovim\'s bracket matcher is limited in both sides of a staged review'] = function()
+  two_staged()
+  eq(child.lua_get(LIMITS), { 30, 30 })
+end
+
+T['a lower limit of the user\'s for the bracket matcher is kept'] = function()
+  child.g.matchparen_timeout = 10
+  two_staged()
+  eq(child.lua_get(LIMITS), { 10, 10 })
+end
+
+T['the bracket matcher is limited in the user\'s own file while the review shows it, and no longer'] = MiniTest.new_set({
+  parametrize = { { 'none' }, { 100 }, { 5 } },
+})
+T['the bracket matcher is limited in the user\'s own file while the review shows it, and no longer']['set before to'] = function(was)
+  local top = setup()
+  H.write(top .. '/b.lua', 'b = 2\n')
+  child.fn.chdir(top)
+  child.cmd('edit a.lua')
+  child.lua('local was = ... _G.own = vim.api.nvim_get_current_buf() if was ~= "none" then vim.b.matchparen_timeout = was end', { was })
+  local own = 'vim.b[_G.own].matchparen_timeout or "none"'
+  local held = was == 5 and 5 or 30
+  open(top)
+  eq({ shown(), child.lua_get(own) }, { 'a.lua', held })
+  child.type_keys(',]')
+  eq({ shown(), child.lua_get(own) }, { 'b.lua', was })
+  child.type_keys(',[')
+  eq({ shown(), child.lua_get(own) }, { 'a.lua', held })
+  child.cmd('tabclose')
+  wait_for('review() == nil')
+  child.lua('vim.wait(200)')
+  eq(child.lua_get(own), was)
+end
+
+T['guard: in a staged review, a file staged again while git reads it shows the new staged copy once gone back to'] = function()
+  local top = two_staged()
+  child.type_keys(',]')
+  H.write(top .. '/a.lua', FILE .. '-- end 2\n')
+  H.git(top, 'add', 'a.lua')
+  H.write(top .. '/a.lua', MOVED)
+  child.lua([[
+    local git = require('agent_review.git')
+    local staged, top = git.staged_lines, ...
+    git.staged_lines = function(...)
+      local lines, unended = staged(...)
+      git.staged_lines = staged
+      vim.system({ 'git', '-C', top, 'add', 'a.lua' }):wait()
+      return lines, unended
+    end
+  ]], { top })
+  child.type_keys(',[')
+  eq(new_side()[5], '-- end 2')
+  child.type_keys(',]')
+  child.type_keys(',[')
+  eq({ shown(), new_side() }, { 'a.lua', vim.split(MOVED, '\n', { trimempty = true }) })
+end
+
+T['guard: in a staged review, a file whose staged copy git could not give is asked for again'] = function()
+  two_staged()
+  child.lua([[
+    local git = require('agent_review.git')
+    local staged = git.staged_lines
+    git.staged_lines = function() git.staged_lines = staged return nil, 'git said no' end
+  ]])
+  child.type_keys(',]')
+  eq({ shown(), notes() }, { 'a.lua', { 'agent-review: git said no' } })
+  child.type_keys(',]')
+  eq({ shown(), notes() }, { 'b.lua', {} })
+end
+
+T['guard: the user\'s own file closed since the review showed it: the next file is shown, with no error'] = function()
+  local top = setup()
+  H.write(top .. '/b.lua', 'b = 2\n')
+  open(top)
+  child.lua([[
+    _G.own = review().new_buf
+    vim.api.nvim_win_set_buf(review().new_win, vim.api.nvim_create_buf(true, false))
+    vim.api.nvim_buf_delete(_G.own, { force = true })
+    vim.api.nvim_set_current_win(review().panel_win)
+  ]])
+  child.type_keys('<Tab>')
+  eq({ child.lua_get('vim.api.nvim_buf_is_valid(_G.own)'), shown(), notes() }, { false, 'b.lua', {} })
+end
+
+T['guard: in a working-tree review, a file deleted on disk since it was shown is shown so once gone back to'] = function()
+  local top = setup()
+  H.write(top .. '/b.lua', 'b = 2\n')
+  open(top)
+  child.type_keys(',]')
+  eq({ shown(), child.lua_get('review().hidden or "none"') }, { 'b.lua', 'none' })
+  child.type_keys(',[')
+  vim.uv.fs_unlink(top .. '/b.lua')
+  child.type_keys(',]')
+  eq({ shown(), child.lua_get('review().hidden or "none"') }, { 'b.lua', 'new' })
+end
+
+T['guard: in a staged review, a file staged again after its deletion shows its text, also when gone to before the look'] = function()
+  local top = H.repo()
+  H.write(top .. '/a.lua', FILE)
+  H.write(top .. '/b.lua', FILE)
+  H.commit_all(top)
+  H.write(top .. '/a.lua', FILE .. '-- end\n')
+  H.write(top .. '/b.lua', FILE .. '-- end\n')
+  H.git(top, 'add', 'a.lua')
+  H.git(top, 'rm', '-q', '--cached', 'b.lua')
+  local git = require('agent_review.git')
+  assert(require('agent_review.session').create(top, {
+    mode = 'staged', base_commit = git.base_commit(top, 'staged'), files = {},
+  }))
+  open(top)
+  -- No look runs until the file is shown.
+  child.lua('review().looking = true')
+  H.git(top, 'add', 'b.lua')
+  child.type_keys(',]')
+  eq({ shown(), child.lua_get('review().hidden or "none"') }, { 'b.lua', 'new' })
+  child.lua('review().looking = false')
+  wait_for('review().row.status == "modified"')
+  eq(child.lua_get('review().hidden or "none"'), 'none')
+  eq(new_side(), vim.split(FILE .. '-- end\n', '\n', { trimempty = true }))
+end
+
+T['guard: in a staged review, no side can be typed in: not one of one empty line, nor one made modifiable, once gone back to'] = function()
+  local top = H.repo()
+  H.write(top .. '/a.lua', 'x\n')
+  H.write(top .. '/b.lua', '\n')
+  H.commit_all(top)
+  H.write(top .. '/a.lua', '\n')
+  H.write(top .. '/b.lua', 'x\n')
+  H.git(top, 'add', 'a.lua', 'b.lua')
+  local git = require('agent_review.git')
+  assert(require('agent_review.session').create(top, {
+    mode = 'staged', base_commit = git.base_commit(top, 'staged'), files = {},
+  }))
+  open(top)
+  local open_to = '{ vim.bo[review().old_buf].modifiable, vim.bo[review().new_buf].modifiable }'
+  eq({ shown(), child.lua_get(open_to) }, { 'a.lua', { false, false } })
+  child.lua('vim.bo[review().old_buf].modifiable = true vim.bo[review().new_buf].modifiable = true')
+  child.type_keys(',]')
+  eq({ shown(), child.lua_get(open_to) }, { 'b.lua', { false, false } })
+  child.type_keys(',[')
+  eq({ shown(), child.lua_get(open_to) }, { 'a.lua', { false, false } })
+end
+
+T['the bracket matcher is limited in the user\'s own file from its first search, as when the old side closes under the cursor'] = function()
+  local top = setup()
+  H.write(top .. '/d.lua', '(\n')
+  open(top)
+  -- The matcher runs at WinEnter too, before the file is all shown.
+  child.lua([[
+    _G.limits = {}
+    vim.api.nvim_create_autocmd('WinEnter', { callback = function()
+      if vim.fn.expand('%:t') == 'd.lua' then table.insert(_G.limits, vim.b.matchparen_timeout or 'none') end
+    end })
+    vim.api.nvim_set_current_win(review().old_win)
+  ]])
+  child.type_keys(',]')
+  eq({ shown(), child.lua_get('review().hidden') }, { 'd.lua', 'old' })
+  eq({ child.lua_get('#_G.limits > 0'), child.lua('return vim.tbl_filter(function(l) return l ~= 30 end, _G.limits)') }, { true, {} })
+end
+
+T['the bracket matcher stays limited in the file shown when Neovim refuses the next one, which gets no limit'] = function()
+  local top = setup()
+  H.write(top .. '/b.lua', 'b = 2\n')
+  open(top)
+  child.o.hidden = false
+  child.lua('vim.api.nvim_set_current_win(review().new_win) vim.api.nvim_buf_set_lines(0, 0, 1, false, { "typed" })')
+  child.type_keys(',]')
+  eq({ shown(), #notes() }, { 'a.lua', 1 })
+  eq({ child.lua_get('vim.b[review().new_buf].matchparen_timeout'), child.lua_get('vim.b[vim.fn.bufnr("b.lua")].matchparen_timeout or "none"') },
+    { 30, 'none' })
+end
+
+T['guard: in a staged review whose new side is gone, a next file that Neovim refuses gives its reason alone'] = function()
+  local top = two_staged()
+  H.write(top .. '/other.txt', 'x\n')
+  child.o.hidden = false
+  child.lua([[
+    local side, path = review().new_buf, ...
+    vim.api.nvim_set_current_win(review().new_win)
+    vim.cmd('edit ' .. path)
+    pcall(vim.api.nvim_buf_delete, side, { force = true })
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'typed' })
+    vim.api.nvim_set_current_win(review().panel_win)
+  ]], { top .. '/other.txt' })
+  child.type_keys('<Tab>')
+  eq({ shown(), notes() }, { 'a.lua', { 'agent-review: other.txt has unsaved text; save it first' } })
+end
+
+T['the bracket matcher is limited when nothing says how long it may search, as when its plugin is off'] = function()
+  child.lua('vim.g.matchparen_timeout = nil')
+  two_staged()
+  eq({ shown(), child.lua_get(LIMITS) }, { 'a.lua', { 30, 30 } })
+end
+
+T['guard: a limit for the bracket matcher the user sets while the review shows the file stays'] = function()
+  local top = setup()
+  H.write(top .. '/b.lua', 'b = 2\n')
+  open(top)
+  child.lua('_G.own = review().new_buf vim.b[_G.own].matchparen_timeout = 200')
+  child.type_keys(',]')
+  eq({ shown(), child.lua_get('vim.b[_G.own].matchparen_timeout') }, { 'b.lua', 200 })
+end
+
 return T

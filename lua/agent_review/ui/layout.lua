@@ -84,6 +84,10 @@ local ICONS = vim.api.nvim_create_namespace('agent_review_panel_icons')
 --   looks, looking     how many looks ran, and whether one is at work
 --   index, index_at    in a staged review, the path of git's index, and its
 --                      signature when last looked at
+--   news               in a staged review, by path, the staged copy as M.show
+--                      last read it (`side`), and the index's signature then (`at`)
+--   limited            the new side whose bracket matcher is limited: its buffer,
+--                      the limit, and what it `was`
 local reviews = {}
 
 -- 'scrollopt' as it was before the first review opened: diff mode changes
@@ -593,6 +597,37 @@ local function set_lines(buf, lines)
   vim.bo[buf].modifiable = false
 end
 
+-- The longest that Neovim's bracket matcher (matchparen) may search in a side of
+-- a review, in milliseconds. Its own limit is 300, and it runs several times as a
+-- file is shown: it searches the lines on screen, and the closed folds of a diff
+-- count as such, so that can be the whole file.
+local MATCHER_MS = 30
+
+-- That limit, or `own`, the limit set already, when it is lower.
+local function matcher_limit(own)
+  return math.min(tonumber(own) or tonumber(vim.g.matchparen_timeout) or 300, MATCHER_MS)
+end
+
+-- Gives the new side the limit back that it had before the review showed it.
+local function free_matcher(review)
+  local held = review.limited
+  review.limited = nil
+  -- Not when something else set it since.
+  if held and vim.api.nvim_buf_is_valid(held.buf) and vim.b[held.buf].matchparen_timeout == held.limit then
+    vim.b[held.buf].matchparen_timeout = held.was
+  end
+end
+
+-- Limits the bracket matcher in `buf`, the new side, which may be the user's own
+-- file, while the review shows it.
+local function limit_matcher(review, buf)
+  free_matcher(review)
+  if not vim.api.nvim_buf_is_valid(buf) then return end
+  local was = vim.b[buf].matchparen_timeout
+  review.limited = { buf = buf, was = was, limit = matcher_limit(was) }
+  vim.b[buf].matchparen_timeout = review.limited.limit
+end
+
 -- The buffer of `side`, which is no file, for the file at `path`: `place` is
 -- 'old', 'staged' or 'new'.
 local function text_buf(review, place, path, side)
@@ -605,7 +640,13 @@ local function text_buf(review, place, path, side)
   end
   -- :bdelete makes it a file, and :edit empties it.
   vim.bo[buf].buftype = 'nofile'
-  set_lines(buf, side.lines or {})
+  vim.b[buf].matchparen_timeout = matcher_limit()
+  -- The same text is not written again: Neovim would parse and compare it anew,
+  -- and match brackets once more.
+  local text = side.lines or {}
+  if not vim.deep_equal(vim.api.nvim_buf_get_lines(buf, 0, -1, false), text) then set_lines(buf, text) end
+  -- Also when nothing was written: a new buffer holds one empty line already.
+  vim.bo[buf].modifiable = false
   -- From the path and the lines alone; no modeline is read.
   local filetype, on_detect = vim.filetype.match({ buf = buf, filename = path })
   if filetype and vim.bo[buf].filetype ~= filetype then
@@ -1872,6 +1913,21 @@ local function hold_reloads(review)
   })
 end
 
+-- The new side of `row`. In a staged review it is the staged copy, which git is
+-- asked for only when the index changed since it was last read: one call takes
+-- 20 to 40 ms on a Windows drive under WSL.
+local function new_side(review, row)
+  -- Taken before git reads: a change in between is then read again.
+  local at = review.index and watch.signature(review.index)
+  local kept = review.news[row.path]
+  if kept and vim.deep_equal(kept.at, at) then return kept.side end
+  local side, err = sides.new(review.top, review.session, row)
+  -- Not a deleted side, which `row` alone says: the list of files is asked for
+  -- at the next look, after the index changed.
+  if side and side.kind == 'text' and at then review.news[row.path] = { side = side, at = at } end
+  return side, err
+end
+
 -- Shows `row`. The first time it shows a file, the cursor goes to its first
 -- change; after that, it is where Neovim left it. Returns true, or nil and
 -- the reason; the file that was open then stays.
@@ -1887,7 +1943,7 @@ function M.show(review, row)
     if not old then return nil, err end
     review.olds[key] = old
   end
-  new, err = sides.new(review.top, review.session, row)
+  new, err = new_side(review, row)
   if not new then return nil, err end
 
   local old_buf, new_buf
@@ -1908,10 +1964,13 @@ function M.show(review, row)
   elseif new.kind == 'empty' and old.kind ~= 'empty' then
     alone, old_label = 'new', old.label .. ' · ' .. new.why
   end
+  -- Before it is in its window: the matcher runs as the cursor comes there.
+  limit_matcher(review, new_buf)
   local ok
   ok, err = put(review, old_buf, old_label, new_buf, new_label, alone)
   if not ok then
     -- The file shown before stays.
+    limit_matcher(review, review.new_buf)
     hold_reloads(review)
     return nil, err
   end
@@ -1950,6 +2009,8 @@ function M.refresh(review)
   local rows, err = git.changed_files(review.top, review.session.mode, review.session.base_commit)
   if not rows then return nil, err end
   review.rows = rows
+  -- Read again whatever the index's signature says.
+  review.news = {}
   local _, news = look(review)
   -- The panel says it otherwise.
   if news and review.panel_hidden then say('this review is ' .. news) end
@@ -2363,6 +2424,7 @@ local function forget(review)
   reviews[review.tab] = nil
   if finishing[review.dir] == review then finishing[review.dir] = nil end
   release(review)
+  free_matcher(review)
   review.timer:close()
   if review.poll then review.poll.stop() end
   vim.api.nvim_del_augroup_by_id(review.group)
@@ -3041,7 +3103,7 @@ function M.open(top, dir, force, quiet, wait, at)
   if not rows then return nil, err end
   local review = {
     top = top, dir = dir, id = vim.fs.basename(dir), session = data, rows = rows,
-    keys = {}, items = {}, closed = {}, bufs = {}, olds = {}, opened = {}, threads = {}, places = {}, texts = {}, marks = {}, empty = {},
+    keys = {}, items = {}, closed = {}, bufs = {}, olds = {}, news = {}, opened = {}, threads = {}, places = {}, texts = {}, marks = {}, empty = {},
     ns = marks.namespace(dir), reloads = {},
     -- Whether both sides wrap long lines: nil until the key or the setting
     -- says, so that nothing sets 'wrap' otherwise.
