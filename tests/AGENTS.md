@@ -168,7 +168,7 @@ way.
 - **`child.lua_get` gives `vim.NIL` for a nil, not nil:** a case that joins it
   to a string throws, and fails other than on an assertion, which a
   failing-first case must not
-  ([rule.checkcanrun](../.reverse-ponytail/core/WORKFLOW.md#rule.checkcanrun)).
+  ([rule.checkcanrun](../.assent/core/WORKFLOW.md#rule.checkcanrun)).
   Such a case reads `child.lua('return x or ""')` (#37; 0.12.5, 2026-12-17).
 - **A probe run with `nvim -l` that sets `'columns'` and redraws several
   windows ends 0.11.2 and later with a core dump, whatever it tests.** It

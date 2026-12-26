@@ -4,3 +4,4 @@ work/trees/
 deps/
 doc/tags
 .reverse-ponytail/settings.local.json
+.assent/settings.local.json
