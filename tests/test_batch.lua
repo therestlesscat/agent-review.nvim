@@ -67,7 +67,8 @@ Mode: working tree. Old side: commit BASE.
 
 - Handle every comment below. A **change** asks you to change the code:
   make the change, or refuse it and say why. A **question** asks for an
-  answer only: do not change code for it.
+  answer: change no code for it. Where the words of a comment clearly ask
+  for the other, go by the words; where they leave it open, go by the type.
 - If you have not handled this batch in this conversation, an interrupted
   run may have done part of it: check the code first.
 - Every comment needs a reply, a refused one included. The batch comes back
@@ -105,8 +106,9 @@ What you did, or the answer.
 AGENT_REVIEW_MARK
 ```
 
-Verdicts: `fixed`, `refused` or `anchor-lost` for a change; `answered`,
-`refused` or `anchor-lost` for a question.
+Verdicts: `fixed` when code was changed for the comment, `answered` when you
+handled it as a question, `refused` when you did not do what it asks, and
+`anchor-lost`.
 
 When a reply or a wait prints `FINISHED`, the reviewer finished the review
 while you worked. With a `FILE` line, read that file before you go on: it

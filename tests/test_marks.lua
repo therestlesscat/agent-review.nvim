@@ -361,10 +361,15 @@ T['each state has its colour and note; two threads on one line show both notes']
   comment(dir, 5, 5)
   comment(dir, 6, 6)
   comment(dir, 1, 1)
+  comment(dir, 2, 2, { kind = 'question' })
+  comment(dir, 3, 3)
   replied(dir, 'C3', 'fixed')
   replied(dir, 'C4', 'answered')
   replied(dir, 'C5', 'refused')
   replied(dir, 'C6', 'anchor-lost')
+  -- The verdict need not be the one its kind asks for.
+  replied(dir, 'C8', 'fixed')
+  replied(dir, 'C9', 'answered')
   open(top)
   local got = marks_in('new')
   table.sort(got, function(a, b) return a[5] < b[5] end)
@@ -376,6 +381,8 @@ T['each state has its colour and note; two threads on one line show both notes']
     { 5, 5, '▍ ', 'AgentReviewRefused', 'C5 change · refused' },
     { 6, 6, '▍ ', 'AgentReviewRefused', 'C6 change · anchor-lost' },
     { 1, 1, '▍ ', 'AgentReviewWaiting', 'C7 change · waiting' },
+    { 2, 2, '▍ ', 'AgentReviewDone', 'C8 question · fixed' },
+    { 3, 3, '▍ ', 'AgentReviewDone', 'C9 change · answered' },
   })
   local line = screen('new', 1)
   eq({ line:find('C1 change · draft', 1, true) ~= nil, line:find('C7 change · waiting', 1, true) ~= nil }, { true, true })

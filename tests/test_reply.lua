@@ -71,30 +71,27 @@ end
 
 -- check on a change, C3, that was fixed; `args` adds to and replaces what the
 -- agent gives.
-local function check(top, args, mode, kind)
+local function check(top, args, mode, kind, to)
   local given = { verdict = kind == 'question' and 'answered' or 'fixed', text = 'Done.', files = {} }
-  return R().check(top, mode or 'worktree', { id = 'C3', kind = kind or 'change' },
+  return R().check(top, mode or 'worktree', { id = 'C3', kind = kind or 'change', in_reply_to = to },
     vim.tbl_extend('force', given, args))
 end
 
 T['check'] = MiniTest.new_set()
 
-T['check']['each verdict with each kind'] = function()
-  for kind, verdicts in pairs({
-    change = {
-      fixed = true, answered = false, refused = true, ['anchor-lost'] = true, done = false, Fixed = false, names = false,
-    },
-    question = { fixed = false, answered = true, refused = true, ['anchor-lost'] = true, done = false, [''] = false },
-  }) do
-    for verdict, accepted in pairs(verdicts) do
-      local reply, err = check('/', { verdict = verdict }, nil, kind)
+T['check']['each verdict with each kind'] = MiniTest.new_set({ parametrize = { { 'first' }, { 'follow-up' } } })
+T['check']['each verdict with each kind']['of a comment'] = function(which)
+  for _, kind in ipairs({ 'change', 'question' }) do
+    for verdict, accepted in pairs({
+      fixed = true, answered = true, refused = true, ['anchor-lost'] = true, done = false, Fixed = false, [''] = false,
+    }) do
+      local reply, err = check('/', { verdict = verdict }, nil, kind, which == 'follow-up' and 'C1' or nil)
       if accepted then
         eq({ kind, verdict, err, reply }, { kind, verdict, nil,
           { comment = 'C3', verdict = verdict, body = 'Done.', files = {} } })
       else
-        eq({ kind, verdict, reply, err }, { kind, verdict, nil, kind == 'change'
-          and 'C3 is a change: its verdict is fixed, refused or anchor-lost'
-          or 'C3 is a question: its verdict is answered, refused or anchor-lost' })
+        eq({ kind, verdict, reply, err },
+          { kind, verdict, nil, 'C3 takes the verdict fixed, answered, refused or anchor-lost' })
       end
     end
   end
@@ -499,7 +496,7 @@ T['the command']['a refused reply writes nothing, and an earlier one stays'] = f
     eq({ reply(top, args, text) }, { 1, '', 'agent-review: ' .. message .. '\n' })
   end
   local function all()
-    refused({ '--verdict', 'answered' }, nil, 'C1 is a change: its verdict is fixed, refused or anchor-lost')
+    refused({ '--verdict', 'done' }, nil, 'C1 takes the verdict fixed, answered, refused or anchor-lost')
     refused({ '--verdict', 'fixed' }, ' \n', 'the reply has no text; it comes on standard input')
     refused({ '--verdict', 'fixed', '--file', 'a.txt', '--file', '../x' }, nil,
       '--file ../x is outside the repository; name it in the text instead')
@@ -511,6 +508,17 @@ T['the command']['a refused reply writes nothing, and an earlier one stays'] = f
   local before = H.read(dir .. '/replies/C1.json')
   all()
   eq({ H.read(dir .. '/replies/C1.json'), replies(dir) }, { before, { 'C1.json' } })
+end
+
+T['the command']['a question that starts a thread takes fixed, and a change takes answered'] = function()
+  local top, dir, id = reviewed()
+  eq({ reply(top, { 'C2', '--session', id, '--verdict', 'fixed', '--file', 'a.txt' }) }, { 0, 'REPLIED C2 fixed\n', '' })
+  eq({ reply(top, { 'C1', '--session', id, '--verdict', 'answered' }) }, { 0, 'REPLIED C1 answered\n', '' })
+  local function stored(name)
+    local data = vim.json.decode(H.read(dir .. '/replies/' .. name .. '.json'))
+    return { data.verdict, data.files }
+  end
+  eq({ stored('C2'), stored('C1') }, { { 'fixed', { 'a.txt' } }, { 'answered', {} } })
 end
 
 T['the command']['a comment that was not sent is refused'] = function()

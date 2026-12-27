@@ -7,12 +7,9 @@ local M = {}
 
 local VERSION = 1
 
--- The verdicts a reply to each kind of comment can have, and how they are
--- named to the agent.
-local VERDICTS = {
-  change = { fixed = true, refused = true, ['anchor-lost'] = true, names = 'fixed, refused or anchor-lost' },
-  question = { answered = true, refused = true, ['anchor-lost'] = true, names = 'answered, refused or anchor-lost' },
-}
+-- The verdicts a reply can have, whatever the kind of its comment: the agent
+-- goes by what the comment's words ask for.
+local VERDICTS = { fixed = true, answered = true, refused = true, ['anchor-lost'] = true }
 
 -- The reply to the comment `id` of the session in `dir`. Returns nil when
 -- there is none, and nil and the reason when it cannot be read.
@@ -104,9 +101,8 @@ end
 -- `mode` is the session's, and needed for `at` only. Returns nil and the
 -- reason, which the agent reads, when it is refused.
 function M.check(top, mode, comment, given)
-  local verdicts = VERDICTS[comment.kind]
-  if verdicts[given.verdict] ~= true then
-    return nil, ('%s is a %s: its verdict is %s'):format(comment.id, comment.kind, verdicts.names)
+  if not VERDICTS[given.verdict] then
+    return nil, comment.id .. ' takes the verdict fixed, answered, refused or anchor-lost'
   end
   -- Without the white space at its end: a heredoc adds a newline.
   local body = given.text:match('^(.*%S)')

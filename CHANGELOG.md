@@ -2,6 +2,14 @@
 
 Every version of agent-review, newest first. A release is tagged on `main`, the default branch (`v0.1.42`). Between releases, `rc` holds development builds: each change to the Neovim plugin, the `agent-review` tool or the skill raises the last number of the version there (`0.1.43`, `0.1.44`, ...), so that the copies in Neovim, Claude Code, Codex and OpenCode, each updated on its own, can be told apart, and a release takes the version `rc` has then. The last number counts builds: before 0.1.42, development builds were 0.1.0-dev.1 to 0.1.0-dev.41. A change that only touches tests or documentation keeps its version and is not listed here.
 
+## 0.13 - Comments handled by their words
+
+*27 December 2026*
+
+The agent goes by the words of a comment, also when they do not fit the type it was sent as.
+
+- **0.13.68** - A question whose words ask for a change, such as a follow-up "Make it 100, please", is handled as a change: the agent changes the code and replies `fixed`. A change request whose words only ask something is answered, with `answered`. Where the words leave it open, as "Shouldn't this be 100?" does, the type decides. Before, the agent was told not to change code for a question, and `reply` refused `fixed` for a question and `answered` for a change request. Both plugins need the update: the one in Neovim tells the agent this, and in an older copy of the agent's, `reply` still refuses those two (#64).
+
 ## 0.12 - Going from file to file
 
 *25 December 2026*

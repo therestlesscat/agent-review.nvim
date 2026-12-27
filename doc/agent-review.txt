@@ -711,8 +711,8 @@ agent-review reply <comment id> --session <id> --verdict <verdict>
                    [--file <path>]... [--at <path>:<line>[-<line>]]
                    [--repo <path>]                  *agent-review-tool-reply*
     Writes the agent's reply to a comment of a batch; the reply's text comes
-    on standard input. The verdicts: fixed, refused or anchor-lost for a
-    change request; answered, refused or anchor-lost for a question.
+    on standard input. The verdicts: fixed, answered, refused or
+    anchor-lost, for a change request and a question alike.
     `--file`, once for each file the agent changed, makes Neovim read it
     again. `--at` names the lines in the repository the reply is about.
     Prints REPLIED <comment id> <verdict>, and, when the reviewer has finished
