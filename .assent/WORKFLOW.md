@@ -1,6 +1,6 @@
 # Local workflow
 
-Core: 0.28.3.167, the copy in `core/WORKFLOW.md` beside this file, with its changelog `core/CHANGES.md`.
+Core: 0.28.7.177, the copy in `core/WORKFLOW.md` beside this file, with its changelog `core/CHANGES.md`.
 
 This file holds this project's own rules and the values of the core's settings and adapters. The copy of the core is replaced whole with each new core version and never edited: a change to the loop is made here ([rule.loopchange](core/WORKFLOW.md#rule.loopchange)). A rule of this project's own opens with its key, `localrule.<number>.<name>`, as [rule.keys](core/WORKFLOW.md#rule.keys) says, under the step it belongs to; where it learned from a case, `WORKFLOW-BACKGROUND.md` beside this file keeps the case, in the section the rule's "Background" names. That file is not loaded at a session's start. It also keeps this project's past numbers: the sizes of its commits (step 2), read before a plan gives a size, and the time and tokens of its reviews (step A), read before a review's cost is projected ([rule.agentcost](core/WORKFLOW.md#rule.agentcost)).
 
@@ -74,7 +74,7 @@ The values a tool reads are in `settings.json` beside this file, and this machin
 
 ## 9. After the last commit
 
-- <a id="localrule.46.suggestcore"></a>**localrule.46.suggestcore:** Whatever the work shows that assent's core could take in is suggested to the owner, always and unasked, in any step: a rule to add, to change, to correct or to retire, a setting, an adapter. [rule.proposecore](core/WORKFLOW.md#rule.proposecore) alone waits for the learnings proposal or the owner's ask, and [rule.askfirst](core/WORKFLOW.md#rule.askfirst) for an invitation: this rule is that invitation. The suggestion comes in the reply that reports the work it came from. It names the core rule it touches, if there is one, the case, and what the core would say, and is checked first against [rule.corefit](core/WORKFLOW.md#rule.corefit) and assent's open and closed issues. Drafting and posting it stay as [rule.proposecore](core/WORKFLOW.md#rule.proposecore) says, on the owner's yes. This rule is this project's own, and is not proposed for the core.
+- <a id="localrule.46.suggestcore"></a>**localrule.46.suggestcore:** Whatever the work shows that assent's core could take in is suggested to the owner, always and unasked, in any step: a rule to add, to change, to correct or to retire, a setting, an adapter. [rule.proposecore](core/WORKFLOW.md#rule.proposecore) and [rule.learnings](core/WORKFLOW.md#rule.learnings) have the agent wait for the owner's ask, and not offer it: here this rule wins over both. It is also the invitation [rule.askfirst](core/WORKFLOW.md#rule.askfirst) waits for. The suggestion comes in the reply that reports the work it came from. It names the core rule it touches, if there is one, the case, and what the core would say, and is checked first against [rule.corefit](core/WORKFLOW.md#rule.corefit) and assent's open and closed issues. Drafting and posting it stay as [rule.proposecore](core/WORKFLOW.md#rule.proposecore) says, on the owner's yes. This rule is this project's own, and is not proposed for the core.
 
 ## A. Agents in the loop
 

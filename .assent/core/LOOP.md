@@ -1,4 +1,4 @@
-<!-- assent core 0.28.3.167 -->
+<!-- assent core 0.28.7.177 -->
 # The loop: from an issue to a commit
 Every change goes through these steps, in this order. This file is what a session always holds: the steps, and the rules that hold at any moment. Each step's own rules are in `WORKFLOW.md`, beside this file, which no session loads. A number in a rule is a default: the local workflow may set another. The plan doc is a Claude Doc in Claude Code and a ChatGPT Page in Codex, which does what a rule says of a tab, a revision or an export by its own means.
 
@@ -25,7 +25,7 @@ A rule is named by its key, such as `rule.explicityes`; a search of `WORKFLOW.md
 The project's own rules, and the values of the settings and adapters, are in `.assent/WORKFLOW.md`.
 ## At any moment
 Each of these is a rule of `WORKFLOW.md` in short; where the two differ, that file holds.
-- **rule.askfirst:** No code change unless asked. Say what you are about to change, and ask, before changing it. Suggest improvements only when invited.
+- **rule.askfirst:** No code change unless asked. Say what you are about to change, and ask, before changing it. A change to words already there, such as a rule or a README line, is shown as a diff first. Suggest improvements only when invited.
 - **rule.visiblechange:** Nothing is changed where the owner's diff does not show it - in `.git`, a git-ignored file, a machine-wide setting, outside the project - unless they ask for it, or say yes to it named on its own. What git's commands and the project's own build and tests write, and the agent's own notes and work files, are not meant.
 - **rule.approvedplan:** No change without an approved plan. An ask to start on an issue asks for a plan, not code.
 - **rule.explicityes:** A proposal needs an explicit yes. Moving on to something else is not one.
@@ -46,7 +46,7 @@ Each of these is a rule of `WORKFLOW.md` in short; where the two differ, that fi
 - **rule.agentcost:** Two or more agents for one step are asked first, each with its job and its token cost.
 - **rule.nostash:** Files are never set aside or dropped with `stash`, `checkout -- <path>` or `reset --hard`: they are copied to the work folder.
 - **rule.away:** With the owner away, work goes on only on what they named for it, and stops at the first prepared commit; posting, filing and pushing wait.
-- **rule.shortpath:** A change of a few lines, sure to break nothing, may skip the plan doc and its review, on the owner's yes. All else stays.
+- **rule.shortpath:** A change of a few lines, sure to break nothing, may skip the plan doc, its review and the build review, each only on the owner's yes. A commit without its build review says so in its message. All else stays.
 - **rule.loopchange:** A change to the loop goes into the local workflow, never into memory.
 - **rule.issuefirst:** In a public repository, an open security weakness stays private, its issue and plan too, until its fix is released; a push that would publish the fix before then is named as such.
 - **rule.livecheck:** Before running a program that can install, register or remove something on the machine outside the project, read what it can write, ask the owner, and compare what could change before and after.

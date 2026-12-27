@@ -2,6 +2,30 @@
 
 From 0.2.0 on, a version's section has one line for each rule, setting or adapter it touches: `Added`, `Changed`, `Retired` or `Background` first, then the key as the line's first link, then what changed and the issue it came from, as `assent#N`. A session's start reads the `Added`, `Changed` and `Retired` lines newer than a project's local workflow, and lists the local rules that name their keys ([rule.coreupdate](WORKFLOW.md#rule.coreupdate)). `Background` is for a change to a rule's background, to its closing pointer, or to text no rule holds, such as this opening: it lists nothing. A change to a rule's own words, even one that asks nothing new, is a `Changed` line with the rule as its first key, so that the update check lists the local rules that name it. A `Background` line may name every rule of one step, when a change touches them all alike, as a move of a step's backgrounds does.
 
+## 0.28.7.177
+
+Three gaps in the version before, each in where a rule is read.
+
+- Changed [rule.askfirst](WORKFLOW.md#rule.askfirst): `LOOP.md` too says that a change to words already there is shown as a diff first, as such a change comes up in every step.
+- Changed [rule.shortpath](WORKFLOW.md#rule.shortpath): `LOOP.md` says that a commit without its build review says so in its message; the ask gives how long reviews took where any has run.
+- Changed [rule.waiveddoc](WORKFLOW.md#rule.waiveddoc): the short path also waives the build review where the owner leaves it out.
+
+## 0.28.5.171
+
+Two lessons of small changes: what a review costs is the owner's to weigh, and a rewording is shown as a diff.
+
+- Changed [rule.shortpath](WORKFLOW.md#rule.shortpath): the ask for the short path also offers to leave out the build review, with what it would read and how long it takes, and `LOOP.md` says so in short; its case is added to step 1, Take the issue. From assent#31.
+- Changed [rule.waivereview](WORKFLOW.md#rule.waivereview): a commit left without a build review on the short path says so in its message, and the next build review reads it. From assent#31.
+- Changed [rule.askfirst](WORKFLOW.md#rule.askfirst): a change to words already there is shown as a diff before it is made; its case is added to step 2, Write the plan.
+
+## 0.28.4.169
+
+A lesson stays in the project unless its owner asks for it to be proposed for the core.
+
+- Changed [rule.proposecore](WORKFLOW.md#rule.proposecore): a lesson is proposed for the core only when the owner asks, and the agent does not offer it; a local rule already there gets the closing line that names the issue.
+- Changed [rule.learnings](WORKFLOW.md#rule.learnings): a learnings round no longer drafts an issue for the core unasked.
+- Changed [rule.ownfinding](WORKFLOW.md#rule.ownfinding): a lesson of the loop is not named to the owner as another repository's finding; it goes into the local workflow.
+
 ## 0.28.3.167
 
 A correction to the version before: a trial that could pass with the fault there.
