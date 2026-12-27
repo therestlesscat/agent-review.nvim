@@ -73,6 +73,8 @@ The values a tool reads are in `settings.json` beside this file, and this machin
 
 ## 9. After the last commit
 
+- <a id="localrule.46.suggestcore"></a>**localrule.46.suggestcore:** Whatever the work shows that assent's core could take in is suggested to the owner, always and unasked, in any step: a rule to add, to change, to correct or to retire, a setting, an adapter. [rule.proposecore](core/WORKFLOW.md#rule.proposecore) alone waits for the learnings proposal or the owner's ask, and [rule.askfirst](core/WORKFLOW.md#rule.askfirst) for an invitation: this rule is that invitation. The suggestion comes in the reply that reports the work it came from. It names the core rule it touches, if there is one, the case, and what the core would say, and is checked first against [rule.corefit](core/WORKFLOW.md#rule.corefit) and assent's open and closed issues. Drafting and posting it stay as [rule.proposecore](core/WORKFLOW.md#rule.proposecore) says, on the owner's yes. This rule is this project's own, and is not proposed for the core.
+
 ## A. Agents in the loop
 
 - <a id="localrule.30.tmux"></a>**localrule.30.tmux:** A reviewer's brief ([rule.timelimit](core/WORKFLOW.md#rule.timelimit)) says that a tmux server it starts is started with `tmux -L <name> -f /dev/null` and stopped with `tmux -L <name> kill-server`. Background: [step A](core/WORKFLOW-BACKGROUND.md#background.agents).
