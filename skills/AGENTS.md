@@ -37,6 +37,17 @@ skill and the tool, learned the hard way. They hold for `opencode/` and
   `<time>` folder at each `opencode plugin update`, the old ones kept; only
   the paths in `package.json`'s `files` are copied, with `package.json` and
   `README.md` (#48, OpenCode 2.5.0).
+- **What an agent does with the batch file's text is tried without a review
+  in Neovim.** A script starts a review in a throwaway repository, adds and
+  sends the comments in a headless Neovim (`store.add`, `send.send`), and
+  gives `claude -p` the path of the batch file, to handle it and then stop
+  with no wait. It ran #64's old text and its new one three times each, at 23
+  to 27 seconds and $0.20 to $0.24 a run (Opus 5.6), with the same outcome in
+  each three. Under the old text a change request that only asked something
+  could not be `answered`: the agent added a code comment nobody asked for,
+  and replied `fixed`. The suite cannot show that: it compares the text with
+  its expected copy (`work/trees/live-i64.py`; Claude Code 2.1.358,
+  2026-12-27).
 - **Claude Code's rule `Bash(agent-review:*)` does not cover a command that
   holds a shell variable or `$(...)` outside the text of a here-document, nor
   one joined with a program that needs a rule of its own.** Refused under
