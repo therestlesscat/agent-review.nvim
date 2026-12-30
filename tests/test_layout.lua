@@ -402,6 +402,29 @@ T['a step into a closed folder opens it, and the panel\'s cursor goes to the fil
   eq({ look('new').name, panel()[7], panel_line() }, { top .. '/b/z.lua', '▾ b/', '  M z.lua' })
 end
 
+T['going round to a file in a closed folder opens it, and the panel\'s cursor goes to the file'] = function()
+  child.g.maplocalleader = ','
+  local top = opened(TREE, TREE_AFTER)
+  child.type_keys('2,]')
+  press('▾ a/', '<CR>')
+  child.lua('vim.api.nvim_set_current_win(wins().new)')
+  eq({ look('new').name, panel()[4] }, { top .. '/b/z.lua', '▸ a/' })
+  child.type_keys(',]')
+  eq({ look('new').name, panel()[4], panel_line() }, { top .. '/a/x.lua', '▾ a/', '  M x.lua' })
+end
+
+T['guard: a count that leads back to the open file leaves the cursor and an opened fold'] = function()
+  child.g.maplocalleader = ','
+  local rest = ('same\n'):rep(30)
+  local top = opened({ ['a.lua'] = 'a\n', ['b.lua'] = 'b\n' .. rest }, { ['a.lua'] = 'A\n', ['b.lua'] = 'B\n' .. rest })
+  child.type_keys(',]')
+  child.fn.cursor(20, 3)
+  eq({ look('new').name, child.fn.foldclosed(20) > 0 }, { top .. '/b.lua', true })
+  child.type_keys('zo')
+  child.type_keys('4,]')
+  eq({ look('new').name, child.fn.line('.'), child.fn.foldclosed(20) }, { top .. '/b.lua', 20, -1 })
+end
+
 T['the first file and next file follow the panel\'s order, folders first'] = function()
   child.g.maplocalleader = ','
   local top = opened({ ['a.lua'] = 'a\n', ['b/c.lua'] = 'c\n' }, { ['a.lua'] = 'A\n', ['b/c.lua'] = 'C\n' })

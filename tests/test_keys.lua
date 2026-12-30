@@ -146,18 +146,29 @@ T['a refresh from the panel that brings up another file maps nothing'] = functio
   eq(mapped('new'), DIFF)
 end
 
-T['next and previous file go past what is not shown, and say where the end is'] = function()
+T['next and previous file go past what is not shown, and round at either end, with no message'] = function()
+  H.write(top .. '/d.png', 'y\0')
   open()
   child.type_keys(',]')
   eq(name_in('new'), 'b.txt')
   child.type_keys(',]')
   eq({ name_in('new'), notes() }, { 'c.txt', {} })
   child.type_keys(',]')
-  eq({ name_in('new'), notes() }, { 'c.txt', { 'agent-review: this is the last file' } })
-  child.type_keys(',[', ',[')
   eq({ name_in('new'), notes() }, { 'a.txt', {} })
   child.type_keys(',[')
-  eq({ name_in('new'), notes() }, { 'a.txt', { 'agent-review: this is the first file' } })
+  eq({ name_in('new'), notes() }, { 'c.txt', {} })
+  child.type_keys(',[', ',[')
+  eq({ name_in('new'), notes() }, { 'a.txt', {} })
+end
+
+T['with one file, next and previous file say nothing, and the cursor stays'] = function()
+  for _, name in ipairs({ 'a', 'c' }) do H.write(top .. '/' .. name .. '.txt', 'old\n') end
+  H.write(top .. '/b.txt', 'new\ntwo\nthree\n')
+  open()
+  child.fn.cursor(3, 2)
+  child.type_keys(',]')
+  child.type_keys('4,[')
+  eq({ name_in('new'), notes(), child.fn.getpos('.') }, { 'b.txt', {}, { 0, 3, 2, 0 } })
 end
 
 T['next file stays on the side the cursor is in'] = function()
@@ -174,13 +185,17 @@ T['next file where there is none to show'] = function()
   eq(child.api.nvim_buf_get_lines(0, 0, -1, false), { '' })
   child.type_keys(',]')
   child.type_keys(',[')
-  eq(notes(), { 'agent-review: this is the last file', 'agent-review: this is the first file' })
+  eq({ notes(), child.v.errmsg }, { {}, '' })
   H.write(top .. '/c.txt', 'new\n')
   child.cmd('AgentReview refresh')
   eq(name_in('new'), 'c.txt')
 end
 
-T['next file when none was shown yet'] = function()
+T['next or previous file when none was shown yet'] = MiniTest.new_set({
+  parametrize = { { ',]', 'a.txt' }, { ',[', 'c.txt' } },
+})
+
+T['next or previous file when none was shown yet']['goes to the first, or to the last'] = function(key, name)
   child.lua([[
     local sides = require('agent_review.ui.sides')
     local new = sides.new
@@ -188,14 +203,16 @@ T['next file when none was shown yet'] = function()
   ]])
   open()
   eq(notes(), { 'agent-review: not now' })
-  child.type_keys(',]')
-  eq({ notes(), name_in('new'), child.v.errmsg }, { {}, 'a.txt', '' })
+  child.type_keys(key)
+  eq({ notes(), name_in('new'), child.v.errmsg }, { {}, name, '' })
 end
 
-T['an error of next file is told'] = function()
+T['an error of next file is told, also when it goes round'] = function()
   open()
   child.lua('require("agent_review.ui.layout").show = function() return nil, "no" end')
   child.type_keys(',]')
+  eq(notes(), { 'agent-review: no' })
+  child.type_keys(',[')
   eq(notes(), { 'agent-review: no' })
 end
 
@@ -567,31 +584,35 @@ T['<Tab> and <S-Tab> go to the next and previous file, in a side and in the pane
     { 'b.txt', true, 'M b.txt' })
   child.type_keys('<S-Tab>')
   eq(name_in('new'), 'a.txt')
+  -- Round, with the cursor in the panel on the file shown.
+  child.type_keys('<S-Tab>')
+  eq({ name_in('new'), child.lua('return vim.api.nvim_get_current_win() == wins().panel'), child.fn.getline('.') },
+    { 'c.txt', true, 'M c.txt' })
+  child.type_keys('<Tab>')
+  eq({ name_in('new'), child.fn.getline('.') }, { 'a.txt', 'M a.txt' })
 end
 
-T['a count moves that many files, past what is not shown, and stops at the end'] = function()
+T['a count moves that many files, past what is not shown, and goes on round past an end'] = function()
   open()
   -- b.png, between a.txt and b.txt, cannot be shown.
   child.type_keys('2,]')
   eq({ name_in('new'), notes() }, { 'c.txt', {} })
-  child.type_keys('5,[')
+  child.type_keys('2,[')
   eq({ name_in('new'), notes() }, { 'a.txt', {} })
-  child.type_keys('9<Tab>')
-  eq({ name_in('new'), notes() }, { 'c.txt', {} })
+  child.type_keys('4<Tab>')
+  eq({ name_in('new'), notes() }, { 'b.txt', {} })
   child.type_keys('2,]')
-  eq({ name_in('new'), notes() }, { 'c.txt', { 'agent-review: this is the last file' } })
-  -- From the file in the middle, a count past either end stops there too.
-  child.type_keys(',[')
-  child.type_keys('5<Tab>')
-  eq({ name_in('new'), notes() }, { 'c.txt', {} })
-  child.type_keys(',[')
-  child.type_keys('5,[')
   eq({ name_in('new'), notes() }, { 'a.txt', {} })
+  child.type_keys('2<S-Tab>')
+  eq({ name_in('new'), notes() }, { 'b.txt', {} })
+  -- More than once round.
+  child.type_keys('8,[')
+  eq({ name_in('new'), notes() }, { 'c.txt', {} })
   go('panel')
   child.type_keys('2<Tab>')
-  eq(name_in('new'), 'c.txt')
+  eq({ name_in('new'), notes() }, { 'b.txt', {} })
   child.type_keys('2<S-Tab>')
-  eq(name_in('new'), 'a.txt')
+  eq({ name_in('new'), notes() }, { 'c.txt', {} })
 end
 
 -- The help window's lines when opened from a side: as from the panel.

@@ -220,14 +220,14 @@ next or previous file.
 | `keys.diff.toggle_panel` | `<localleader>e` | Show or hide the file panel |
 | `keys.diff.help` | `?` | Show these keys (Normal and Visual mode) |
 
-A count before next or previous file moves that many files, in the sides
-and in the file panel (`3<Tab>`), and stops at the last or the first. In
-most terminals `<Tab>` is the same key as `<C-i>`, so in the sides `<C-i>`,
-forward in the jump list, shows the next file instead; to keep `<C-i>`, set
+A count before next or previous file moves that many files, in the sides and
+in the file panel (`3<Tab>`). After the last file comes the first, and
+before the first the last, with a count too. In most terminals `<Tab>` is
+the same key as `<C-i>`, so in the sides `<C-i>`, forward in the jump list,
+shows the next file instead; to keep `<C-i>`, set
 `keys.diff.next_file = '<localleader>]'`. In the same way, `?` in a side
-shows the keys instead of searching backward; to keep the search, give
-the help another key (`keys.diff.help = '<localleader>?'`) or none
-(`false`).
+shows the keys instead of searching backward; to keep the search, give the
+help another key (`keys.diff.help = '<localleader>?'`) or none (`false`).
 
 When Neovim's width changes, the review's windows are laid out again: the file
 panel at `panel_width`, and the two sides equal. With fewer than 80 columns

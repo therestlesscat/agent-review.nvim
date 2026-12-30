@@ -1140,6 +1140,30 @@ T['in a staged review, the file shown, unstaged, leaves the panel and stays show
   eq({ child.lua_get('review().row.path'), new_side()[5] }, { 'a.lua', '-- end' })
 end
 
+T['in a staged review, from a file that left the panel, next file goes to the first and previous file to the last'] = function()
+  local top = H.repo()
+  for _, name in ipairs({ 'b', 'c' }) do
+    H.write(top .. '/' .. name .. '.lua', name .. ' = 1\n')
+    H.git(top, 'add', name .. '.lua')
+  end
+  staged_setup(top)
+  for _, name in ipairs({ 'b', 'c' }) do
+    H.write(top .. '/' .. name .. '.lua', name .. ' = 2\n')
+    H.git(top, 'add', name .. '.lua')
+  end
+  for key, want in vim.spairs({ [',['] = 'c.lua', [',]'] = 'b.lua' }) do
+    H.git(top, 'add', 'a.lua')
+    open(top)
+    eq(child.lua_get('review().row.path'), 'a.lua')
+    H.git(top, 'reset', '-q', 'a.lua')
+    wait_for('not vim.tbl_contains(panel(), "M a.lua")')
+    notes()
+    child.type_keys(key)
+    eq({ child.lua_get('review().row.path'), notes() }, { want, {} })
+    child.cmd('AgentReview close')
+  end
+end
+
 T['in a linked worktree, its index is found and watched; a relative path is joined to the top folder'] = function()
   local main = H.repo()
   H.write(main .. '/x', 'x\n')

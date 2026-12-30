@@ -2,6 +2,14 @@
 
 Every version of agent-review, newest first. A release is tagged on `main`, the default branch (`v0.1.42`). Between releases, `rc` holds development builds: each change to the Neovim plugin, the `agent-review` tool or the skill raises the last number of the version there (`0.1.43`, `0.1.44`, ...), so that the copies in Neovim, Claude Code, Codex and OpenCode, each updated on its own, can be told apart, and a release takes the version `rc` has then. The last number counts builds: before 0.1.42, development builds were 0.1.0-dev.1 to 0.1.0-dev.41. A change that only touches tests or documentation keeps its version and is not listed here.
 
+## 0.15 - Round the files
+
+*29 December 2026*
+
+The next and previous file keys go round at either end of a review's files.
+
+- **0.15.70** - After the last file of a review, the next file key goes on to the first, and before the first, the previous file key to the last, in the sides and in the file panel. A count goes on round too: in a review of three files, `2<Tab>` on the second shows the first. Before, the keys stayed on the last or the first file, and a count stopped there. The messages "this is the last file" and "this is the first file" are gone (#68).
+
 ## 0.14 - OpenCode's remote machines
 
 *29 December 2026*

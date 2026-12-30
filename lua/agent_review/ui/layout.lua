@@ -833,20 +833,22 @@ end
 
 -- Shows the file `by` rows on from the open one, among those that can be
 -- shown, in the order the panel draws them. The cursor stays on its side.
--- A count that goes past the last or the first file stops there.
+-- After the last file comes the first, and before the first the last.
 local function step(review, by)
   if not review then return end
   local rows = panel.order(review.rows)
+  if #rows == 0 then return end
+  -- 0 when the open file has left the list, or none was shown yet.
   local at = 0
   for n, row in ipairs(rows) do
     if review.row and row.path == review.row.path then at = n end
   end
-  local to = at + by
-  if by > 1 and to > #rows and at < #rows then to = #rows end
-  if by < -1 and to < 1 and at > 1 then to = 1 end
-  local row = rows[to]
-  if not row then return say(('this is the %s file'):format(by > 0 and 'last' or 'first')) end
-  local ok, err = M.show(review, row)
+  -- From no place in the list, next goes to the first file, and previous
+  -- to the last.
+  local to = ((at == 0 and by < 0 and 1 or at) + by - 1) % #rows + 1
+  -- A count, or the open file alone, leads back to it.
+  if to == at then return end
+  local ok, err = M.show(review, rows[to])
   if not ok then say(err) end
 end
 
