@@ -146,3 +146,8 @@ Those about the rest of the code, messages and questions among them, are in
   name means the one that gives up the review's lock. `forget`, which runs
   when a review closes, calls the second: a cleanup put in the first does not
   run then (#66, 2026-12-25).
+- **Showing a file in the review closes the folds opened by hand in it, also
+  when it is the file already open.** `M.show` takes diff mode off both sides
+  and puts it back. A step that leads back to the open file returns before
+  that (`step`), and `R` does not: it closes them (0.10.0 and 0.13.0, #68,
+  2026-12-29).
