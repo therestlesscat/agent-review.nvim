@@ -120,6 +120,10 @@ A proposed item says how it passed each.
   showed no lag; the last review before the report was of 16 staged files, and
   rebuilt under a full configuration it showed the lag in its first run on
   0.13.0 (2026-12-25).
+  What the agent did after a finish is in Claude Code's transcripts,
+  `~/.claude/projects/<project>/*.jsonl`. #34 rested on one refused commit;
+  59 finished reviews, matched to them by time, showed no second one
+  (2026-12-28).
 - **Leave nothing running.** Kill any server, watcher, headless Neovim or
   background job you start, in the turn you use it.
 

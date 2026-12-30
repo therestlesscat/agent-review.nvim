@@ -32,7 +32,10 @@ way.
   break run counted no failing case for any of its 11 breaks, 2026-12-02). A
   run killed at its time limit prints no `FAIL` line either: two of #63's
   breaks made the review read a file without end, and were first counted as
-  noticed by no case (2026-12-25).
+  noticed by no case (2026-12-25). What failed is told by the line the trace
+  stops at, not by the case's name: a case about folds that failed was still
+  waiting for a reply, and was first reported as a fault of folds (#67,
+  2026-12-29).
 - **The suite runs on a copy of the working tree in the temporary folder,
   without `.git`, `work/`, `deps/`, `.agent-review/` and `.claude/`** (#46):
   `H.root` is the copy, not a git repository, and an error trace names files

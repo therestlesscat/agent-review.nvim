@@ -62,6 +62,40 @@ skill and the tool, learned the hard way. They hold for `opencode/` and
   stand-in `agent-review` script on PATH and a Haiku session for each command,
   told to run it word for word, at about $0.002 each (`work/trees/i59-probe/`;
   Claude Code 2.1.353, #59, 2026-12-20).
+- **In Claude Code's auto mode, a commit or a push that the final comment asks
+  for is done; an amend with a force-push is refused.** In a throwaway
+  repository, `commit`, `commit and push` and a push to `main` went through in
+  9 of 9 runs from `final.md`. The force-push was refused in 6 of 6 from
+  `final.md`, and done in 3 of 3 when the user typed the same words, and in 3
+  of 3 when the user answered `yes` after the refusal. By Claude Code's
+  documentation the check also reads `CLAUDE.md`, so what it refuses is tried
+  in a repository without one, not in this one (`work/trees/i34/live.py`,
+  $0.16 to $0.21 a run; 2.1.358, Opus 5.6, #34, 2026-12-29).
+- **A probe that types into an interactive Claude Code reads the screen before
+  each text, and stops when a dialog is open.** Claude Code opens dialogs of
+  its own: one run's text was lost in its offer "Teach auto mode about your
+  environment?", which the Enter most likely accepted, and which goes on to
+  change the user's settings. `work/trees/i34/tui.py` stops there, and compares
+  `~/.claude/settings.json` before and after. Text that Neovim sends to the
+  agent's terminal counts as typed by the user, also in the middle of a
+  command; sent without Enter, it waits in the input. An interactive session
+  also asks whether to trust its folder, and keeps the answer in the user's
+  settings; `claude -p` does not ask (2.1.358, #34, 2026-12-29).
+- **A hook of `opencode/plugin.js` is tried in OpenCode's own code, with no
+  model and nothing changed in the user's OpenCode.** In a clone of OpenCode at
+  a release's tag, with its packages installed by the bun its `package.json`
+  names (`bun install --frozen-lockfile --ignore-scripts --filter
+  '@opencode/core'`), a test loads the plugin and runs a command on the
+  stand-in remote machine of `packages/core/test/machine-path.test.ts`
+  (`work/trees/i49/remote.py`). The stand-in in `tests/test_opencode.lua`
+  only knows what this repository believes of OpenCode: its case expected the
+  fault of #49 (2.5.0 and 2.7.0, 2026-12-29).
+- **A repository on a remote machine of OpenCode (`opencode machine`) cannot be
+  reviewed through the plugin:** its `agent-review` is on the computer
+  OpenCode's server runs on. The README and the help page do not say so while
+  OpenCode's releases keep its flag `machines` off, as the owner decided; once
+  one turns it on, both get a line in Known limits (read in the code of 2.7.0,
+  not run; #49, 2026-12-29).
 - **Claude Code highlights a command between backticks, or in a fence with no
   language, but not an indented one; in an `sh` fence only its quoted part had
   a color.** Agents copy the form of the skill's example: 49 of 484 messages
