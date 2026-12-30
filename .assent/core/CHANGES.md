@@ -2,6 +2,54 @@
 
 From 0.2.0 on, a version's section has one line for each rule, setting or adapter it touches: `Added`, `Changed`, `Retired` or `Background` first, then the key as the line's first link, then what changed and the issue it came from, as `assent#N`. A session's start reads the `Added`, `Changed` and `Retired` lines newer than a project's local workflow, and lists the local rules that name their keys ([rule.coreupdate](WORKFLOW.md#rule.coreupdate)). `Background` is for a change to a rule's background, to its closing pointer, or to text no rule holds, such as this opening: it lists nothing. A change to a rule's own words, even one that asks nothing new, is a `Changed` line with the rule as its first key, so that the update check lists the local rules that name it. A `Background` line may name every rule of one step, when a change touches them all alike, as a move of a step's backgrounds does.
 
+## 0.30.2.185
+
+Three lessons of building the review roles, and a number put right.
+
+- Changed [rule.editinplace](WORKFLOW.md#rule.editinplace): a plan's round line names each question the round drops, with why; its case is added to step 4, The owner's round. From assent#18.
+- Changed [rule.posting](WORKFLOW.md#rule.posting): what checks a comment's text runs before the post, in a call of its own; its case is added to step 5, Post, then build. From assent#18.
+- Changed [rule.namebreaks](WORKFLOW.md#rule.namebreaks): a break that no test notices is told as a missing test, not as a fault of the code; its case is added to step 7, Build review. From assent#18.
+- Background [rule.reviewreport](WORKFLOW.md#rule.reviewreport): the eight checkers sent to the core read 22 to 82 KB of it, not 22 to 98, as one read had been counted twice. From assent#18.
+
+## 0.30.1.184
+
+A reviewer can run on an agent the project has defined itself, and with it on an exact version of a model in Claude Code.
+
+- Changed [setting.reviewers](WORKFLOW.md#setting.reviewers): a role can name an `agent`, a copy of the plugin's own for that role, in place of a model and an effort. From assent#18.
+- Changed [rule.reviewroles](WORKFLOW.md#rule.reviewroles): the agent named for a role is started in its place, and is sent to no rule here, as its file holds its rules; what the command names as a mistake there may be is told to the owner too. From assent#18.
+- Changed [rule.offlinecopy](WORKFLOW.md#rule.offlinecopy): what a clone lacks is linked into it only where the run writes nothing into that. From assent#18.
+
+## 0.30.0.183
+
+Who reviews is the project's to set: how many agents, in which roles, with what instructions, model and effort.
+
+- Added [setting.reviewers](WORKFLOW.md#setting.reviewers): the `reviews` settings and the files in `.assent/roles/`; with neither, nothing changes. A command of the plugin says who reviews, asked right before each review. From assent#18.
+- Changed [rule.reviewroles](WORKFLOW.md#rule.reviewroles): the roles that setting gives take the place of the core's two; a commit of documentation alone leaves the breaker out where another role is left; a review whose list is empty is not run; reviewers are started with the program's own tool for agents, never from a shell. From assent#18.
+- Changed [rule.offlinecopy](WORKFLOW.md#rule.offlinecopy): the brief says where what the test run needs and git ignores is, as a clone does not hold it. From assent#18.
+
+## 0.29.0.182
+
+A review is two agents, each with a role of its own, in place of one agent that looks for everything.
+
+- Added [rule.reviewroles](WORKFLOW.md#rule.reviewroles): a review is two agents side by side, each with one role: architect and breaker for a plan, checker and breaker for a commit; they are never more, and are started without an ask; in Claude Code they are the plugin's own agents, whose files hold their rules, so that they read none of the core; its cases are added to step A, Agents in the loop. From assent#18.
+- Added [rule.architect](WORKFLOW.md#rule.architect): what the architect of a plan asks. From assent#18.
+- Added [rule.checker](WORKFLOW.md#rule.checker): what the checker of a commit goes through. From assent#18.
+- Added [rule.breaker](WORKFLOW.md#rule.breaker): what the breaker of a plan or a commit tries. From assent#18.
+- Added [rule.reviewreport](WORKFLOW.md#rule.reviewreport): how each reviewer works, and what its report holds. From assent#18.
+- Changed [rule.planreview](WORKFLOW.md#rule.planreview): an agent for each role, the architect and the breaker, in place of one for all, and none is pointed at sections 2 and 3 any more. From assent#18.
+- Changed [rule.buildreview](WORKFLOW.md#rule.buildreview): an agent for each role, the checker and the breaker, in place of one for all, and none is pointed at sections 5 to 7 any more. From assent#18.
+- Changed [rule.onebuildreview](WORKFLOW.md#rule.onebuildreview): its round is its agents, one for each role, and each reads what changed after the last review. From assent#18.
+- Changed [rule.reviewbuilds](WORKFLOW.md#rule.reviewbuilds): building the change of a plan is the breaker's. From assent#18.
+- Changed [rule.reviewbreaks](WORKFLOW.md#rule.reviewbreaks): running breaks is the breaker's. From assent#18.
+- Changed [rule.splitagents](WORKFLOW.md#rule.splitagents): a survey or an analysis may still be split; a review is not. From assent#18.
+- Changed [rule.agentcost](WORKFLOW.md#rule.agentcost): a review's own agents need no ask, and `LOOP.md` says so. From assent#18.
+- Retired [rule.splitreview](WORKFLOW.md#rule.splitreview): a plan review is not split. From assent#18.
+- Retired [rule.splitbuild](WORKFLOW.md#rule.splitbuild): a build review is not split. From assent#18.
+- Changed [rule.plancontents](WORKFLOW.md#rule.plancontents): a simpler way to do the whole change, dropped before the plan was written, is named with the reason; its case is added to step 2, Write the plan. From assent#18.
+- Changed [rule.offlinecopy](WORKFLOW.md#rule.offlinecopy): a reviewer's copy with no `.git` is made outside the project, as git commands run in it act on the project. From assent#18.
+- Changed [rule.waivereview](WORKFLOW.md#rule.waivereview): the commit that adds the core or takes in an update of it has no build review; its case is added to step 7, Build review. From assent#18.
+- Changed [rule.savereport](WORKFLOW.md#rule.savereport): the plan doc adapters for ChatGPT Pages and Markdown say where a report is found in Codex, and what its agent used. From assent#18.
+
 ## 0.28.7.177
 
 Three gaps in the version before, each in where a rule is read.
