@@ -137,3 +137,9 @@ and what spans the repository in the top folder's `AGENTS.md`.
   `lrn$HOME` it listed nothing, and gave no error. A folder of the user's is
   listed with `vim.uv.fs_scandir` (0.10.0, 0.12.5 and 0.13.0; #62's first
   version missed every such repository, 2026-12-24).
+- **With the repository on a Windows drive under WSL 2, one file operation
+  takes about 1 ms, a `realpath` 2 ms and a `git cat-file` 18 ms, and Neovim
+  takes no key meanwhile.** On a Linux disk the same work takes a tenth of
+  that or less. What runs at each reply or save is counted for each comment
+  and file, and timed there: with 30 comments, a save took 0.3 s and a reply
+  0.7 s (#77 to #79, Neovim 0.13.0, 2026-12-29).

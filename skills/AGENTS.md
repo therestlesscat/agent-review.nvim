@@ -48,6 +48,16 @@ skill and the tool, learned the hard way. They hold for `opencode/` and
   and replied `fixed`. The suite cannot show that: it compares the text with
   its expected copy (`work/trees/live-i64.py`; Claude Code 2.1.358,
   2026-12-27).
+- **To run an agent with none of this repository's or the user's
+  instructions:** Claude Code with `claude -p --safe-mode --strict-mcp-config
+  --no-session-persistence`, which keeps the login (`--bare` needs an API key)
+  and turns the skill off too. Codex with `codex exec --ignore-user-config
+  --ignore-rules --ephemeral --skip-git-repo-check --disable apps --disable
+  plugins`, its model and effort named, as the defaults hold otherwise.
+  Without the two `--disable`, Codex still has the ChatGPT account's apps.
+  Both run on a copy outside the repository, with no `AGENTS.md` or
+  `CLAUDE.md`, and are first asked what they were given (Claude Code 2.1.358,
+  Codex 0.180.0, 2026-12-29).
 - **Claude Code's rule `Bash(agent-review:*)` does not cover a command that
   holds a shell variable or `$(...)` outside the text of a here-document, nor
   one joined with a program that needs a rule of its own.** Refused under

@@ -74,6 +74,12 @@ Those about the rest of the code, messages and questions among them, are in
   2026-12-01 and 02). `:wqa` and `:xa` write after `ExitPre`, so a stopped one
   has written nothing; `:wq` and `:x` write before it. `:cq` fires only
   `VimLeavePre`.
+- **After a signal (HUP or TERM, as when the terminal closes), Neovim has
+  already unloaded the buffers when `VimLeavePre` runs:** `nvim_buf_get_lines`
+  gives no lines and no error. After `:qa!` the text is still there. What must
+  be saved as Neovim ends is kept in Lua as it changes, not read from a buffer
+  then: `comments.leave` takes a comment being typed for an empty one (all six
+  Neovims, #72, 2026-12-30).
 - **`BufModifiedSet` does not fire during `:s`,** so a buffer's modified flag
   cannot be reset between the change and an `:x` on the same command line:
   `:s/a/b/ | x` writes the buffer (measured on 0.10.0 and 0.12.5, 2026-12-01).
