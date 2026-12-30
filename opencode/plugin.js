@@ -33,8 +33,10 @@ function withBin(path) {
 export default Plugin.define({
   id: "agent-review",
   async setup(ctx) {
+    // OpenCode gives no PATH for a command that runs on a remote machine or in
+    // a sandbox: one set here would take the place of the PATH it has there.
     await ctx.shell.hook("create.before", (event) => {
-      event.env.PATH = withBin(event.env.PATH ?? process.env.PATH)
+      if (event.env.PATH !== undefined) event.env.PATH = withBin(event.env.PATH)
     })
 
     // Hidden from the agent: a review starts only when the user asks for it.

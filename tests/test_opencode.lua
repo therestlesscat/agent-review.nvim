@@ -149,10 +149,10 @@ T["the plugin puts its bin/ last on the PATH of each command, once"] = function(
     envs = { { PATH = '/usr/local/bin:/usr/bin' }, { HOME = '/home/me' }, { PATH = '/usr/bin:' .. bin } },
   }, '/opt/node/bin:/bin')
   eq(record.hooks, { 'create.before' })
-  -- After the folders already there; with none in the command's environment,
-  -- after OpenCode's own; never twice.
+  -- After the folders already there; never twice. A command with no PATH runs
+  -- on another machine, which has a PATH of its own: it is given none.
   eq(record.envs[1].PATH, '/usr/local/bin:/usr/bin:' .. bin)
-  eq(record.envs[2].PATH, '/opt/node/bin:/bin:' .. bin)
+  eq(record.envs[2], { HOME = '/home/me' })
   eq(record.envs[3].PATH, '/usr/bin:' .. bin)
 end
 
