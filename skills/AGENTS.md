@@ -26,9 +26,18 @@ skill and the tool, learned the hard way. They hold for `opencode/` and
   2026-12-10). A check of a whole review was run with `--input-format
   stream-json` and standard input kept open, so that the end of a background
   wait starts the next turn (`work/trees/live-i56.py`; $0.33, 2026-12-19).
-  The `--allowedTools` of such a run also names what the agent uses to check
-  its own work: #59's left out `python3`, so each of its six runs had a refusal
-  that was not the one looked for. A refusal also comes as an event whose
+  A list of programs in `--allowedTools` does not cover the commands an agent
+  builds from them: #59's left out `python3`, so each of its six runs had a
+  refusal that was not the one looked for. In #70's first runs, each of six had
+  one command refused, which joined several and held a program the list did
+  not name (`mkdir`, `true`), a subshell, `$(...)` or `xargs`: none staged
+  anything. A run that is to show what the agent does allows plain `Bash`, in
+  a throwaway repository, and its log is read for refusals first
+  ([localrule.54.refusedcommands](../.assent/WORKFLOW.md#localrule.54.refusedcommands)):
+  16 such runs had none. Its agent can then write outside the repository: even
+  with `TMPDIR` set to a folder of their own, #70's agents left ten files in
+  Claude Code's temporary folder, which the probe lists and removes (2.1.358,
+  2026-12-30). A refusal also comes as an event whose
   `message` is a string, not an object, which ended that script's reader; the
   session's own transcript, under `~/.claude/projects/`, held the whole run
   (2.1.353, 2026-12-20).
@@ -47,7 +56,13 @@ skill and the tool, learned the hard way. They hold for `opencode/` and
   could not be `answered`: the agent added a code comment nobody asked for,
   and replied `fixed`. The suite cannot show that: it compares the text with
   its expected copy (`work/trees/live-i64.py`; Claude Code 2.1.358,
-  2026-12-27).
+  2026-12-27). Haiku 5.5 can show a difference between two texts that Opus 5.6
+  hides: on #70's files staged in part, Opus's one run with the old text staged
+  its own line alone, against what the text said, while Haiku with the same
+  text staged the files whole in one run of six, and in three changed the
+  staged copy alone, not the file on disk. A Haiku run cost $0.003 to $0.010,
+  an Opus run $0.15 to $0.22 (`work/trees/i70/live.py`, which also reads the
+  file on disk; 2026-12-30).
 - **To run an agent with none of this repository's or the user's
   instructions:** Claude Code with `claude -p --safe-mode --strict-mcp-config
   --no-session-persistence`, which keeps the login (`--bare` needs an API key)
