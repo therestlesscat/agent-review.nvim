@@ -2,6 +2,14 @@
 
 Every version of agent-review, newest first. A release is tagged on `main`, the default branch (`v0.1.42`). Between releases, `rc` holds development builds: each change to the Neovim plugin, the `agent-review` tool or the skill raises the last number of the version there (`0.1.43`, `0.1.44`, ...), so that the copies in Neovim, Claude Code, Codex and OpenCode, each updated on its own, can be told apart, and a release takes the version `rc` has then. The last number counts builds: before 0.1.42, development builds were 0.1.0-dev.1 to 0.1.0-dev.41. A change that only touches tests or documentation keeps its version and is not listed here.
 
+## 0.16 - Files staged in part
+
+*30 December 2026*
+
+In a review of staged changes, the agent is told to stage its own changes and no others.
+
+- **0.16.71** - In a review of staged changes, the agent is told to stage only the changes made for the comments, and to say in its reply when a file holds other changes that are not staged. Before, it was told to `git add` each file it changed, which also staged what you had kept out of it with `git add -p` (#70).
+
 ## 0.15 - Round the files
 
 *29 December 2026*

@@ -311,6 +311,13 @@ T['the skill acts on what start prints, not on its exit code (#45)'] = function(
   eq(step(skill, 1):find('Every later command comes from what the tool prints, and is run in the same way:', 1, true) ~= nil, true)
 end
 
+T['the skill has Codex stage what the batch file says, and names no command that stages a whole file (#70)'] = function()
+  local skill = H.read(SKILL)
+  eq(step(skill, 7):find("The batch file asks you to stage the changes made for its comments. In Codex's sandbox that "
+    .. "needs the user's approval: ask for it. If it is not given, say so in the reply to each comment whose change is not staged.", 1, true) ~= nil, true)
+  eq(skill:find('git add', 1, true), nil)
+end
+
 T['the skill has an agent that waits in the background hear of a finish while it works (#56)'] = function()
   local five = step(H.read(SKILL), 5)
   local before = five:find('before you handle the batch, run the `NEXT` command as a background command with '

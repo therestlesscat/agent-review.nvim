@@ -164,6 +164,6 @@ command with `--timeout 0`: it looks once and ends.
 
 ## 7. Codex, in a staged review
 
-The batch file asks you to stage each file you change for a comment with
-`git add`. In Codex's sandbox that needs the user's approval: ask for it. If it
-is not given, say so in that comment's reply.
+The batch file asks you to stage the changes made for its comments. In Codex's
+sandbox that needs the user's approval: ask for it. If it is not given, say so
+in the reply to each comment whose change is not staged.

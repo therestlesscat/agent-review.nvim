@@ -86,13 +86,15 @@ local function location(top, mode, at)
   if mode == 'staged' then
     lines = git.staged_lines(top, path)
     if not lines then
-      return bad(': git has no staged copy of it; stage it if you changed it for this comment, else leave --at out')
+      return bad(': git has no staged copy of it; stage only the change made for this comment, or leave --at out')
     end
   else
     lines, err = git.disk_lines(top, path)
     if not lines then return bad(': ' .. err) end
   end
-  if line_end > #lines then return bad((': the file has %d lines'):format(#lines)) end
+  if line_end > #lines then
+    return bad((': the %s has %d lines'):format(mode == 'staged' and 'staged copy' or 'file', #lines))
+  end
   return { path = path, line = line, line_end = line_end, fingerprint = anchor.fingerprint(lines) }
 end
 

@@ -280,11 +280,11 @@ T['check']['--at in a staged review is on the staged copy'] = function()
     eq({ path, err, reply and reply.location },
       { path, nil, located(vim.fs.basename(path), 3, 3, '1\n2\n3\n') })
     eq({ path, check(top, { at = path .. ':4' }, 'staged') },
-      { path, nil, ('--at %s:4: the file has 3 lines'):format(path) })
+      { path, nil, ('--at %s:4: the staged copy has 3 lines'):format(path) })
   end
   for _, path in ipairs({ 'new.lua', 'none.lua', './new.lua' }) do
     eq({ path, check(top, { at = path .. ':1' }, 'staged') }, { path, nil, ('--at %s:1: git has no staged copy of it; '
-      .. 'stage it if you changed it for this comment, else leave --at out'):format(path) })
+      .. 'stage only the change made for this comment, or leave --at out'):format(path) })
   end
   -- The same checks of the path and the form come first.
   eq({ check(top, { at = '../x:1' }, 'staged') }, { nil, '--at ../x:1 is outside the repository; leave it out' })
@@ -307,7 +307,7 @@ T['check']['--at in a staged review on a file in a conflict is refused'] = funct
     '-c', 'user.email=test@example.invalid', 'merge', '-q', 'side' }):wait()
   eq(vim.startswith(H.git(top, 'status', '--porcelain', 'c.lua'), 'UU'), true)
   eq({ check(top, { at = 'c.lua:1' }, 'staged') }, { nil, '--at c.lua:1: git has no staged copy of it; '
-    .. 'stage it if you changed it for this comment, else leave --at out' })
+    .. 'stage only the change made for this comment, or leave --at out' })
 end
 
 T['check']['nothing is written'] = function()
@@ -484,7 +484,7 @@ T['the command']['--at goes by the mode of the session'] = function()
   H.write(top .. '/a.txt', '1\n2\n3\n4\n')
   local args = { 'C1', '--session', id, '--verdict', 'fixed' }
   eq({ reply(top, vim.list_extend({ '--at', 'a.txt:4' }, args)) },
-    { 1, '', 'agent-review: --at a.txt:4: the file has 3 lines\n' })
+    { 1, '', 'agent-review: --at a.txt:4: the staged copy has 3 lines\n' })
   eq(replies(dir), {})
   eq((reply(top, vim.list_extend({ '--at', 'a.txt:3' }, args))), 0)
 end

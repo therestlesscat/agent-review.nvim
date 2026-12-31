@@ -235,9 +235,12 @@ In Codex, run this and check on it until it ends:
     <tool> wait <session> <repo> --timeout 600]]
 
 local STAGING = [[
-- Stage each file you change for these comments with `git add <file>`, and
-  nothing else. The lines of `--at` are those of the staged copy; leave it
-  out if you could not stage the file.
+- Before you change a file, look at what in it is not staged; in an untracked
+  file, that is all of it. Leave what was not made for these comments as it
+  is, and say in the reply that it is there.
+- Make or undo each change in the file on disk, then stage that, and nothing
+  else. The lines of `--at` are those of the staged copy. If you could not
+  stage a change, say so in the reply and leave `--at` out.
 ]]
 
 local function mode_line(session)

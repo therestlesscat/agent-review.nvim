@@ -207,12 +207,16 @@ T['render']['the staging lines are only in staged sessions'] = function()
     local text = render({ comment() }, { mode = mode, base_ref = 'main' })
     eq({ mode, has(text, [[
   be gone from the files now. That is not `anchor-lost`.
-- Stage each file you change for these comments with `git add <file>`, and
-  nothing else. The lines of `--at` are those of the staged copy; leave it
-  out if you could not stage the file.
+- Before you change a file, look at what in it is not staged; in an untracked
+  file, that is all of it. Leave what was not made for these comments as it
+  is, and say in the reply that it is there.
+- Make or undo each change in the file on disk, then stage that, and nothing
+  else. The lines of `--at` are those of the staged copy. If you could not
+  stage a change, say so in the reply and leave `--at` out.
 - After your changes]]) }, { mode, staged })
-    eq({ mode, has(text, 'git add') }, { mode, staged })
-    eq({ mode, has(text, 'staged copy;') }, { mode, staged })
+    -- It stages the whole file, with what the reviewer kept out (#70).
+    eq({ mode, has(text, 'git add') }, { mode, false })
+    eq({ mode, has(text, 'those of the staged copy') }, { mode, staged })
     eq({ mode, has(text, '  Paths are from the top folder of the repository, or absolute.\n') }, { mode, true })
     eq({ mode, has(text, '\n\nRun each command of this file as a command of its own, with its values written\n') }, { mode, true })
     eq({ mode, has(text, 'git show :<path>') }, { mode, staged })
